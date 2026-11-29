@@ -51,8 +51,8 @@ export function ReviewForm({ code, groupName, def }: { code: string; groupName: 
       <p className="text-body-sm text-muted">익명 · {groupName}</p>
       {view === "done" ? (
         <div role="status">
-          <h1 className="mt-1 text-h1 font-extrabold text-foreground">후기 고맙습니다</h1>
-          <p className="mt-3 text-body text-muted">남겨주신 이야기는 다음 모임을 더 좋게 만드는 데 쓸게요.</p>
+          <h1 className="mt-1 text-h1 font-extrabold text-foreground">함께해 주셔서 감사합니다!</h1>
+          <p className="mt-3 text-body text-muted">남겨주신 소중한 답변을 바탕으로 더욱 즐겁고 만족스러운 콘텐츠를 만들어 가겠습니다 💜</p>
         </div>
       ) : (
         <>
