@@ -44,7 +44,8 @@ const render = (body: string, full: boolean, late = full) =>
     before_d7: late ? [] : [{}],
     within_d7: late ? [{}] : [],
   });
-const LATE_LINE = "행사 7일 이내 예약은 신청 및 예약금 입금 시점의 인원이 최종 확정 인원이며, 이후 인원 변경은 어렵습니다.";
+const LATE_LINE = "행사 7일 이내 예약은 신청 및 예약금 입금 시점의 인원이 최종 확정 인원입니다.";
+const MIN_LINE = "확정 인원은 최소 인원 기준으로, 이후 인원 추가는 가능하지만(추가 인원분 별도 결제) 인원 축소는 어렵습니다.";
 
 test("양식 고르기 — 회사 워크숍이면 회사용, 그 밖은 일반용", () => {
   assert.equal(quoteVariantOf("company"), "company");
@@ -78,7 +79,7 @@ test("회사용 — 예약금 30% 안내. 카드결제 · 세금계산서 두 �
   // 옵션 · 조정 줄이 없으면 그 자리는 빈 줄 없이 붙는다.
   assert.ok(text.includes("• 방탈출: 15명 × 43,000원 = 645,000원\n• 총 이용 금액: 645,000원"));
   assert.ok(text.includes("예약 확정을 위해 총 이용 금액의 30%인 193,500원을 아래 계좌로 입금 부탁드립니다.\n\n• 예약금: 193,500원\n• (입금 계좌 · 예금주)"));
-  assert.ok(text.includes("• 잔금: 451,500원\n• 최종 참여 인원은 행사 7일 전인 11월 8일 (일)까지 확정 부탁드립니다."));
+  assert.ok(text.includes(`• 잔금: 451,500원\n• 최종 참여 인원은 행사 7일 전인 11월 8일 (일)까지 확정 부탁드립니다.\n• ${MIN_LINE}\n• 잔금은`));
   assert.ok(text.includes("• 카드결제 및 세금계산서 발행도 가능합니다.\n• 카드결제를 희망하실 경우, 이용 당일 기존 계좌이체 금액을 환불한 후 카드결제로 변경해드릴 수 있습니다.\n\n입금 후 말씀해주시면"));
   assert.ok(!text.includes("전액 결제 시 확정"));
   assert.ok(!text.includes(LATE_LINE));
@@ -103,7 +104,7 @@ test("일반용 — 회사용에서 카드결제 두 줄만 빠진다", () => {
 test("7일 이내 전액 안내 — 예약금 · 잔금 덩어리가 통째로 빠지고 전액 안내만 나온다", () => {
   const text = render(QUOTE_DEFAULT_BODY.general, true);
   assert.ok(text.includes("[결제 안내]\n\n행사 7일 이내 예약은 전액 결제 시 확정됩니다. 총 이용 금액 645,000원을 아래 계좌로 입금 부탁드립니다.\n\n• 입금 금액: 645,000원\n• (입금 계좌 · 예금주)"));
-  assert.ok(text.includes("최종 예약 확정해드리겠습니다!\n\n• 행사 7일 이내 예약은 신청 및 입금 시점의 인원이 최종 확정 인원이며, 이후 인원 변경은 어렵습니다.\n• 당일 불참자가"));
+  assert.ok(text.includes(`최종 예약 확정해드리겠습니다!\n\n• 행사 7일 이내 예약은 신청 및 입금 시점의 인원이 최종 확정 인원입니다.\n• ${MIN_LINE}\n• 당일 불참자가`));
   for (const gone of ["[예약금 안내]", "30%", "• 예약금:", "[잔금 및 결제 안내]", "• 잔금:", "7일 전인"]) assert.ok(!text.includes(gone), gone);
   assert.ok(!/\{\{/.test(text));
   assert.ok(!/\n{3,}/.test(text));
@@ -112,7 +113,7 @@ test("7일 이내 전액 안내 — 예약금 · 잔금 덩어리가 통째로 �
 test("7일 이내 + 예약금 30%(회사 워크숍 · 카드 결제) — 지난 날짜 대신 신청 · 입금 시점 인원이 최종이라고 안내한다", () => {
   for (const variant of ["company", "general"] as const) {
     const text = render(QUOTE_DEFAULT_BODY[variant], false, true);
-    assert.ok(text.includes(`• 잔금: 451,500원\n• ${LATE_LINE}\n• 잔금은 최종 확정 인원을 기준으로`), variant);
+    assert.ok(text.includes(`• 잔금: 451,500원\n• ${LATE_LINE}\n• ${MIN_LINE}\n• 잔금은 최종 확정 인원을 기준으로`), variant);
     assert.ok(!text.includes("7일 전인"), variant);
     assert.ok(!text.includes("11월 8일"), variant);
     assert.ok(text.includes("• 예약금: 193,500원"), variant);

@@ -49,12 +49,15 @@ export const tidyBlankLines = (text: string): string => text.replace(/\n{3,}/g, 
 
 /**
  * 최종 인원 안내 줄(2026-11-29 대표님). 행사 7일 전보다 일찍 신청하면 7일 전까지 인원을 확정받고,
- * 7일 이내 신청이면 그 날짜가 이미 지났으므로 **신청 · 입금 시점의 인원이 최종 확정 인원**이다(변경 불가).
+ * 7일 이내 신청이면 그 날짜가 이미 지났으므로 **신청 · 입금 시점의 인원이 최종 확정 인원**이다.
+ * 확정 인원은 **최소 인원 기준** — 줄이는 것은 어렵고 늘리는 것은 된다(추가 인원분만 따로 결제, 약관 · /group 과 같은 규칙).
  * 7일 이내 판정은 확정 입금액과 같은 규칙(groupSettlement.ts LATE_BOOKING_DAYS).
  */
 export const D7_LINE = "• 최종 참여 인원은 행사 7일 전인 {{d7_date}}까지 확정 부탁드립니다.";
-export const LATE_DEPOSIT_LINE = "• 행사 7일 이내 예약은 신청 및 예약금 입금 시점의 인원이 최종 확정 인원이며, 이후 인원 변경은 어렵습니다.";
-export const LATE_FULLPAY_LINE = "• 행사 7일 이내 예약은 신청 및 입금 시점의 인원이 최종 확정 인원이며, 이후 인원 변경은 어렵습니다.";
+export const LATE_DEPOSIT_LINE = "• 행사 7일 이내 예약은 신청 및 예약금 입금 시점의 인원이 최종 확정 인원입니다.";
+export const LATE_FULLPAY_LINE = "• 행사 7일 이내 예약은 신청 및 입금 시점의 인원이 최종 확정 인원입니다.";
+/** 최소 인원 기준 안내(문장만 — 앞의 기호는 문자마다 다르다). */
+export const MIN_HEADCOUNT_TEXT = "확정 인원은 최소 인원 기준으로, 이후 인원 추가는 가능하지만(추가 인원분 별도 결제) 인원 축소는 어렵습니다.";
 
 /**
  * 비어 있는(줄이 0개인) 덩어리를 줄바꿈까지 같이 지우고, 남은 덩어리를 채운 뒤 빈 줄을 정리한다.
@@ -121,6 +124,7 @@ ${D7_LINE}
 {{#within_d7}}
 ${LATE_DEPOSIT_LINE}
 {{/within_d7}}
+• ${MIN_HEADCOUNT_TEXT}
 • 잔금은 최종 확정 인원을 기준으로 안내드리며, 이후 당일 불참자가 발생하더라도 확정 인원을 기준으로 정산됩니다.`;
 
 const CARD_LINES = `
@@ -140,6 +144,7 @@ const FULLPAY = `
 신청폼 제출 및 입금 확인 후 {{event_date}} {{event_time_ko}} 일정으로 최종 예약 확정해드리겠습니다!
 
 ${LATE_FULLPAY_LINE}
+• ${MIN_HEADCOUNT_TEXT}
 • 당일 불참자가 발생하더라도 확정 인원을 기준으로 정산됩니다.`;
 
 const TAIL = `
