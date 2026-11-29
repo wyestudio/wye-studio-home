@@ -188,6 +188,22 @@ const nextConfig: NextConfig = {
         ],
       },
       {
+        // 파티룸 캘린더 사장님 링크(/partyroom/<링크>) · 구독 주소 — /f/ 와 같은 이유(주소가 곧 열쇠다, 2026-11-29)
+        source: "/partyroom/:path*",
+        headers: [
+          { key: "X-Robots-Tag", value: "noindex, nofollow, noarchive" },
+          { key: "Referrer-Policy", value: "no-referrer" },
+          { key: "Cache-Control", value: "no-store" },
+        ],
+      },
+      {
+        source: "/api/partyroom/:path*",
+        headers: [
+          { key: "X-Robots-Tag", value: "noindex, nofollow, noarchive" },
+          { key: "Referrer-Policy", value: "no-referrer" },
+        ],
+      },
+      {
         // 브라우저가 이 도메인에는 앞으로 항상 HTTPS로만 접속하도록 강제(평문 HTTP로의
         // 다운그레이드/중간자 공격 방지). Vercel이 TLS 자체는 이미 기본 제공하지만,
         // HSTS 헤더는 별도로 명시해야 브라우저가 이 정책을 기억한다.

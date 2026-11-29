@@ -102,6 +102,9 @@ const ACTIONS: Record<AuditAction, { label: string; kind: Kind }> = {
   "xmas_game.gift_redeemed": { label: "크리스마스 선물 지급", kind: "content" },
   "xmas_game.gift_restored": { label: "크리스마스 선물 지급 취소", kind: "content" },
   "xmas_game.hidden": { label: "크리스마스 게임 랭킹 숨김", kind: "content" },
+  "partyroom.link_changed": { label: "파티룸 캘린더 링크 · 구독 주소 변경", kind: "session" },
+  "partyroom.contact_saved": { label: "파티룸 캘린더 번호 저장", kind: "session" },
+  "partyroom.contact_deleted": { label: "파티룸 캘린더 번호 삭제", kind: "session" },
 };
 
 /** 종류 탭. 「전체」 에는 위 표에 없는 옛 기록까지 다 나온다. */

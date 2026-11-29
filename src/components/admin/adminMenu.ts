@@ -21,6 +21,8 @@ export const ADMIN_MENU: AdminMenuGroup[] = [
       { href: "/group-bookings", label: "단체 예약" },
       { href: "/applications", label: "신청 (파티 · 노말)" },
       { href: "/sessions", label: "회차" },
+      // 파티룸 사장님과 같이 보는 사용 캘린더(2026-11-29 대표님). 사장님은 링크(/partyroom/<링크>)로 본다
+      { href: "/partyroom", label: "파티룸 캘린더" },
     ],
   },
   {

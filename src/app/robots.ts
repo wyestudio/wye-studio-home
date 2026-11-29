@@ -39,6 +39,9 @@ export default async function robots(): Promise<MetadataRoute.Robots> {
         "/internal",
         // 단체 예약 공개 폼 — 주소가 곧 열쇠라 색인되면 안 된다. 페이지의 noindex · 응답 헤더로도 막는다.
         "/f/",
+        // 파티룸 캘린더 사장님 링크 · 구독 주소 — 같은 이유
+        "/partyroom/",
+        "/api/partyroom/",
       ],
     },
     sitemap: `${BASE_URL}/sitemap.xml`,

@@ -1,0 +1,49 @@
+/*
+  파티룸 캘린더의 두 쪽 색 — 우주이스케이프(파랑) · 파티룸(보라).
+  관리자 화면(라이트 / 다크)과 사장님 링크 화면(밝은 화면)이 같이 쓴다. 다른 색은 전부 역할 이름(bg-surface …)이다.
+
+  모양 규칙
+    · 확정 = 실선 · 꽉 찬 색, 가예약 = 점선 · 옅은 색
+    · 이용 · 애프터파티 = 진한 칸, 준비 · 세팅 · 정리 · 청소 = 빗금 칸(겹쳐도 되는 시간이라는 표시)
+*/
+.pr-cal {
+  --pr-us: #2563eb;
+  --pr-owner: #9333ea;
+}
+[data-admin-theme="dark"] .pr-cal {
+  --pr-us: #60a5fa;
+  --pr-owner: #c084fc;
+}
+
+.pr-cal [data-side="us"] {
+  --pr-c: var(--pr-us);
+}
+.pr-cal [data-side="owner"] {
+  --pr-c: var(--pr-owner);
+}
+
+/* 색 칸 · 테두리 */
+.pr-solid {
+  background: var(--pr-c);
+}
+.pr-soft {
+  background: color-mix(in srgb, var(--pr-c) 22%, transparent);
+}
+.pr-line {
+  border-color: var(--pr-c);
+}
+.pr-text {
+  color: var(--pr-c);
+}
+.pr-buffer {
+  background-image: repeating-linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--pr-c) 45%, transparent) 0 3px,
+    transparent 3px 7px
+  );
+}
+
+/* 가예약 — 진한 칸도 옅게 */
+.pr-cal [data-status="tentative"] .pr-solid {
+  background: color-mix(in srgb, var(--pr-c) 40%, transparent);
+}
