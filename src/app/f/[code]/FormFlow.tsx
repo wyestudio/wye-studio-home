@@ -5,6 +5,7 @@ import { Chevron } from "@/components/ui/Chevron";
 import { WEEKDAY_TIME_FIRST, WEEKDAY_TIME_LAST, WEEKEND_TIMES, isWeekend } from "@/lib/groupPricing";
 import { OTHER, SCALE_LABELS, otherKey, type FormDef, type Question } from "@/lib/groupForms/schema";
 import { charLen, cleanText, cleanValue, isVisible, otherError, pickedOther, questionError, type Answers } from "@/lib/groupForms/validate";
+import { clearDraft, saveDraft, useDraft, useRestorable } from "./draftStore";
 
 /**
  * 한 화면에 한 질문씩 넘어가는 폼(관리자 개편 docs/04 1장 — 대표님: 정보가 한꺼번에 보이면 피한다. 토스처럼).
@@ -35,8 +36,11 @@ export function FormFlow({
   onSubmit,
   onExit,
   checkBeforeNext,
+  saveKey,
 }: {
   def: FormDef;
+  /** 쓰던 답 · 위치를 새로고침해도 이어가게 기억할 이름(링크 코드). 제출에 성공하면 지운다(draftStore.ts). */
+  saveKey?: string;
   /** 미리 채울 값(이 기기에서 전에 낸 답). */
   initial?: Answers;
   onSubmit: (answers: Answers) => Promise<SubmitResult>;
@@ -54,9 +58,11 @@ export function FormFlow({
       ...(agrees.length ? [{ kind: "agree", qs: agrees } as Step] : []),
     ];
   };
-  const [answers, setAnswers] = useState<Answers>(initial ?? {});
+  // 새로고침 전에 쓰던 답과 위치가 있으면 거기서 이어간다(draftStore.ts).
+  const saved = useDraft(saveKey)?.flow;
+  const [answers, setAnswers, answersTouched] = useRestorable<Answers>(saved ? { ...(initial ?? {}), ...saved.answers } : (initial ?? {}));
   const steps = stepsFor(answers);
-  const [rawI, setI] = useState(0);
+  const [rawI, setI, iTouched] = useRestorable<number>(saved ? Math.max(0, Number(saved.i) || 0) : 0);
   const i = Math.min(rawI, steps.length - 1);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -64,6 +70,11 @@ export function FormFlow({
   const titleRef = useRef<HTMLHeadingElement>(null);
   const step = steps[i];
   const last = i === steps.length - 1;
+
+  // 답이나 위치가 바뀔 때마다 기억한다(손대기 전에는 저장하지 않는다 — 되살린 값을 처음 값으로 덮어쓰지 않게).
+  useEffect(() => {
+    if (saveKey && (answersTouched || iTouched)) saveDraft(saveKey, { flow: { answers, i } });
+  }, [saveKey, answers, i, answersTouched, iTouched]);
 
   // 화면이 바뀌면 입력칸에 바로 커서를 둔다. 입력칸이 없는 화면(고르기 · 동의)은 질문 제목으로 — 화면 낭독기가 새 질문을 읽게.
   useEffect(() => {
@@ -85,7 +96,10 @@ export function FormFlow({
     setBusy(true);
     const res = await onSubmit(final);
     setBusy(false);
-    if ("ok" in res) return;
+    if ("ok" in res) {
+      if (saveKey) clearDraft(saveKey);
+      return;
+    }
     // 서버가 어느 문항이 문제인지 알려주면 그 화면으로 돌아가 보여준다.
     const at = res.field
       ? steps.findIndex((s) => (s.kind === "question" ? s.q.id === res.field : s.qs.some((q) => q.id === res.field)))

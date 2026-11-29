@@ -1,8 +1,9 @@
 "use client";
 
 import Image from "next/image";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { FormDef } from "@/lib/groupForms/schema";
+import { saveDraft, useDraft, useRestorable } from "./draftStore";
 import { FormFlow } from "./FormFlow";
 import { submitReview } from "./actions";
 
@@ -10,7 +11,12 @@ import { submitReview } from "./actions";
  * 모임 후기 설문(관리자 개편 docs/04 4장) — 익명. 이름 · 연락처를 받지 않는다. 한 사람이 여러 번 낼 수 있다.
  */
 export function ReviewForm({ code, groupName, def }: { code: string; groupName: string; def: FormDef }) {
-  const [view, setView] = useState<"intro" | "form" | "done">("intro");
+  // 질문 화면을 쓰다가 새로고침했으면 그 화면으로 돌아간다(쓰던 답과 위치는 FormFlow 가 되살린다).
+  const savedView = useDraft(code)?.view;
+  const [view, setView, viewTouched] = useRestorable<"intro" | "form" | "done">(savedView === "form" ? "form" : "intro");
+  useEffect(() => {
+    if (viewTouched && view !== "done") saveDraft(code, { view });
+  }, [code, view, viewTouched]);
   const [hp, setHp] = useState("");
 
   if (view === "form") {
@@ -24,6 +30,7 @@ export function ReviewForm({ code, groupName, def }: { code: string; groupName: 
         </div>
         <FormFlow
           def={def}
+          saveKey={code}
           onExit={() => setView("intro")}
           onSubmit={async (answers) => {
             const res = await submitReview(code, answers, hp);
