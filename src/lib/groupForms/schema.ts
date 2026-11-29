@@ -79,6 +79,8 @@ export type FormDef = {
   agreeTitle?: string;
   /** 「모두 동의하기」 를 둘 것인가(기본 둔다). */
   agreeAll?: boolean;
+  /** 동의 항목의 요약 · 전문을 처음부터 펼쳐 둔다(기본은 접고 화살표로 펼침). 「위 규정을 확인했으며」 처럼 내용을 보고 동의하는 항목 하나뿐인 양식용. */
+  agreeOpen?: boolean;
   questions: readonly Question[];
 };
 
