@@ -6,7 +6,8 @@ import { addDays, addMinutes, dateLabel } from "@/lib/groupPricing";
 import { LATE_BOOKING_DAYS, daysBetween, depositSuggest, isPayType, requiredDeposit } from "@/lib/groupSettlement";
 import { effectiveStage, isConfirmed, maskName, scheduleOf, stageIndex, type GroupStage } from "@/lib/groupStage";
 import type { TemplateBlocks, TemplateVars } from "@/lib/messageTemplate";
-import { D7_LINE, LATE_DEPOSIT_LINE, dateFull, isCompanyGroup, programHours, quoteTemplateKey, renderGroupBody, type QuoteVariant } from "@/lib/groupQuoteMessage";
+import { DEPOSIT_D7_SENTENCE, DEPOSIT_LATE_SENTENCE } from "@/lib/groupHeadcountMessages";
+import { D7_LINE, LATE_DEPOSIT_LINE, MIN_HEADCOUNT_TEXT, dateFull, isCompanyGroup, programHours, quoteTemplateKey, renderGroupBody, type QuoteVariant } from "@/lib/groupQuoteMessage";
 
 /**
  * 단체 예약 안내 문자 — **복사 전용**(관리자 개편 docs/02 8장).
@@ -160,7 +161,11 @@ export function renderGroupMessage(input: {
     );
   }
   // 덩어리가 없는 옛 문구 — 7일 이내면 이미 지난 날짜까지 인원을 확정해 달라는 줄을 바꾼다.
-  if (input.kind === "quote" && late && !body.includes("{{#within_d7}}")) body = body.replace(D7_LINE, LATE_DEPOSIT_LINE);
+  if (input.kind === "quote" && late && !body.includes("{{#within_d7}}")) {
+    body = body.replace(D7_LINE, body.includes(MIN_HEADCOUNT_TEXT) ? LATE_DEPOSIT_LINE : `${LATE_DEPOSIT_LINE}\n• ${MIN_HEADCOUNT_TEXT}`);
+  }
+  // 예약금 확인도 같다 — 덩어리가 없는 옛 문구는 지난 「7일 전」 날짜 문장을 바꾼다.
+  if (input.kind === "deposit" && late && !body.includes("{{#within_d7}}")) body = body.replace(DEPOSIT_D7_SENTENCE, DEPOSIT_LATE_SENTENCE);
   // 비어 있는 덩어리(옵션 · 조정 줄 없음, 조건에 안 맞는 안내)는 줄바꿈까지 지우고, 남는 빈 줄을 정리한다.
   return renderGroupBody(body, vars, blocks);
 }
