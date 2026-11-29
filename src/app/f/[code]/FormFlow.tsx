@@ -446,6 +446,13 @@ function QuestionStep({
 }
 
 /** 별점 — 별을 누르면 채워지고 '4점 · 좋았어요' 처럼 뜻을 같이 적는다. 방향키로도 고를 수 있다. */
+/**
+ * 별점 색 — 노란 별(2026-11-29 대표님: 갈색으로 보인다). 폼의 --wait(경고 색, 밝은 화면에서 진한 호박색)를 빌려 쓰지 않고 따로 둔다.
+ * 흰 바탕에서 별 모양이 흐려지지 않게 테두리만 한 단계 진하게. 점수는 아래 글자(「4점 · 좋았어요」)로도 알려준다.
+ */
+const STAR_FILL = "#fcc419";
+const STAR_EDGE = "#f08c00";
+
 function Stars({ value, set, label }: { value: number; set: (n: number) => void; label: string }) {
   return (
     <div>
@@ -477,8 +484,8 @@ function Stars({ value, set, label }: { value: number; set: (n: number) => void;
             <svg viewBox="0 0 24 24" aria-hidden className="h-9 w-9">
               <path
                 d="M12 2.5l2.9 6.1 6.6.9-4.8 4.6 1.2 6.6L12 17.6 6.1 20.7l1.2-6.6L2.5 9.5l6.6-.9z"
-                fill={n <= value ? "var(--wait)" : "none"}
-                stroke={n <= value ? "var(--wait)" : "var(--muted)"}
+                fill={n <= value ? STAR_FILL : "none"}
+                stroke={n <= value ? STAR_EDGE : "var(--muted)"}
                 strokeWidth="1.5"
                 strokeLinejoin="round"
               />
