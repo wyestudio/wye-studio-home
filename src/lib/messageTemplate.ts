@@ -44,14 +44,21 @@ export function renderTemplate(
   blocks: TemplateBlocks = {}
 ): string {
   // 블록을 먼저 펼친다. 그래야 블록 안의 변수가 바깥 치환에 휘말리지 않는다.
-  const expanded = body.replace(BLOCK_RE, (_match, name: string, inner: string) => {
+  return substitute(expandBlocks(body, vars, blocks), vars);
+}
+
+/**
+ * 블록 펼치기. 블록 안에 다른 이름의 블록이 있으면(예: 예약금 안내 안의 '7일 이내' 줄) 그 안쪽을 **치환 전에** 먼저 펼친다 —
+ * 치환된 값(이름 등)에 `{{#…}}` 가 들어 있어도 다시 블록으로 읽히지 않게.
+ */
+function expandBlocks(text: string, vars: TemplateVars, blocks: TemplateBlocks): string {
+  return text.replace(new RegExp(BLOCK_RE.source, "g"), (_match, name: string, inner: string) => {
     const rows = blocks[name];
     // 데이터가 없으면 블록을 통째로 비운다. 빈 줄만 남으면 알림이 어색해진다.
     if (!rows || rows.length === 0) return "";
-    return rows.map((row) => substitute(inner, row, vars)).join("\n");
+    const body = expandBlocks(inner, vars, blocks);
+    return rows.map((row) => substitute(body, row, vars)).join("\n");
   });
-
-  return substitute(expanded, vars);
 }
 
 /** 본문에 실제로 쓰인 반복 블록 이름들. 미리보기에서 어떤 블록을 채울지 알려면 필요하다. */

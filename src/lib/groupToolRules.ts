@@ -42,8 +42,11 @@ export const GROUP_PLACEHOLDERS: Record<string, { label: string; example: string
  *   lines   — 옵션 · 조정 줄 수만큼 반복(없으면 통째로 빠진다)
  *   deposit — 예약금 30% 로 안내할 때만 나온다
  *   fullpay — 전액 입금으로 안내할 때만 나온다(행사 7일 이내 + 계좌이체 + 회사가 아닌 단체)
+ *   before_d7 — 행사까지 8일 이상 남았을 때만(「7일 전인 ○○까지 인원 확정」 처럼 아직 오지 않은 날짜를 말할 때)
+ *   within_d7 — 행사 7일 이내일 때만(그 날짜가 이미 지났다 — 신청 · 입금 시점 인원이 최종)
+ * 덩어리 안에 다른 이름의 덩어리를 넣을 수 있다(예: deposit 안의 before_d7).
  */
-export const GROUP_BLOCKS = ["lines", "deposit", "fullpay"] as const;
+export const GROUP_BLOCKS = ["lines", "deposit", "fullpay", "before_d7", "within_d7"] as const;
 
 /** 문구 저장 전 검사. 괜찮으면 null. 모르는 치환값이 있으면 문자에 {{이름}} 이 그대로 찍히므로 막는다. */
 export function groupMessageError(body: string): string | null {

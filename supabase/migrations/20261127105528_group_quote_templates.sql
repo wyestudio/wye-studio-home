@@ -6,6 +6,9 @@
 --   모임 성격이 회사 워크숍이면 회사용이 자동으로 골라진다(코드: src/lib/groupQuoteMessage.ts).
 --   문구는 그 파일의 QUOTE_DEFAULT_BODY 와 글자까지 같다(테스트 groupQuoteMessage.test.ts 가 대조한다).
 --
+-- 2026-11-29 대표님: 7일 이내 신청이면 「7일 전인 ○○까지 인원 확정」 대신 「신청 · 입금 시점 인원이 최종 확정 인원」 으로 안내한다
+--   ({{#before_d7}} · {{#within_d7}} 덩어리). 이 파일은 아직 운영 DB 에 적용되지 않아 같은 파일을 고쳤다.
+--
 -- 표 · 칸 · 함수 · 권한은 바꾸지 않는다. sms_templates 의 줄(문구)만 바꾼다.
 -- 복사 전용 문구다 — 발송 코드는 group_ 로 시작하는 키를 읽지 않는다.
 -- 여러 번 실행해도 결과가 같다.
@@ -63,7 +66,12 @@ update public.sms_templates
 [잔금 및 결제 안내]
 
 • 잔금: {{balance_suggest}}
+{{#before_d7}}
 • 최종 참여 인원은 행사 7일 전인 {{d7_date}}까지 확정 부탁드립니다.
+{{/before_d7}}
+{{#within_d7}}
+• 행사 7일 이내 예약은 신청 및 예약금 입금 시점의 인원이 최종 확정 인원이며, 이후 인원 변경은 어렵습니다.
+{{/within_d7}}
 • 잔금은 최종 확정 인원을 기준으로 안내드리며, 이후 당일 불참자가 발생하더라도 확정 인원을 기준으로 정산됩니다.
 {{/deposit}}
 {{#fullpay}}
@@ -76,6 +84,7 @@ update public.sms_templates
 
 신청폼 제출 및 입금 확인 후 {{event_date}} {{event_time_ko}} 일정으로 최종 예약 확정해드리겠습니다!
 
+• 행사 7일 이내 예약은 신청 및 입금 시점의 인원이 최종 확정 인원이며, 이후 인원 변경은 어렵습니다.
 • 당일 불참자가 발생하더라도 확정 인원을 기준으로 정산됩니다.
 {{/fullpay}}
 
@@ -84,10 +93,11 @@ update public.sms_templates
 추가로 궁금하신 사항이 있으시면 언제든 편하게 문의해 주세요.
 
 감사합니다! 😊$t$,
-       placeholders = array['leader_name','event_date','event_time_ko','headcount','group_name','event_date_full','event_start','program_hours','event_range','unit_price','base_amount','lines','label','amount','total','leader_form_url','deposit','deposit_suggest','bank_account','balance_suggest','d7_date','fullpay'],
+       placeholders = array['leader_name','event_date','event_time_ko','headcount','group_name','event_date_full','event_start','program_hours','event_range','unit_price','base_amount','lines','label','amount','total','leader_form_url','deposit','deposit_suggest','bank_account','balance_suggest','before_d7','d7_date','within_d7','fullpay'],
        updated_at = now()
  where key = 'group_quote'
-   and md5(body) = '4f4b3d96a182c02a2215b9536198b9e4';
+   -- 처음 문구 · 2026-11-27 첫 판(테스트 DB 에만 들어갔던 문구 — 7일 이내 신청에도 지난 날짜를 안내하던 것)
+   and md5(body) in ('4f4b3d96a182c02a2215b9536198b9e4', '3885ca4baf99ef74b8ce8c107ad78e98');
 
 insert into public.sms_templates (key, label, body, placeholders) values
 ('group_quote_company', '[단체] 견적 안내 — 회사용',
@@ -134,7 +144,12 @@ $t$안녕하세요, {{leader_name}}님!
 [잔금 및 결제 안내]
 
 • 잔금: {{balance_suggest}}
+{{#before_d7}}
 • 최종 참여 인원은 행사 7일 전인 {{d7_date}}까지 확정 부탁드립니다.
+{{/before_d7}}
+{{#within_d7}}
+• 행사 7일 이내 예약은 신청 및 예약금 입금 시점의 인원이 최종 확정 인원이며, 이후 인원 변경은 어렵습니다.
+{{/within_d7}}
 • 잔금은 최종 확정 인원을 기준으로 안내드리며, 이후 당일 불참자가 발생하더라도 확정 인원을 기준으로 정산됩니다.
 • 카드결제 및 세금계산서 발행도 가능합니다.
 • 카드결제를 희망하실 경우, 이용 당일 기존 계좌이체 금액을 환불한 후 카드결제로 변경해드릴 수 있습니다.
@@ -149,6 +164,7 @@ $t$안녕하세요, {{leader_name}}님!
 
 신청폼 제출 및 입금 확인 후 {{event_date}} {{event_time_ko}} 일정으로 최종 예약 확정해드리겠습니다!
 
+• 행사 7일 이내 예약은 신청 및 입금 시점의 인원이 최종 확정 인원이며, 이후 인원 변경은 어렵습니다.
 • 당일 불참자가 발생하더라도 확정 인원을 기준으로 정산됩니다.
 • 카드결제 및 세금계산서 발행도 가능합니다.
 {{/fullpay}}
@@ -158,5 +174,5 @@ $t$안녕하세요, {{leader_name}}님!
 추가로 궁금하신 사항이 있으시면 언제든 편하게 문의해 주세요.
 
 감사합니다! 😊$t$,
-array['leader_name','event_date','event_time_ko','headcount','group_name','event_date_full','event_start','program_hours','event_range','unit_price','base_amount','lines','label','amount','total','leader_form_url','deposit','deposit_suggest','bank_account','balance_suggest','d7_date','fullpay'])
+array['leader_name','event_date','event_time_ko','headcount','group_name','event_date_full','event_start','program_hours','event_range','unit_price','base_amount','lines','label','amount','total','leader_form_url','deposit','deposit_suggest','bank_account','balance_suggest','before_d7','d7_date','within_d7','fullpay'])
 on conflict (key) do nothing;
