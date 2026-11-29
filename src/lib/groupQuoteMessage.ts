@@ -1,4 +1,5 @@
 import { dateLabel } from "@/lib/groupPricing";
+import { renderTemplate, type TemplateBlocks, type TemplateVars } from "@/lib/messageTemplate";
 
 /**
  * 단체 견적 안내 문자의 양식 고르기와 기본 문구(2026-11-27 대표님). 순수 함수 · 상수만 둔다.
@@ -46,6 +47,31 @@ export const dropBlock = (body: string, name: string): string =>
 /** 조건에 따라 통째로 빠지는 덩어리가 남긴 빈 줄을 정리한다 — 빈 줄은 한 줄까지만. */
 export const tidyBlankLines = (text: string): string => text.replace(/\n{3,}/g, "\n\n").trim();
 
+/**
+ * 최종 인원 안내 줄(2026-11-29 대표님). 행사 7일 전보다 일찍 신청하면 7일 전까지 인원을 확정받고,
+ * 7일 이내 신청이면 그 날짜가 이미 지났으므로 **신청 · 입금 시점의 인원이 최종 확정 인원**이다(변경 불가).
+ * 7일 이내 판정은 확정 입금액과 같은 규칙(groupSettlement.ts LATE_BOOKING_DAYS).
+ */
+export const D7_LINE = "• 최종 참여 인원은 행사 7일 전인 {{d7_date}}까지 확정 부탁드립니다.";
+export const LATE_DEPOSIT_LINE = "• 행사 7일 이내 예약은 신청 및 예약금 입금 시점의 인원이 최종 확정 인원이며, 이후 인원 변경은 어렵습니다.";
+export const LATE_FULLPAY_LINE = "• 행사 7일 이내 예약은 신청 및 입금 시점의 인원이 최종 확정 인원이며, 이후 인원 변경은 어렵습니다.";
+
+/**
+ * 비어 있는(줄이 0개인) 덩어리를 줄바꿈까지 같이 지우고, 남은 덩어리를 채운 뒤 빈 줄을 정리한다.
+ * 실제 문구 만들기(groupMessages.ts)와 테스트가 같은 순서를 쓴다.
+ */
+export function renderGroupBody(body: string, vars: TemplateVars, blocks: TemplateBlocks): string {
+  let text = body;
+  for (const [name, rows] of Object.entries(blocks)) {
+    if (rows.length > 0) continue;
+    for (let prev = ""; prev !== text; ) {
+      prev = text;
+      text = dropBlock(text, name);
+    }
+  }
+  return tidyBlankLines(renderTemplate(text, vars, blocks));
+}
+
 const HEAD = `안녕하세요, {{leader_name}}님!
 우주이스케이프입니다 🚀
 
@@ -89,7 +115,12 @@ const HEAD = `안녕하세요, {{leader_name}}님!
 [잔금 및 결제 안내]
 
 • 잔금: {{balance_suggest}}
-• 최종 참여 인원은 행사 7일 전인 {{d7_date}}까지 확정 부탁드립니다.
+{{#before_d7}}
+${D7_LINE}
+{{/before_d7}}
+{{#within_d7}}
+${LATE_DEPOSIT_LINE}
+{{/within_d7}}
 • 잔금은 최종 확정 인원을 기준으로 안내드리며, 이후 당일 불참자가 발생하더라도 확정 인원을 기준으로 정산됩니다.`;
 
 const CARD_LINES = `
@@ -108,6 +139,7 @@ const FULLPAY = `
 
 신청폼 제출 및 입금 확인 후 {{event_date}} {{event_time_ko}} 일정으로 최종 예약 확정해드리겠습니다!
 
+${LATE_FULLPAY_LINE}
 • 당일 불참자가 발생하더라도 확정 인원을 기준으로 정산됩니다.`;
 
 const TAIL = `
@@ -122,6 +154,7 @@ const TAIL = `
 /**
  * 기본 문구. `{{#deposit}}` 덩어리는 예약금 30% 로 안내할 때만, `{{#fullpay}}` 덩어리는 전액 입금으로 안내할 때만 나온다
  * (행사 7일 이내 + 계좌이체 + 회사가 아닌 단체 — groupSettlement.ts requiredDeposit).
+ * 예약금 덩어리 안의 `{{#before_d7}}` 은 행사까지 8일 이상 남았을 때만, `{{#within_d7}}` 은 7일 이내일 때만 나온다.
  */
 export const QUOTE_DEFAULT_BODY: Record<QuoteVariant, string> = {
   general: `${HEAD}${FULLPAY}${TAIL}`,
@@ -132,5 +165,5 @@ export const QUOTE_DEFAULT_BODY: Record<QuoteVariant, string> = {
 export const QUOTE_PLACEHOLDERS = [
   "leader_name", "event_date", "event_time_ko", "headcount", "group_name", "event_date_full", "event_start", "program_hours", "event_range",
   "unit_price", "base_amount", "lines", "label", "amount", "total", "leader_form_url",
-  "deposit", "deposit_suggest", "bank_account", "balance_suggest", "d7_date", "fullpay",
+  "deposit", "deposit_suggest", "bank_account", "balance_suggest", "before_d7", "d7_date", "within_d7", "fullpay",
 ] as const;

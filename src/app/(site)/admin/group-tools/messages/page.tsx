@@ -63,6 +63,11 @@ export default async function GroupMessagesPage() {
                 <code>{"{{#deposit}} … {{/deposit}}"}</code> 안은 예약금 30% 로 안내할 때만, <code>{"{{#fullpay}} … {{/fullpay}}"}</code> 안은 전액 입금으로 안내할
                 때만 나옵니다(행사 7일 이내 + 계좌이체 + 회사가 아닌 단체). 아래 미리보기에는 두 덩어리가 같이 보입니다.
               </li>
+              <li>
+                <code>{"{{#before_d7}} … {{/before_d7}}"}</code> 안은 행사까지 8일 이상 남았을 때만(「7일 전인 ○○까지 인원 확정」),{" "}
+                <code>{"{{#within_d7}} … {{/within_d7}}"}</code> 안은 행사 7일 이내일 때만(신청 · 입금 시점 인원이 최종 확정 인원) 나옵니다. 7일 이내 신청에 이미
+                지난 날짜가 나가지 않게 하는 덩어리입니다.
+              </li>
             </ul>
           </AdminNotice>
           <GroupMessageList

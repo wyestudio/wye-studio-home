@@ -15,14 +15,18 @@ const BLOCK_EXAMPLES = {
     { label: "애프터파티 2시간", amount: "100,000원" },
     { label: "근처 직장인 할인 10%", amount: "-68,800원" },
   ],
-  // 조건 덩어리 — 미리보기에서는 둘 다 한 번씩 보여준다(실제 문자에는 둘 중 하나만 나온다).
+  // 조건 덩어리 — 미리보기에서는 짝(예약금/전액, 7일 전/7일 이내) 둘 다 한 번씩 보여준다(실제 문자에는 둘 중 하나만 나온다).
   deposit: [{}],
   fullpay: [{}],
+  before_d7: [{}],
+  within_d7: [{}],
 };
 const BLOCK_HINTS = [
   { name: "lines", label: "옵션 · 조정 줄(줄 수만큼 반복 · 없으면 통째로 빠짐)", fields: ["label", "amount"] },
   { name: "deposit", label: "예약금 30% 로 안내할 때만 나오는 덩어리", fields: ["deposit_suggest", "balance_suggest"] },
   { name: "fullpay", label: "전액 입금으로 안내할 때만 나오는 덩어리(행사 7일 이내 + 계좌이체 + 회사가 아닌 단체)", fields: ["total"] },
+  { name: "before_d7", label: "행사까지 8일 이상 남았을 때만 나오는 덩어리(7일 전 인원 확정 안내)", fields: ["d7_date"] },
+  { name: "within_d7", label: "행사 7일 이내일 때만 나오는 덩어리(신청 · 입금 시점 인원이 최종)", fields: [] },
 ];
 const BLOCK_NAMES = BLOCK_HINTS.map((b) => b.name);
 
@@ -42,7 +46,7 @@ export function GroupMessageList({
           templateKey={t.key}
           label={t.label}
           initialBody={t.body}
-          // 덩어리 이름(lines · deposit · fullpay)은 치환값 목록에서 뺀다(아래 덩어리 안내에 따로 나온다).
+          // 덩어리 이름(lines · deposit · fullpay · before_d7 · within_d7)은 치환값 목록에서 뺀다(아래 덩어리 안내에 따로 나온다).
           placeholders={t.placeholders.filter((p) => !BLOCK_NAMES.includes(p))}
           updatedAt={t.updatedAt}
           labels={LABELS}

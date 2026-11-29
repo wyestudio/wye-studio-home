@@ -3,10 +3,10 @@ import { BANK_ACCOUNT_LINE } from "@/lib/bankAccountPrivate";
 import type { AdjustmentRow, GroupRow } from "@/lib/groupAdmin";
 import { settlementFor } from "@/lib/groupAdmin";
 import { addDays, addMinutes, dateLabel } from "@/lib/groupPricing";
-import { depositSuggest, isPayType, requiredDeposit } from "@/lib/groupSettlement";
+import { LATE_BOOKING_DAYS, daysBetween, depositSuggest, isPayType, requiredDeposit } from "@/lib/groupSettlement";
 import { effectiveStage, isConfirmed, maskName, scheduleOf, stageIndex, type GroupStage } from "@/lib/groupStage";
-import { renderTemplate, type TemplateBlocks, type TemplateVars } from "@/lib/messageTemplate";
-import { dateFull, dropBlock, isCompanyGroup, programHours, quoteTemplateKey, tidyBlankLines, type QuoteVariant } from "@/lib/groupQuoteMessage";
+import type { TemplateBlocks, TemplateVars } from "@/lib/messageTemplate";
+import { D7_LINE, LATE_DEPOSIT_LINE, dateFull, isCompanyGroup, programHours, quoteTemplateKey, renderGroupBody, type QuoteVariant } from "@/lib/groupQuoteMessage";
 
 /**
  * 단체 예약 안내 문자 — **복사 전용**(관리자 개편 docs/02 8장).
@@ -125,6 +125,8 @@ export function renderGroupMessage(input: {
   };
   // 지금 확정하려면 전액을 받아야 하나 — 행사 7일 이내 + 계좌이체 + 회사가 아닌 단체(requiredDeposit).
   const full = needsFullPayment(g, s.total, today);
+  // 행사 7일 이내인가 — 「7일 전인 ○○까지 인원 확정」 의 날짜가 이미 지났다(2026-11-29 대표님: 신청 · 입금 시점 인원이 최종).
+  const late = daysBetween(today, date) <= LATE_BOOKING_DAYS;
   // 옵션 · 조정 줄. 할인은 '-68,800원' 처럼 적는다.
   const blocks: TemplateBlocks = {
     lines: [...s.optionLines, ...s.adjustmentLines].map((l) => ({
@@ -134,6 +136,8 @@ export function renderGroupMessage(input: {
     // 조건 덩어리 — 줄이 하나면 한 번 나오고, 비어 있으면 통째로 빠진다.
     deposit: full ? [] : [{}],
     fullpay: full ? [{}] : [],
+    before_d7: late ? [] : [{}],
+    within_d7: late ? [{}] : [],
   };
 
   // 기본 프로그램 줄 — 요금표가 없거나(별도 상담) 학생 · 일반이 섞이면 '인원 × 1인 요금' 한 줄로 쓸 수 없다.
@@ -145,8 +149,6 @@ export function renderGroupMessage(input: {
       body = body.replace(single, s.baseLines.map((l) => `• 방탈출${l.label.replace("기본 프로그램", "")}: ${l.detail} = ${won(l.amount)}`).join("\n"));
     }
   }
-  // 옵션 · 조정 줄이 하나도 없으면 블록 자리에 빈 줄이 남는다 — 줄바꿈까지 같이 지운다.
-  if (blocks.lines.length === 0) body = dropBlock(body, "lines");
 
   // 임박 예약(행사 7일 이내) + 계좌이체는 예약금 30% 가 아니라 **전액** 입금 시 확정이다(2026-11-27 대표님).
   // 새 문구는 {{#deposit}} · {{#fullpay}} 덩어리로 가른다. 덩어리가 없는 옛 문구는 '30% 예약금' 문장을 전액 안내로 바꾼다.
@@ -157,8 +159,10 @@ export function renderGroupMessage(input: {
       "행사 7일 이내 예약은 전액 결제 시 확정됩니다. 총 이용 금액 {{total}}을 아래 계좌로 입금 부탁드립니다."
     );
   }
-  // 조건 덩어리가 빠진 자리에 남는 빈 줄을 정리한다.
-  return tidyBlankLines(renderTemplate(body, vars, blocks));
+  // 덩어리가 없는 옛 문구 — 7일 이내면 이미 지난 날짜까지 인원을 확정해 달라는 줄을 바꾼다.
+  if (input.kind === "quote" && late && !body.includes("{{#within_d7}}")) body = body.replace(D7_LINE, LATE_DEPOSIT_LINE);
+  // 비어 있는 덩어리(옵션 · 조정 줄 없음, 조건에 안 맞는 안내)는 줄바꿈까지 지우고, 남는 빈 줄을 정리한다.
+  return renderGroupBody(body, vars, blocks);
 }
 
 /** 지금 확정하려면 전액을 받아야 하나(행사 7일 이내 + 계좌이체 + 회사가 아닌 단체). */
