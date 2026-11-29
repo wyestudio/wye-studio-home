@@ -102,7 +102,11 @@ export type AuditAction =
   // 크리스마스 게임 (선물은 코드 하나에 한 번이다 — 누가 언제 지급 처리했는지 남긴다)
   | "xmas_game.gift_redeemed"
   | "xmas_game.gift_restored"
-  | "xmas_game.hidden";
+  | "xmas_game.hidden"
+  // 파티룸 캘린더 — 사장님 링크 · 구독 주소(열쇠)와 문자 받는 번호(개인정보)를 바꾼 일. 일정 변경은 partyroom_event_logs 에 따로 남는다
+  | "partyroom.link_changed"
+  | "partyroom.contact_saved"
+  | "partyroom.contact_deleted";
 
 export type AuditTargetType =
   | "application"
@@ -126,7 +130,8 @@ export type AuditTargetType =
   | "ranking"
   | "group_booking_inquiry"
   | "group_booking_closure"
-  | "xmas_game";
+  | "xmas_game"
+  | "partyroom";
 
 /** 요청한 브라우저의 IP·UA. 공유 계정이라 이거라도 남겨야 구분이 된다. */
 async function requestContext(): Promise<{ ip: string | null; ua: string | null }> {

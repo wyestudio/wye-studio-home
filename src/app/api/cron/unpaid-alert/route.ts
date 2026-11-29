@@ -3,6 +3,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { formatDateTimeDotted } from "@/lib/format";
 import { getSlackTemplateBody } from "@/lib/slackV2";
 import { renderTemplate, type TemplateVars } from "@/lib/messageTemplate";
+import { runPartyroomJobs } from "@/lib/partyroom/notify";
 
 export const dynamic = "force-dynamic";
 
@@ -68,8 +69,20 @@ export async function GET(request: NextRequest) {
   }
 
   const now = new Date();
+
+  // 파티룸 캘린더 문자(안 받는 시간이 끝난 알림 · 입금 기한 당일 알림)도 이 호출에 얹는다 — 같은 외부 스케줄러가
+  // 15분마다 부르므로 새로 등록하지 않아도 된다(wye-server-cost). 새벽 쉬는 시간보다 **먼저** 돈다(번호마다
+  // 안 받는 시간이 따로 있다). 실패해도 미입금 알림은 그대로 간다.
+  let partyroom: Awaited<ReturnType<typeof runPartyroomJobs>> | { error: string };
+  try {
+    partyroom = await runPartyroomJobs(now.getTime());
+  } catch (err) {
+    console.error("[cron] 파티룸 캘린더 알림 실패:", err);
+    partyroom = { error: err instanceof Error ? err.message : String(err) };
+  }
+
   if (isQuietHourKst(now)) {
-    return NextResponse.json({ success: true, skipped: "quiet-hours", message: "새벽(0~6시)이라 알림을 보내지 않습니다." });
+    return NextResponse.json({ success: true, skipped: "quiet-hours", message: "새벽(0~6시)이라 알림을 보내지 않습니다.", partyroom });
   }
 
   try {

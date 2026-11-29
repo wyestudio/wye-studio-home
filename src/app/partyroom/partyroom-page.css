@@ -1,0 +1,39 @@
+/*
+  파티룸 캘린더 사장님 링크(/partyroom/…)의 색 — 밝은 화면. src/app/f/forms.css 를 그대로 옮겼다.
+
+  새 색 이름을 만들지 않고, 사이트가 쓰는 역할 이름의 값을 이 화면(.partyroom-shell 이 있는 문서)에서만
+  밝은 값으로 바꾼다. 값은 관리자 라이트 모드 · 단체 설문 폼과 같다 — 고칠 때는 세 파일을 같이 본다.
+*/
+body:has(.partyroom-shell) {
+  --background: #f5f6f8;
+  --background-deep: #eceef2;
+  --surface: #ffffff;
+  --panel: #ffffff;
+  --panel-raised: #f9fafb;
+  --panel-border: #e3e5ea;
+  --foreground: #1f2329;
+  --muted: #5f6673;
+  --border: #e3e5ea;
+  --brand: #2563eb;
+  --brand-soft: #dbe7ff;
+  --brand-foreground: #ffffff;
+  --glow: #2563eb;
+  --confirm: #15803d;
+  --confirm-soft: #dcfce7;
+  --wait: #b45309;
+  --wait-soft: #fef0c7;
+  --danger: #dc2626;
+  --danger-soft: #fee2e2;
+  --fill-subtle: rgb(15 23 42 / 0.03);
+  --fill: rgb(15 23 42 / 0.05);
+  --fill-strong: rgb(15 23 42 / 0.1);
+  --line-subtle: rgb(15 23 42 / 0.08);
+  --line: rgb(15 23 42 / 0.16);
+  --line-strong: rgb(15 23 42 / 0.5);
+  --disabled: rgb(15 23 42 / 0.28);
+}
+
+/* 체크박스 · 날짜 입력 같은 브라우저 기본 부품도 밝게(globals.css 는 dark 로 고정) */
+html:has(.partyroom-shell) {
+  color-scheme: light;
+}
