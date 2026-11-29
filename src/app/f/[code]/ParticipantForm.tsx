@@ -1,10 +1,11 @@
 "use client";
 
 import Image from "next/image";
-import { useState, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import type { FormDef } from "@/lib/groupForms/schema";
 import type { Answers } from "@/lib/groupForms/validate";
 import type { ParticipantStatus } from "@/lib/groupFormLinks";
+import { saveDraft, useDraft, useRestorable } from "./draftStore";
 import { FormFlow } from "./FormFlow";
 import { checkNickname, refreshStatus, submitParticipant } from "./actions";
 
@@ -56,7 +57,12 @@ export function ParticipantForm({
   headcount: number;
   initialStatus: ParticipantStatus;
 }) {
-  const [view, setView] = useState<"status" | "form" | "done">("status");
+  // 질문 화면을 쓰다가 새로고침했으면 그 화면으로 돌아간다(쓰던 답과 위치는 FormFlow 가 되살린다).
+  const savedView = useDraft(code)?.view;
+  const [view, setView, viewTouched] = useRestorable<"status" | "form" | "done">(savedView === "form" ? "form" : "status");
+  useEffect(() => {
+    if (viewTouched && view !== "done") saveDraft(code, { view });
+  }, [code, view, viewTouched]);
   const [status, setStatus] = useState(initialStatus);
   const [listOpen, setListOpen] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -91,6 +97,7 @@ export function ParticipantForm({
         </div>
         <FormFlow
           def={def}
+          saveKey={code}
           initial={mine ? { ...mine } : undefined}
           onExit={() => setView("status")}
           checkBeforeNext={async (q, value) => {
