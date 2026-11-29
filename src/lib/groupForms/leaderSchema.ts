@@ -577,6 +577,8 @@ export function leaderFormDef(questions: readonly Question[]): FormDef {
     title: "단체 예약 신청서 · 모임장용",
     agreeTitle: "마지막으로 확인해주세요",
     agreeAll: false,
+    // 「위 단체 예약 절차 및 취소 · 환불 규정을 모두 확인했으며」 — 규정이 접혀 있으면 「위」 가 안 보인다.
+    agreeOpen: true,
     questions,
   };
 }

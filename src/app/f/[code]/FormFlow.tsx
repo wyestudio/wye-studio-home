@@ -16,7 +16,7 @@ import { clearDraft, saveDraft, useDraft, useRestorable } from "./draftStore";
  *   · 짧은 입력이 이어지면 방금 쓴 답이 위에 작게 쌓인다(이름 → 전화번호 → 닉네임).
  *   · 동의 문항은 한 화면에 모은다 — 「모두 동의하기」 와 개별 체크.
  *   · 조건 문항은 앞 답에 따라 나타나거나 빠지고, 진행 숫자도 그에 맞게 바뀐다.
- *   · 중요한 설명은 요약 몇 줄만 회색 상자로 보여주고 전문은 「자세히 보기」 로 펼친다.
+ *   · 동의 화면은 체크 항목만 보이고, 요약 · 전문은 항목 오른쪽 화살표로 펼친다(휴대폰 한 화면에 들어오게).
  *   · 마지막 화면의 버튼만 「제출하기」. Enter 로 다음, 입력칸 자동 포커스, 글자 수 표시.
  *   · 입력 글자는 16px 이상(아이폰 확대 방지), 누르는 영역은 44px 이상.
  *
@@ -205,7 +205,7 @@ export function FormFlow({
         }}
       >
         {step.kind === "agree" ? (
-          <AgreeStep qs={step.qs} answers={answers} set={set} titleRef={titleRef} title={def.agreeTitle} all={def.agreeAll !== false} />
+          <AgreeStep qs={step.qs} answers={answers} set={set} titleRef={titleRef} title={def.agreeTitle} all={def.agreeAll !== false} startOpen={def.agreeOpen === true} />
         ) : (
           <QuestionStep
             q={step.q}
@@ -493,7 +493,7 @@ function Stars({ value, set, label }: { value: number; set: (n: number) => void;
   );
 }
 
-/** 약관 화면 — 「모두 동의하기」 와 개별 체크. 중요한 설명은 요약 몇 줄만 먼저 보여준다. */
+/** 약관 화면 — 「모두 동의하기」 와 개별 체크. 요약 · 전문은 화살표로 펼친다. */
 function AgreeStep({
   qs,
   answers,
@@ -501,6 +501,7 @@ function AgreeStep({
   titleRef,
   title,
   all: showAll,
+  startOpen,
 }: {
   qs: Question[];
   answers: Answers;
@@ -508,54 +509,85 @@ function AgreeStep({
   titleRef: React.RefObject<HTMLHeadingElement | null>;
   title?: string;
   all: boolean;
+  /** 처음부터 펼쳐 둔다(FormDef.agreeOpen). */
+  startOpen: boolean;
 }) {
   const all = qs.every((q) => answers[q.id] === true);
+  // 요약 · 전문은 접어 두고 오른쪽 화살표로 펼친다 — 체크 항목이 휴대폰 한 화면에 들어오게(2026-11-29 대표님).
+  const [open, setOpen] = useState<Set<string>>(() => new Set(startOpen ? qs.map((q) => q.id) : []));
+  const toggle = (id: string) =>
+    setOpen((cur) => {
+      const next = new Set(cur);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
   return (
     <div>
       <h2 ref={titleRef} tabIndex={-1} className="text-h2 font-extrabold text-foreground focus:outline-none">
         {title ?? "약관을 확인해주세요"}
       </h2>
       {showAll && (
-        <label className="mt-5 flex min-h-12 cursor-pointer items-center gap-3 rounded-lg border border-line bg-surface px-4 text-body font-semibold text-foreground">
+        <label className="mt-4 flex min-h-12 cursor-pointer items-center gap-3 rounded-lg border border-line bg-surface px-4 text-body font-semibold text-foreground">
           {/* 선택 항목까지 한 번에 체크한다(2026-11-27 대표님). 아래에서 하나씩 풀 수 있다. */}
           <input type="checkbox" checked={all} onChange={(e) => qs.forEach((q) => set(q.id, e.target.checked))} className="h-5 w-5 shrink-0" />
           모두 동의하기
         </label>
       )}
-      <ul className="mt-3 flex flex-col gap-3">
-        {qs.map((q) => (
-          <li key={q.id} className="rounded-lg border border-border bg-surface p-4">
-            {q.ask && <p className="mb-2 text-body-sm font-semibold text-muted">{q.ask}</p>}
-            <label className="flex min-h-11 cursor-pointer items-start gap-3 text-body text-foreground">
-              <input
-                type="checkbox"
-                checked={answers[q.id] === true}
-                onChange={(e) => set(q.id, e.target.checked)}
-                className="mt-0.5 h-5 w-5 shrink-0"
-              />
-              <span>{q.label}</span>
-            </label>
-            {q.help && <p className="mt-1 pl-8 text-body-sm text-muted">{q.help}</p>}
-            {q.sum && (
-              <ul className="mt-2 flex flex-col gap-1 rounded-lg bg-fill p-3 text-body-sm text-foreground">
-                {q.sum.map((line) => (
-                  <li key={line}>{line}</li>
-                ))}
-              </ul>
-            )}
-            {q.detail && (
-              <details className="mt-2">
-                <summary className="min-h-11 cursor-pointer text-body-sm text-glow underline">자세히 보기</summary>
-                <p className="mt-1 whitespace-pre-line text-body-sm text-muted">{q.detail}</p>
-              </details>
-            )}
-            {q.link && (
-              <a href={q.link.href} target="_blank" rel="noopener noreferrer" className="mt-1 flex min-h-11 items-center text-body-sm text-glow underline">
-                {q.link.label}
-              </a>
-            )}
-          </li>
-        ))}
+      <ul className="mt-2 flex flex-col gap-2">
+        {qs.map((q) => {
+          const more = !!(q.sum?.length || q.detail || q.link);
+          const isOpen = open.has(q.id);
+          const panel = `agree-${q.id}-more`;
+          return (
+            <li key={q.id} className="rounded-lg border border-border bg-surface">
+              {q.ask && <p className="px-3 pt-2 text-body-sm font-semibold text-muted">{q.ask}</p>}
+              <div className="flex items-start gap-1 py-1 pl-3 pr-1">
+                <label className="flex min-h-11 min-w-0 flex-1 cursor-pointer items-start gap-3 py-2 text-body text-foreground">
+                  <input
+                    type="checkbox"
+                    checked={answers[q.id] === true}
+                    onChange={(e) => set(q.id, e.target.checked)}
+                    className="mt-0.5 h-5 w-5 shrink-0"
+                  />
+                  <span className="min-w-0">
+                    {q.label}
+                    {q.help && <span className="mt-0.5 block text-body-sm text-muted">{q.help}</span>}
+                  </span>
+                </label>
+                {more && (
+                  <button
+                    type="button"
+                    onClick={() => toggle(q.id)}
+                    aria-expanded={isOpen}
+                    aria-controls={panel}
+                    aria-label={isOpen ? "내용 접기" : "내용 보기"}
+                    className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-muted hover:bg-fill focus:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                  >
+                    <Chevron dir={isOpen ? "up" : "down"} className="h-5 w-5" />
+                  </button>
+                )}
+              </div>
+              {more && isOpen && (
+                <div id={panel} className="mx-3 mb-3 rounded-lg bg-fill p-3 text-body-sm">
+                  {q.sum && (
+                    <ul className="flex flex-col gap-1 text-foreground">
+                      {q.sum.map((line) => (
+                        <li key={line}>{line}</li>
+                      ))}
+                    </ul>
+                  )}
+                  {q.detail && <p className={`whitespace-pre-line text-muted ${q.sum ? "mt-2" : ""}`}>{q.detail}</p>}
+                  {q.link && (
+                    <a href={q.link.href} target="_blank" rel="noopener noreferrer" className="mt-1 flex min-h-11 items-center text-glow underline">
+                      {q.link.label}
+                    </a>
+                  )}
+                </div>
+              )}
+            </li>
+          );
+        })}
       </ul>
     </div>
   );
