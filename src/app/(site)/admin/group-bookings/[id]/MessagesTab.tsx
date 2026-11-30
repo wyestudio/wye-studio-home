@@ -49,7 +49,18 @@ export type FormLinkView = {
   detailLabel?: string;
 };
 
-export function MessagesTab({ id, messages, links }: { id: string; messages: MessageView[]; links: FormLinkView[] }) {
+export function MessagesTab({
+  id,
+  messages,
+  links,
+  santaQr = false,
+}: {
+  id: string;
+  messages: MessageView[];
+  links: FormLinkView[];
+  /** 사이트에 크리스마스 스킨이 켜져 있다 — QR 에 산타 로고를 쓴다. */
+  santaQr?: boolean;
+}) {
   const router = useRouter();
   const firstOpen = messages.find((m) => !m.blocked && !m.copiedAt) ?? messages.find((m) => !m.blocked) ?? messages[0];
   const [kind, setKind] = useState(firstOpen.kind);
@@ -92,7 +103,7 @@ export function MessagesTab({ id, messages, links }: { id: string; messages: Mes
     <div className="flex flex-col gap-4">
       <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
         {links.map((l) => (
-          <FormLinkCard key={l.key} id={id} link={l} />
+          <FormLinkCard key={l.key} id={id} link={l} santa={santaQr} />
         ))}
       </div>
 
@@ -190,7 +201,7 @@ export function MessagesTab({ id, messages, links }: { id: string; messages: Mes
 }
 
 /** 폼 하나의 링크 카드 — 주소 · QR · 「링크 복사」 · 「폼 열기」 · 「다시 발급」. */
-function FormLinkCard({ id, link }: { id: string; link: FormLinkView }) {
+function FormLinkCard({ id, link, santa }: { id: string; link: FormLinkView; santa: boolean }) {
   const { pending, note, run } = useGroupAction();
   const [copied, setCopied] = useState(false);
   const copy = async () => {
@@ -204,7 +215,7 @@ function FormLinkCard({ id, link }: { id: string; link: FormLinkView }) {
   };
   return (
     <AdminCard title={link.label} aside={<span className="text-body-sm text-muted">{link.stat}</span>}>
-      <FormQr url={link.url} fileName={link.fileName} label={link.label} />
+      <FormQr url={link.url} fileName={link.fileName} label={link.label} santa={santa} />
       <p className="mt-3 break-all text-body-sm text-muted" data-clarity-mask="true">
         {link.url}
       </p>
