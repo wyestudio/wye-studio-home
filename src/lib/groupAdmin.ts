@@ -5,6 +5,7 @@ import { kstToday } from "@/lib/groupPricing";
 import { calcSettlement, daysBetween, type Adjustment, type AdjustReason, type Settlement } from "@/lib/groupSettlement";
 import { syncEventChecklist } from "@/lib/groupLeader";
 import { scheduleOf, toSettlementOptions, type GroupCore } from "@/lib/groupStage";
+import { DEFAULT_DUE, dueAtOf, isChecklistPhase, isDueKind, type ChecklistPhase, type DueKind, type DueRule } from "@/lib/groupChecklist";
 
 /**
  * 단체 예약 — 어드민 서버가 읽는 길(관리자 개편 4단계).
@@ -83,10 +84,14 @@ export type HistoryRow = {
 export type ChecklistItem = {
   id: string;
   idx: number;
+  phase: ChecklistPhase;
   label: string;
   owner: string | null;
   done_at: string | null;
   auto: boolean;
+  due_kind: DueKind | null;
+  due_offset: number | null;
+  due_at: string | null;
 };
 
 export const toAdjustment = (r: AdjustmentRow): Adjustment => ({
@@ -150,7 +155,7 @@ export async function loadGroup(
       .limit(100),
     supabase
       .from("group_checklist_items")
-      .select("id, idx, label, owner, done_at, auto")
+      .select("id, idx, phase, label, owner, done_at, auto, due_kind, due_offset, due_at")
       .eq("inquiry_id", id)
       .order("idx", { ascending: true })
       .order("created_at", { ascending: true }),
@@ -183,15 +188,25 @@ export async function loadGroupTemplates(): Promise<Map<string, string>> {
 /**
  * 준비 체크리스트를 양식에서 복사해 만든다 — 단체가 확정될 때 한 번. 이미 있으면 아무것도 하지 않는다.
  * 양식을 나중에 고쳐도 이미 만들어진 단체의 체크리스트는 바뀌지 않는다.
+ * 기한은 양식의 규칙과 이 단체의 일시로 계산해 넣는다(일시가 없으면 비워 둔다 — 일정이 잡히면 recomputeChecklistDue 가 채운다).
  */
 export async function createChecklistIfMissing(id: string): Promise<number> {
   const supabase = createAdminClient();
-  const { count, error } = await supabase.from("group_checklist_items").select("id", { count: "exact", head: true }).eq("inquiry_id", id);
-  if (error) throw new Error(error.message);
-  if ((count ?? 0) > 0) return 0;
-  const { data: tpl, error: tplErr } = await supabase.from("group_checklist_templates").select("idx, label, owner").order("idx");
+  const loaded = await loadGroup(id);
+  if (!loaded) throw new Error("단체를 찾을 수 없습니다.");
+  if (loaded.checklist.length > 0) return 0;
+  const { data: tpl, error: tplErr } = await supabase
+    .from("group_checklist_templates")
+    .select("idx, phase, label, owner, due_kind, due_offset")
+    .order("idx")
+    .order("created_at");
   if (tplErr) throw new Error(tplErr.message);
-  const rows = ((tpl ?? []) as { idx: number; label: string; owner: string | null }[]).map((t) => ({ inquiry_id: id, idx: t.idx, label: t.label, owner: t.owner }));
+  const sch = scheduleOf(loaded.group);
+  const rows = ((tpl ?? []) as { idx: number; phase: string; label: string; owner: string | null; due_kind: string; due_offset: number }[]).map((t) => {
+    const phase = isChecklistPhase(t.phase) ? t.phase : "office";
+    const due: DueRule = isDueKind(t.due_kind) ? { kind: t.due_kind, offset: t.due_offset } : DEFAULT_DUE[phase];
+    return { inquiry_id: id, idx: t.idx, phase, label: t.label, owner: t.owner, due_kind: due.kind, due_offset: due.offset, due_at: dueAtOf(due, sch) };
+  });
   if (rows.length === 0) return 0;
   const { error: insErr } = await supabase.from("group_checklist_items").insert(rows);
   if (insErr) throw new Error(insErr.message);
@@ -202,4 +217,32 @@ export async function createChecklistIfMissing(id: string): Promise<number> {
     console.error("[group] 이벤트 체크리스트 줄 추가 실패", err);
   }
   return rows.length;
+}
+
+/**
+ * 일정이 바뀐 뒤 — 아직 안 끝난 줄의 기한을 새 일시로 다시 계산한다. 끝낸 줄은 그대로(기록이다).
+ * 규칙이 없는 줄(직접 등록 · 이벤트 줄)은 건드리지 않는다.
+ */
+export async function recomputeChecklistDue(id: string): Promise<number> {
+  const supabase = createAdminClient();
+  const loaded = await loadGroup(id);
+  if (!loaded) return 0;
+  const sch = scheduleOf(loaded.group);
+  let n = 0;
+  for (const c of loaded.checklist) {
+    if (c.done_at || !c.due_kind || c.due_offset == null) continue;
+    const next = dueAtOf({ kind: c.due_kind, offset: c.due_offset }, sch);
+    if (next === c.due_at) continue;
+    const { error } = await supabase.from("group_checklist_items").update({ due_at: next }).eq("id", c.id);
+    if (error) throw new Error(error.message);
+    n++;
+  }
+  return n;
+}
+
+/** 스태프 이름 목록(순서대로, 숨긴 사람 제외). 담당자 고르기 · 대본 진행자 · 리포트 머리글이 쓴다. */
+export async function loadStaff(): Promise<string[]> {
+  const { data, error } = await createAdminClient().from("staff_members").select("name, idx").eq("active", true).order("idx").order("created_at");
+  if (error) throw new Error(error.message);
+  return ((data ?? []) as { name: string }[]).map((r) => r.name);
 }

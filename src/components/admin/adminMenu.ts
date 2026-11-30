@@ -23,6 +23,8 @@ export const ADMIN_MENU: AdminMenuGroup[] = [
       { href: "/sessions", label: "회차" },
       // 파티룸 사장님과 같이 보는 사용 캘린더(2026-11-29 대표님). 사장님은 링크(/partyroom/<링크>)로 본다
       { href: "/partyroom", label: "파티룸 캘린더" },
+      // 재고 — 살 때 적고 행사 뒤 맞추고, 다음 행사 전에 뭘 사야 하는지(2026-11-30 대표님). 단체 도구가 7개를 넘어 예약 묶음에 둔다
+      { href: "/inventory", label: "재고" },
     ],
   },
   {
@@ -32,7 +34,11 @@ export const ADMIN_MENU: AdminMenuGroup[] = [
       { href: "/group-tools/forms", label: "설문 양식" },
       { href: "/group-tools/messages", label: "안내 문자 템플릿" },
       { href: "/group-tools/checklist", label: "체크리스트 양식" },
+      { href: "/group-tools/staff", label: "스태프" },
+      { href: "/group-tools/activities", label: "레크 · 미니게임" },
       { href: "/group-tools/report", label: "플레이 리포트" },
+      // 진행자 대본 라이브러리(2026-11-30 대표님) — 단체 상세 › 대본 탭이 여기 블록을 조합한다
+      { href: "/group-tools/scripts", label: "대본 라이브러리" },
     ],
   },
   {

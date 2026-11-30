@@ -20,6 +20,8 @@ import { formatDateFull } from "@/lib/format";
 import { sessionPrepKey, type HomeTodo } from "@/lib/adminTodos";
 import { daysBetween } from "@/lib/groupSettlement";
 import { maskName } from "@/lib/groupStage";
+import { shortageLine } from "@/lib/inventory";
+import { loadForecast } from "@/lib/inventoryServer";
 import { HomeTodos } from "./HomeTodos";
 import { HomeVisits, type VisitsToday } from "./HomeVisits";
 import { kstMidnight } from "./insights/parts";
@@ -92,7 +94,7 @@ export default async function AdminDashboard({ searchParams }: PageProps<"/admin
   // 「단체 막기」 를 띄울 회차 — 단체 예약을 받는 테마(파티모드)의 것만. 이미 막아 둔 회차는 켜진 상태로.
   const groupThemeIds = new Set(themes.filter((t) => GROUP_BOOKING_THEME_SLUGS.includes(t.slug)).map((t) => t.id));
   // 단체 일정 — 달력에 회차와 같이 놓는다. 막은 일정 표 하나에 세 갈래(직접 · 예약 확정 · 파티 회차)가 모인다.
-  const [{ data: closureRows }, { data: groupRows }, manualTodosRes, dismissalsRes, checklistRes, leaderRes, visitsRes] = await Promise.all([
+  const [{ data: closureRows }, { data: groupRows }, manualTodosRes, dismissalsRes, checklistRes, leaderRes, visitsRes, inventoryShort] = await Promise.all([
     supabase.from("group_booking_closures").select("id, date, start_time, minutes, note, inquiry_id, session_id"),
     supabase
       .from("admin_group_booking_inquiries_view")
@@ -110,8 +112,8 @@ export default async function AdminDashboard({ searchParams }: PageProps<"/admin
       .from("admin_todo_dismissals")
       .select("todo_key")
       .gte("done_at", new Date(getNowMs() - 3 * 86_400_000).toISOString()),
-    // 단체 준비 체크리스트 중 아직 안 끝난 줄 — 행사 3일 전부터 할 일에 올린다.
-    supabase.from("group_checklist_items").select("inquiry_id").is("done_at", null),
+    // 단체 준비 체크리스트 중 아직 안 끝난 줄 — 행사 3일 전부터, 그리고 기한이 지난 줄은 바로 할 일에 올린다.
+    supabase.from("group_checklist_items").select("inquiry_id, due_at, owner").is("done_at", null),
     // 모임장 신청서 — 수정 요청과 「신청서와 다른 내용」 이 남은 단체(답 · 연락처는 읽지 않는다).
     supabase.from("group_leader_responses").select("inquiry_id, edit_request, pending"),
     // 오늘 방문(한국 시간 0시 ~ 지금) — 방문 분석의 「오늘」 과 같은 함수 · 같은 구간이다. 우리 기기는 빠진다.
@@ -119,6 +121,12 @@ export default async function AdminDashboard({ searchParams }: PageProps<"/admin
       p_since: new Date(kstMidnight(getNowMs())).toISOString(),
       p_until: new Date(getNowMs()).toISOString(),
     }),
+    loadForecast(kstToday(new Date(getNowMs())))
+      .then((f) => shortageLine(f.forecasts))
+      .catch((e: unknown) => {
+        console.error("[admin] 재고 필요량 계산 실패", e);
+        return null;
+      }),
   ]);
   // 방문 숫자를 못 읽어도 홈은 떠야 한다 — 그 칸에만 알린다.
   const visits = visitsRes.error ? null : ((visitsRes.data ?? null) as VisitsToday | null);
@@ -322,6 +330,9 @@ export default async function AdminDashboard({ searchParams }: PageProps<"/admin
       `다가오는 회차의 확정 신청 · ${byMode(unpaidConfirmed)}`,
       "/applications?status=confirmed&payment=pending"
     );
+  // 재고 — 앞으로 14일 안 확정 단체 기준으로 부족한 품목(2026-11-30 대표님). 못 읽어도 홈은 뜬다.
+  if (inventoryShort) countLine("count:inventory", 3, "재고", `주문 필요 — ${inventoryShort}`, "14일 안 단체 기준 필요량보다 적어요", "/inventory");
+
   // 새 단체 견적(아직 연락 전). 단체의 나머지 할 일(문자 · 신청서 · 준비)은 단체 예약 화면을 만드는 단계에 채운다.
   const newInquiries = dashboardGroups.filter((g) => g.status === "new").length;
   if (newInquiries > 0)
@@ -335,8 +346,16 @@ export default async function AdminDashboard({ searchParams }: PageProps<"/admin
     ])
   );
   const undoneByGroup = new Map<string, number>();
-  for (const c of (checklistRes.data ?? []) as { inquiry_id: string }[]) {
+  // 기한 지난 줄 — 단체별 개수와 담당자별 개수(「담당 NOIS 2 · MAKE 1」).
+  const overdueByGroup = new Map<string, Map<string, number>>();
+  for (const c of (checklistRes.data ?? []) as { inquiry_id: string; due_at: string | null; owner: string | null }[]) {
     undoneByGroup.set(c.inquiry_id, (undoneByGroup.get(c.inquiry_id) ?? 0) + 1);
+    if (c.due_at && Date.parse(c.due_at) < nowMs) {
+      const m = overdueByGroup.get(c.inquiry_id) ?? new Map<string, number>();
+      const who = c.owner ?? "담당 미정";
+      m.set(who, (m.get(who) ?? 0) + 1);
+      overdueByGroup.set(c.inquiry_id, m);
+    }
   }
   const todayYmd = kstToday(new Date(nowMs));
   for (const g of groupList) {
@@ -366,6 +385,12 @@ export default async function AdminDashboard({ searchParams }: PageProps<"/admin
       line("d7", "sms", left <= 3 ? 1 : 3, `7일 전 안내 보내기 · ${name}`, when, `${base}?tab=forms`);
     }
     const undone = undoneByGroup.get(g.id) ?? 0;
+    const overdue = overdueByGroup.get(g.id);
+    if (overdue) {
+      const n = [...overdue.values()].reduce((a, b) => a + b, 0);
+      const who = [...overdue.entries()].map(([o, k]) => `${o} ${k}`).join(" · ");
+      line("prep-overdue", "prep", 1, `기한 지난 준비 ${n}개 · ${name}`, `${who}${when ? ` · ${when}` : ""}`, base);
+    }
     if (left >= 0 && left <= 3 && undone > 0) {
       line("prep", "prep", left, `준비 ${undone}개 남음 · ${name}`, when, base);
     }

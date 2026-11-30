@@ -8,7 +8,15 @@ import { addMinutes, dateLabel, kstToday, won } from "@/lib/groupPricing";
 import { ensureFormLinks, formUrl } from "@/lib/groupFormLinks";
 import { groupRefund, isPayType, requiredDeposit } from "@/lib/groupSettlement";
 import { AdminBadge, AdminCard, AdminPage, AdminTabs, adminButtonClass, type AdminTone } from "@/components/admin/ui";
-import { daysLeftOf, loadGroup, loadGroupTemplates, settlementFor } from "@/lib/groupAdmin";
+import { daysLeftOf, loadGroup, loadGroupTemplates, loadStaff, settlementFor } from "@/lib/groupAdmin";
+import { dueView, isChecklistPhase } from "@/lib/groupChecklist";
+import { loadActivities, loadActivityCatalog, loadTimetable } from "@/lib/groupRunServer";
+import { DEFAULT_FLAGS, buildTimetable, mergeTimetable } from "@/lib/groupTimetable";
+import { defaultSlots } from "@/lib/groupActivities";
+import { reconcileTeams, suggestTeams, teamCountFor, teamLabel } from "@/lib/groupTeams";
+import { TimetableTab } from "./TimetableTab";
+import { ScriptTab } from "./ScriptTab";
+import { loadScriptView } from "@/lib/groupScriptView";
 import {
   MESSAGE_KINDS,
   fullPaymentNotice,
@@ -55,6 +63,11 @@ import { getSiteSkin } from "@/lib/siteSeason";
 
 const PARTICIPANT_FIXED_IDS = ["name", "phone", "nick", "age", "exp", "terms", "privacy", "phoneBox", "photo"];
 
+/** 현재 시각(ms) — 체크리스트 기한이 지났는지 서버에서 판단한다. 렌더 함수 밖으로 빼 purity 규칙을 지킨다. */
+function getNowMs(): number {
+  return Date.now();
+}
+
 export const dynamic = "force-dynamic";
 
 /**
@@ -80,7 +93,7 @@ export default async function AdminGroupBookingDetailPage({
   const sp = await searchParams;
   // 들어온 목록(조건 포함) · 홈 달력 날짜로 돌아간다 — adminBack.ts
   const back = safeBack(sp.back, "/group-bookings");
-  const TABS = ["overview", "money", "forms", "people", "teams", "report", "reviews"] as const;
+  const TABS = ["overview", "money", "forms", "people", "teams", "timetable", "script", "report", "reviews"] as const;
   const tab = TABS.find((t) => t === sp.tab) ?? "overview";
 
   const loaded = await loadGroup(id);
@@ -125,6 +138,9 @@ export default async function AdminGroupBookingDetailPage({
   let santaQr = false;
   // 모임장 신청서 — 개요 탭에서만 읽는다(휴대폰 번호 · 새 담당자 이름은 가린 값으로 온다).
   const leader = tab === "overview" ? await loadLeaderResponse(id) : null;
+  // 체크리스트 담당자 목록 · 기한 표시용 시각 — 개요 탭에서만.
+  const staff = tab === "overview" ? await loadStaff() : null;
+  const nowMs = getNowMs();
   // 신청서는 그때의 양식으로 읽는다(양식을 고친 뒤에도 문항 이름 · 선택지가 어긋나지 않게).
   const leaderTemplate = leader ? (await loadTemplateVersion("leader", leader.templateVersion)).template : null;
   // 참가자 탭 — 명단(전화번호는 가린 값)과 명찰 색 기준. 팀 편성 탭 — 닉네임 · 방수와 저장된 편성 · 모임장 요청.
@@ -132,6 +148,27 @@ export default async function AdminGroupBookingDetailPage({
   // 양식에 더한 질문(전용 칸이 없는 질문) — 참가자 줄에 답을 같이 보여준다.
   const extraQuestions = peopleData ? flattenTemplate(peopleData[2].template).filter((q) => !PARTICIPANT_FIXED_IDS.includes(q.id)) : [];
   const teamsData = tab === "teams" ? await Promise.all([loadTeamPeople(id), loadSavedTeams(id), loadLeaderAnswers(id)]) : null;
+  // 타임테이블 탭 — 옵션으로 자동 생성한 구간에 저장된 수정을 합치고, 레크 · 미니게임 기록과 팀 이름을 같이 넘긴다.
+  const runData =
+    tab === "timetable"
+      ? await (async () => {
+          const [staffList, catalog, savedTt, people, savedTeams] = await Promise.all([loadStaff(), loadActivityCatalog(), loadTimetable(id), loadTeamPeople(id), loadSavedTeams(id)]);
+          const teams = savedTeams ? reconcileTeams(savedTeams, people).teams : people.length ? suggestTeams(people) : [];
+          const teamNames = teams.length ? teams.map((t, i) => teamLabel(t, i)) : Array.from({ length: teamCountFor(g.headcount) }, (_, i) => `${i + 1}팀`);
+          const opt = toSettlementOptions(g.options);
+          // 아직 기록이 없으면 기본 칸(레크 옵션이면 레크 2 · 미니게임 2)을 보여준다 — 저장하기 전까지는 DB 에 없다.
+          const savedActivities = await loadActivities(id, catalog, teamNames.length);
+          const activities = savedActivities.length ? savedActivities : defaultSlots(opt.icebreaking);
+          const flags = savedTt?.flags ?? DEFAULT_FLAGS;
+          const generated = buildTimetable({ icebreaking: opt.icebreaking, character: opt.character, afterPartyHours: opt.afterPartyHours, eventMinutes: sch.minutes, flags });
+          const segments = mergeTimetable(savedTt?.segments ?? null, generated);
+          // 저장 · 토글 뒤 서버가 다시 만든 값으로 탭을 새로 그리게 하는 열쇠(클라이언트 상태를 버린다).
+          const revision = `${savedTt?.updatedAt ?? "none"}:${savedActivities.map((a) => a.id).join(",")}`;
+          return { staff: staffList, catalog, activities, teamNames, teamsSaved: !!savedTeams, segments, flags, saved: !!savedTt, icebreaking: opt.icebreaking, revision };
+        })()
+      : null;
+  // 대본 탭 — 라이브러리 · 이 단체의 대본(저장 또는 자동 조립) · 치환값.
+  const scriptView = tab === "script" ? await loadScriptView(id) : null;
   // 리포트 탭 — 저장해 둔 내용이 있는지만 본다(내용은 열 때 읽는다).
   const reportSavedAt =
     tab === "report"
@@ -283,12 +320,53 @@ export default async function AdminGroupBookingDetailPage({
           { key: "forms", label: "설문 · 문자", href: self("forms") },
           { key: "people", label: "참가자", href: self("people") },
           { key: "teams", label: "팀 편성", href: self("teams") },
+          { key: "timetable", label: "타임테이블", href: self("timetable") },
+          { key: "script", label: "대본", href: self("script") },
           { key: "report", label: "리포트", href: self("report") },
           { key: "reviews", label: "후기", href: self("reviews"), count: reviewCount ?? undefined },
         ]}
       />
 
-      {tab === "people" && peopleData ? (
+      {tab === "script" && scriptView ? (
+        <ScriptTab
+          key={scriptView.revision}
+          id={id}
+          cancelled={cancelled}
+          blocks={scriptView.blocks}
+          entries={scriptView.entries}
+          settings={scriptView.settings}
+          vars={scriptView.vars}
+          saved={scriptView.saved}
+          staff={scriptView.staff}
+          teamNames={scriptView.teamNames}
+          minigames={scriptView.minigames}
+          runCount={scriptView.runs.length}
+          liveHref={`/group-bookings/${id}/script`}
+          timetableHref={self("timetable")}
+        />
+      ) : tab === "timetable" && runData ? (
+        <TimetableTab
+          key={runData.revision}
+          id={id}
+          cancelled={cancelled}
+          startTime={sch.time}
+          dateText={sch.date ? dateLabel(sch.date) : null}
+          eventMinutes={sch.minutes}
+          segments={runData.segments}
+          flags={runData.flags}
+          saved={runData.saved}
+          staff={runData.staff}
+          activities={runData.activities}
+          catalog={runData.catalog}
+          teamNames={runData.teamNames}
+          teamsSaved={runData.teamsSaved}
+          icebreaking={runData.icebreaking}
+          venueHref={`${self("overview")}&cl=venue`}
+          afterHref={`${self("overview")}&cl=after`}
+          teamsHref={self("teams")}
+          reportHref={self("report")}
+        />
+      ) : tab === "people" && peopleData ? (
         <ParticipantsTab
           id={id}
           cancelled={cancelled}
@@ -450,7 +528,18 @@ export default async function AdminGroupBookingDetailPage({
               id={id}
               confirmed={confirmed}
               cancelled={cancelled}
-              items={checklist.map((c) => ({ id: c.id, label: c.label, owner: c.owner, done: c.done_at != null, auto: c.auto }))}
+              staff={staff ?? []}
+              inventoryHref="/inventory"
+              initialPhase={isChecklistPhase(sp.cl) ? sp.cl : null}
+              items={checklist.map((c) => ({
+                id: c.id,
+                phase: c.phase,
+                label: c.label,
+                owner: c.owner,
+                done: c.done_at != null,
+                auto: c.auto,
+                due: dueView(c.due_at, nowMs),
+              }))}
             />
           </AdminCard>
 

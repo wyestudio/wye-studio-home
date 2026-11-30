@@ -10,6 +10,7 @@ import { closeOverlappingSessions, closureLabel } from "@/lib/groupClosureOps";
 import {
   createChecklistIfMissing,
   loadGroup,
+  recomputeChecklistDue,
   loadGroupTemplates,
   settlementFor,
   type AdjustmentRow,
@@ -36,6 +37,13 @@ import { PENDING_KEYS, parsePending, type PendingItem } from "@/lib/groupForms/l
 import { otherKey } from "@/lib/groupForms/schema";
 import { cleanText, cleanValue, isVisible, otherError, pickedOther, questionError, type Answers } from "@/lib/groupForms/validate";
 import { syncEventChecklist } from "@/lib/groupLeader";
+import { DEFAULT_DUE, dueAtOf, isChecklistPhase } from "@/lib/groupChecklist";
+import { cleanActivities, reportGamesOf, reportScoresOf } from "@/lib/groupActivities";
+import { cleanFlags, cleanTimetable } from "@/lib/groupTimetable";
+import { loadActivityCatalog, loadActivities } from "@/lib/groupRunServer";
+import { STAGE_SEGMENT, cleanEntries, cleanSettings, findBlock, stageOfCode } from "@/lib/groupScript";
+import { loadScriptBlocks, loadScriptRuns } from "@/lib/groupScriptServer";
+import { loadMergedTimetable } from "@/lib/groupScriptView";
 import { TEAM_MAX, TEAM_NAME_MAX, TEAM_SLOGAN_MAX, isNametagMode, nametagColor, type Team } from "@/lib/groupTeams";
 import { loadNametagMode, loadTeamPeople } from "@/lib/groupPeople";
 import { REPORT_FILE, buildReportFill, cleanReportState, reportTeams, type ReportFill, type ReportState, type ReportTeam } from "@/lib/groupReport";
@@ -228,6 +236,8 @@ export async function confirmDeposit(input: {
     try {
       const made = await createChecklistIfMissing(input.id);
       if (made > 0) parts.push(`준비 체크리스트 ${made}줄을 만들었습니다.`);
+      // 이미 있던 체크리스트면 새 일시로 기한을 다시 맞춘다.
+      else if (result.schedule_changed) await recomputeChecklistDue(input.id);
     } catch (e) {
       console.error("[group] 체크리스트 생성 실패", e);
     }
@@ -316,6 +326,13 @@ export async function rescheduleGroup(input: {
       if (sessions.kept.length) {
         parts.push(`신청자가 있어 열어 둔 회차: ${sessions.kept.join(", ")} — 회차 관리에서 직접 확인해주세요.`);
       }
+    }
+    // 준비 체크리스트의 기한(안 끝난 줄)을 새 일시로 다시 계산한다. 실패해도 일정 변경은 끝난 것이다.
+    try {
+      const n = await recomputeChecklistDue(input.id);
+      if (n > 0) parts.push(`체크리스트 기한 ${n}줄을 새 일시로 맞췄습니다.`);
+    } catch (e) {
+      console.error("[group] 체크리스트 기한 재계산 실패", e);
     }
     await writeAuditLog({
       action: "group_booking.rescheduled",
@@ -885,17 +902,28 @@ export async function setChecklistDone(input: { id: string; itemId: string; done
   }
 }
 
-/** 항목 등록(단체별). */
-export async function addChecklistItem(input: { id: string; label: string; owner?: string }): Promise<ActionResult> {
+/** 항목 등록(단체별). 묶음을 고르면 그 묶음의 기본 규칙으로 기한을 넣는다(사무실 D-1 18:00 · 파티룸 시작 시각 · 정리 종료 90분 뒤). */
+export async function addChecklistItem(input: { id: string; label: string; owner?: string; phase?: string }): Promise<ActionResult> {
   try {
-    const { supabase, checklist } = await open(input.id);
+    const { supabase, group, checklist } = await open(input.id);
     const label = cleanLine(input.label);
     const owner = cleanLine(input.owner ?? "");
+    const phase = isChecklistPhase(input.phase) ? input.phase : "office";
     if (charCount(label) < 1 || charCount(label) > 60) return { error: "항목은 1~60자로 적어주세요." };
     if (charCount(owner) > 20) return { error: "담당자는 20자까지 쓸 수 있어요." };
-    if (checklist.length >= 50) return { error: "항목은 50개까지 둘 수 있어요." };
+    if (checklist.length >= 120) return { error: "항목은 120개까지 둘 수 있어요." };
     const idx = checklist.reduce((m, c) => Math.max(m, c.idx), -1) + 1;
-    const { error } = await supabase.from("group_checklist_items").insert({ inquiry_id: input.id, idx, label, owner: owner || null });
+    const due = DEFAULT_DUE[phase];
+    const { error } = await supabase.from("group_checklist_items").insert({
+      inquiry_id: input.id,
+      idx: Math.min(999, idx),
+      phase,
+      label,
+      owner: owner || null,
+      due_kind: due.kind,
+      due_offset: due.offset,
+      due_at: dueAtOf(due, scheduleOf(group)),
+    });
     if (error) return { error: error.message };
     refresh(input.id);
     return { success: true, message: "항목을 등록했습니다." };
@@ -1429,12 +1457,13 @@ export type ReportOpen = {
 export async function openReport(input: { id: string }): Promise<ReportOpen | { error: string }> {
   try {
     const { supabase, group } = await open(input.id);
-    const [signed, people, savedTeams, savedRes, defaultsRow] = await Promise.all([
+    const [signed, people, savedTeams, savedRes, defaultsRow, catalog] = await Promise.all([
       supabase.storage.from(NAMETAG_BUCKET).createSignedUrl(REPORT_FILE, 300),
       loadTeamPeople(input.id),
       loadSavedTeams(input.id),
       supabase.from("group_reports").select("state").eq("inquiry_id", input.id).maybeSingle(),
       supabase.from("site_settings").select("value").eq("key", REPORT_DEFAULTS_KEY).maybeSingle(),
+      loadActivityCatalog(true),
     ]);
     const defaultsRes = cleanReportDefaults((defaultsRow.data as { value?: unknown } | null)?.value);
     if (signed.error || !signed.data?.signedUrl) {
@@ -1445,6 +1474,10 @@ export async function openReport(input: { id: string }): Promise<ReportOpen | { 
     const teams = savedTeams ? reconcileTeams(savedTeams, people).teams : people.length ? suggestTeams(people) : [];
     const sch = scheduleOf(group);
     const title = group.display_name ?? group.group_name ?? "";
+    // 타임테이블 탭에서 고른 레크 · 미니게임 → 리포트 게임 열과 점수표(2026-11-30 대표님). 안 골랐으면 기본 게임.
+    const activities = await loadActivities(input.id, catalog, Math.max(teams.length, 1));
+    const games = reportGamesOf(activities, catalog);
+    const scores = teams.length ? reportScoresOf(activities, catalog, teams.length) : null;
     return {
       url: signed.data.signedUrl,
       docId: `wye-${input.id}`,
@@ -1459,6 +1492,8 @@ export async function openReport(input: { id: string }): Promise<ReportOpen | { 
         teams,
         people,
         defaults: "value" in defaultsRes ? defaultsRes.value : undefined,
+        games,
+        scores,
       }),
       teamsNow: reportTeams(teams, people),
       teamsSaved: !!savedTeams,
@@ -1482,5 +1517,170 @@ export async function saveReportState(input: { id: string; state: unknown }): Pr
     return { success: true, message: "글자 · 팀 · 점수를 저장했습니다. 사진은 저장되지 않습니다." };
   } catch (err) {
     return toActionError(err, "저장에 실패했습니다.");
+  }
+}
+
+// ── 타임테이블 · 레크 / 미니게임 기록(2026-11-30 대표님) ──────────────
+
+/** 타임테이블 저장 — 구간 전체와 토글(시상식 · 생파). 손댄 구간은 auto=false 로 와서 옵션이 바뀌어도 그대로 남는다. */
+export async function saveTimetable(input: { id: string; segments: unknown; flags: unknown }): Promise<ActionResult> {
+  try {
+    const { supabase } = await open(input.id);
+    const res = cleanTimetable(input.segments);
+    if ("error" in res) return res;
+    const flags = cleanFlags(input.flags);
+    const { error } = await supabase
+      .from("group_timetables")
+      .upsert({ inquiry_id: input.id, segments: res.segments, flags, updated_at: new Date().toISOString() }, { onConflict: "inquiry_id" });
+    if (error) return { error: error.message };
+    refresh(input.id);
+    return { success: true, message: "타임테이블을 저장했습니다." };
+  } catch (err) {
+    return toActionError(err, "저장에 실패했습니다.");
+  }
+}
+
+/** 타임테이블을 기본값으로 — 저장을 지우면 옵션으로 다시 만든다. 실제 시간 기록도 같이 사라진다(한 번 더 묻는다). */
+export async function resetTimetable(input: { id: string }): Promise<ActionResult> {
+  try {
+    const { supabase } = await open(input.id);
+    const { error } = await supabase.from("group_timetables").delete().eq("inquiry_id", input.id);
+    if (error) return { error: error.message };
+    refresh(input.id);
+    return { success: true, message: "기본 타임테이블로 되돌렸습니다." };
+  } catch (err) {
+    return toActionError(err, "되돌리지 못했습니다.");
+  }
+}
+
+/** 레크 · 미니게임 기록 저장 — 칸 전체를 바꿔 넣는다. 팀 번호는 팀 편성 순서. */
+export async function saveActivities(input: { id: string; activities: unknown }): Promise<ActionResult> {
+  try {
+    const { supabase } = await open(input.id);
+    const [catalog, people, savedTeams] = await Promise.all([loadActivityCatalog(true), loadTeamPeople(input.id), loadSavedTeams(input.id)]);
+    const teams = savedTeams ? reconcileTeams(savedTeams, people).teams : people.length ? suggestTeams(people) : [];
+    const res = cleanActivities(input.activities, catalog, Math.max(teams.length, TEAM_MAX));
+    if ("error" in res) return res;
+    const del = await supabase.from("group_activities").delete().eq("inquiry_id", input.id);
+    if (del.error) return { error: del.error.message };
+    if (res.activities.length) {
+      const ins = await supabase.from("group_activities").insert(
+        res.activities.map((a) => ({ inquiry_id: input.id, kind: a.kind, idx: a.idx, catalog_id: a.catalog_id, variant: a.variant, result: a.result, memo: a.memo }))
+      );
+      if (ins.error) return { error: ins.error.message };
+    }
+    refresh(input.id);
+    return { success: true, message: "게임 기록을 저장했습니다. 리포트의 게임 열 · 점수표에 반영돼요." };
+  } catch (err) {
+    return toActionError(err, "저장에 실패했습니다.");
+  }
+}
+
+// ── 대본(2026-11-30 대표님) ─────────────────────────────────────
+
+/** 단체 대본 저장 — 블록 순서 · 포함 여부 · 고친 줄과 설정. 한 번 저장하면 자동 조립은 「다시 만들기」 를 누를 때만. */
+export async function saveGroupScript(input: { id: string; entries: unknown; settings: unknown }): Promise<ActionResult> {
+  try {
+    const { supabase } = await open(input.id);
+    const res = cleanEntries(input.entries);
+    if ("error" in res) return res;
+    const settings = cleanSettings(input.settings);
+    const { error } = await supabase
+      .from("group_scripts")
+      .upsert({ inquiry_id: input.id, entries: res.entries, settings, updated_at: new Date().toISOString() }, { onConflict: "inquiry_id" });
+    if (error) return { error: error.message };
+    refresh(input.id);
+    return { success: true, message: "대본을 저장했습니다." };
+  } catch (err) {
+    return toActionError(err, "저장에 실패했습니다.");
+  }
+}
+
+/** 대본 다시 만들기 — 저장을 지우면 단체 데이터로 다시 조립한다. 고친 멘트도 사라진다(한 번 더 묻는다). 설정은 keepSettings 면 남긴다. */
+export async function rebuildGroupScript(input: { id: string; keepSettings?: boolean }): Promise<ActionResult> {
+  try {
+    const { supabase } = await open(input.id);
+    if (input.keepSettings) {
+      const { data } = await supabase.from("group_scripts").select("settings").eq("inquiry_id", input.id).maybeSingle();
+      const { error: delErr } = await supabase.from("group_scripts").delete().eq("inquiry_id", input.id);
+      if (delErr) return { error: delErr.message };
+      if (data) {
+        // 설정만 남긴 빈 대본 — entries 가 비어 있으면 화면이 자동 조립으로 채운다.
+        const { error } = await supabase.from("group_scripts").upsert({ inquiry_id: input.id, entries: [], settings: (data as { settings: unknown }).settings, updated_at: new Date().toISOString() });
+        if (error) return { error: error.message };
+      }
+    } else {
+      const { error } = await supabase.from("group_scripts").delete().eq("inquiry_id", input.id);
+      if (error) return { error: error.message };
+    }
+    refresh(input.id);
+    return { success: true, message: "단체 정보로 대본을 다시 만들었습니다." };
+  } catch (err) {
+    return toActionError(err, "다시 만들지 못했습니다.");
+  }
+}
+
+/** 진행 모드 — 블록 하나를 끝냈을 때 시작 · 끝 시각을 적는다(실제 소요). */
+export async function recordScriptRun(input: { id: string; code: string; variant: string | null; startedAt: string; endedAt: string }): Promise<ActionResult> {
+  try {
+    const { supabase } = await open(input.id);
+    const code = cleanLine(input.code);
+    const variant = cleanLine(input.variant ?? "");
+    const s = Date.parse(input.startedAt);
+    const e = Date.parse(input.endedAt);
+    if (!/^[A-Z]\d{2}$|^custom-[a-z0-9]{1,20}$/.test(code) || charCount(variant) > 30) return { error: "블록을 읽지 못했습니다." };
+    if (Number.isNaN(s) || Number.isNaN(e) || e < s || e - s > 6 * 3600_000) return { error: "시각을 읽지 못했습니다." };
+    const { error } = await supabase.from("group_script_runs").insert({ inquiry_id: input.id, code, variant: variant || null, started_at: new Date(s).toISOString(), ended_at: new Date(e).toISOString() });
+    if (error) return { error: error.message };
+    return { success: true };
+  } catch (err) {
+    return toActionError(err, "기록하지 못했습니다.");
+  }
+}
+
+/** 진행 기록 지우기 — 리허설 뒤에 처음부터 다시 잴 때. */
+export async function clearScriptRuns(input: { id: string }): Promise<ActionResult> {
+  try {
+    const { supabase } = await open(input.id);
+    const { error } = await supabase.from("group_script_runs").delete().eq("inquiry_id", input.id);
+    if (error) return { error: error.message };
+    refresh(input.id);
+    return { success: true, message: "진행 기록을 지웠습니다." };
+  } catch (err) {
+    return toActionError(err, "지우지 못했습니다.");
+  }
+}
+
+/**
+ * 진행 기록 → 타임테이블 실제 시간. 블록의 단계(오프닝 · 1부 · 결과 · 마무리)를 구간(opening · escape · result · market)에 모아 분으로 적는다.
+ * 기록이 있는 구간만 바꾸고, 손댄 구간 표시(auto)는 건드리지 않는다.
+ */
+export async function applyScriptRunsToTimetable(input: { id: string }): Promise<ActionResult> {
+  try {
+    const { supabase, group } = await open(input.id);
+    const [runs, blocks] = await Promise.all([loadScriptRuns(input.id), loadScriptBlocks(true)]);
+    if (runs.length === 0) return { error: "아직 진행 기록이 없어요. 진행 모드에서 「다음」 을 누르면 쌓입니다." };
+    const bySegment = new Map<string, number>();
+    for (const r of runs) {
+      const b = findBlock(blocks, r.code, r.variant);
+      const seg = STAGE_SEGMENT[b?.stage ?? stageOfCode(r.code)];
+      bySegment.set(seg, (bySegment.get(seg) ?? 0) + (Date.parse(r.ended_at) - Date.parse(r.started_at)));
+    }
+    const tt = await loadMergedTimetable(group, 2);
+    let n = 0;
+    const segments = tt.segments.map((s) => {
+      const ms = bySegment.get(s.key);
+      if (ms == null) return s;
+      n++;
+      return { ...s, actual: Math.max(1, Math.round(ms / 60_000)) };
+    });
+    const { error } = await supabase
+      .from("group_timetables")
+      .upsert({ inquiry_id: input.id, segments, flags: tt.flags, updated_at: new Date().toISOString() }, { onConflict: "inquiry_id" });
+    if (error) return { error: error.message };
+    refresh(input.id);
+    return { success: true, message: `구간 ${n}개의 실제 시간을 타임테이블에 적었습니다.` };
+  } catch (err) {
+    return toActionError(err, "반영하지 못했습니다.");
   }
 }

@@ -2,6 +2,17 @@
  * 단체 도구(관리자 개편 7단계)의 규칙 — 안내 문자 문구 · 체크리스트 양식 · 리포트 기본값. 전부 순수 함수다.
  * 화면과 서버 액션이 같은 함수를 쓴다(화면의 검증은 안내용이고 서버가 다시 본다).
  */
+import {
+  DEFAULT_DUE,
+  STAFF_MAX,
+  STAFF_NAME_MAX,
+  dueOffsetError,
+  isChecklistPhase,
+  isDueKind,
+  phaseLabel,
+  type ChecklistTemplateRow,
+  type DueRule,
+} from "@/lib/groupChecklist";
 import { REPORT_DEFAULT_GAMES, REPORT_DEFAULT_TEXTS, REPORT_HOST } from "@/lib/groupReport";
 
 // ── 안내 문자 문구 ───────────────────────────────────────────────
@@ -74,30 +85,57 @@ export function groupMessageError(body: string): string | null {
 
 // ── 체크리스트 양식 ──────────────────────────────────────────────
 
-export const CHECKLIST_TEMPLATE_MAX = 30;
-export type ChecklistTemplateItem = { label: string; owner: string };
+/** 묶음(사무실 · 파티룸 · 정리)마다 둘 수 있는 항목 수. */
+export const CHECKLIST_TEMPLATE_MAX = 40;
+export type ChecklistTemplateItem = ChecklistTemplateRow;
 
 const line = (v: unknown) =>
   String(v ?? "")
     .normalize("NFC")
-    .replace(/[\u0000-\u001F\u007F​‌⁠﻿]/g, " ")
+    .replace(/[\u0000-\u001F\u007F\u200B\u200C\u2060\uFEFF]/g, " ")
     .replace(/\s+/g, " ")
     .trim();
 const chars = (s: string) => Array.from(s).length;
 
-/** 양식 전체를 정리 · 검사한다. */
+/**
+ * 양식 전체를 정리 · 검사한다. 묶음(phase)이 없는 옛 줄은 사무실로, 기한 규칙이 없으면 그 묶음의 기본 규칙으로.
+ * 담당자는 스태프 이름(목록에서 고른다) — 여기서는 글자 수만 본다. 목록에 없는 이름이어도 저장은 된다(스태프가 바뀌었을 때 옛 양식이 막히지 않게).
+ */
 export function cleanChecklistTemplate(raw: unknown): { items: ChecklistTemplateItem[] } | { error: string } {
   if (!Array.isArray(raw)) return { error: "항목을 읽지 못했습니다." };
-  if (raw.length > CHECKLIST_TEMPLATE_MAX) return { error: `항목은 ${CHECKLIST_TEMPLATE_MAX}개까지 둘 수 있어요.` };
   const items: ChecklistTemplateItem[] = [];
+  const perPhase: Record<string, number> = {};
   for (const [i, r] of raw.entries()) {
-    const label = line((r as { label?: unknown } | null)?.label);
-    const owner = line((r as { owner?: unknown } | null)?.owner);
+    const o = (r ?? {}) as Record<string, unknown>;
+    const label = line(o.label);
+    const owner = line(o.owner);
+    const phase = isChecklistPhase(o.phase) ? o.phase : "office";
     if (chars(label) < 1 || chars(label) > 60) return { error: `${i + 1}번째 항목은 1~60자로 적어주세요.` };
-    if (chars(owner) > 20) return { error: `${i + 1}번째 항목의 담당자는 20자까지 쓸 수 있어요.` };
-    items.push({ label, owner });
+    if (chars(owner) > STAFF_NAME_MAX) return { error: `${i + 1}번째 항목의 담당자는 ${STAFF_NAME_MAX}자까지 쓸 수 있어요.` };
+    const d = (o.due ?? null) as Record<string, unknown> | null;
+    const due: DueRule = d && isDueKind(d.kind) ? { kind: d.kind, offset: Number(d.offset) } : DEFAULT_DUE[phase];
+    const badDue = dueOffsetError(due);
+    if (badDue) return { error: `${i + 1}번째 항목 — ${badDue}` };
+    perPhase[phase] = (perPhase[phase] ?? 0) + 1;
+    if (perPhase[phase] > CHECKLIST_TEMPLATE_MAX) return { error: `${phaseLabel(phase)} 항목은 ${CHECKLIST_TEMPLATE_MAX}개까지 둘 수 있어요.` };
+    items.push({ phase, label, owner, due });
   }
   return { items };
+}
+
+/** 스태프 목록 정리 — 이름 1~20자, 겹치지 않게, 20명까지. 빈 줄은 뺀다. */
+export function cleanStaffList(raw: unknown): { names: string[] } | { error: string } {
+  if (!Array.isArray(raw)) return { error: "목록을 읽지 못했습니다." };
+  const names: string[] = [];
+  for (const v of raw) {
+    const name = line(v);
+    if (!name) continue;
+    if (chars(name) > STAFF_NAME_MAX) return { error: `이름은 ${STAFF_NAME_MAX}자까지 쓸 수 있어요.` };
+    if (names.some((n) => n.toLowerCase() === name.toLowerCase())) return { error: `「${name}」 이 두 번 있어요.` };
+    names.push(name);
+  }
+  if (names.length > STAFF_MAX) return { error: `스태프는 ${STAFF_MAX}명까지 둘 수 있어요.` };
+  return { names };
 }
 
 // ── 리포트 기본값 ────────────────────────────────────────────────
