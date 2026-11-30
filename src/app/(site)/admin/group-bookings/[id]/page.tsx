@@ -460,7 +460,7 @@ export default async function AdminGroupBookingDetailPage({
               confirmed={confirmed}
               cancelled={cancelled}
               staff={staff ?? []}
-              inventoryHref={null}
+              inventoryHref="/inventory"
               items={checklist.map((c) => ({
                 id: c.id,
                 phase: c.phase,

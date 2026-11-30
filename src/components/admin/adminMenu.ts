@@ -34,6 +34,8 @@ export const ADMIN_MENU: AdminMenuGroup[] = [
       { href: "/group-tools/checklist", label: "체크리스트 양식" },
       { href: "/group-tools/staff", label: "스태프" },
       { href: "/group-tools/report", label: "플레이 리포트" },
+      // 재고 — 살 때 적고 행사 뒤 맞추고, 다음 행사 전에 뭘 사야 하는지(2026-11-30 대표님)
+      { href: "/inventory", label: "재고" },
     ],
   },
   {

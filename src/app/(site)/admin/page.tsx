@@ -20,6 +20,8 @@ import { formatDateFull } from "@/lib/format";
 import { sessionPrepKey, type HomeTodo } from "@/lib/adminTodos";
 import { daysBetween } from "@/lib/groupSettlement";
 import { maskName } from "@/lib/groupStage";
+import { shortageLine } from "@/lib/inventory";
+import { loadForecast } from "@/lib/inventoryServer";
 import { HomeTodos } from "./HomeTodos";
 import { HomeVisits, type VisitsToday } from "./HomeVisits";
 import { kstMidnight } from "./insights/parts";
@@ -92,7 +94,7 @@ export default async function AdminDashboard({ searchParams }: PageProps<"/admin
   // 「단체 막기」 를 띄울 회차 — 단체 예약을 받는 테마(파티모드)의 것만. 이미 막아 둔 회차는 켜진 상태로.
   const groupThemeIds = new Set(themes.filter((t) => GROUP_BOOKING_THEME_SLUGS.includes(t.slug)).map((t) => t.id));
   // 단체 일정 — 달력에 회차와 같이 놓는다. 막은 일정 표 하나에 세 갈래(직접 · 예약 확정 · 파티 회차)가 모인다.
-  const [{ data: closureRows }, { data: groupRows }, manualTodosRes, dismissalsRes, checklistRes, leaderRes, visitsRes] = await Promise.all([
+  const [{ data: closureRows }, { data: groupRows }, manualTodosRes, dismissalsRes, checklistRes, leaderRes, visitsRes, inventoryShort] = await Promise.all([
     supabase.from("group_booking_closures").select("id, date, start_time, minutes, note, inquiry_id, session_id"),
     supabase
       .from("admin_group_booking_inquiries_view")
@@ -119,6 +121,12 @@ export default async function AdminDashboard({ searchParams }: PageProps<"/admin
       p_since: new Date(kstMidnight(getNowMs())).toISOString(),
       p_until: new Date(getNowMs()).toISOString(),
     }),
+    loadForecast(kstToday(new Date(getNowMs())))
+      .then((f) => shortageLine(f.forecasts))
+      .catch((e: unknown) => {
+        console.error("[admin] 재고 필요량 계산 실패", e);
+        return null;
+      }),
   ]);
   // 방문 숫자를 못 읽어도 홈은 떠야 한다 — 그 칸에만 알린다.
   const visits = visitsRes.error ? null : ((visitsRes.data ?? null) as VisitsToday | null);
@@ -322,6 +330,9 @@ export default async function AdminDashboard({ searchParams }: PageProps<"/admin
       `다가오는 회차의 확정 신청 · ${byMode(unpaidConfirmed)}`,
       "/applications?status=confirmed&payment=pending"
     );
+  // 재고 — 앞으로 14일 안 확정 단체 기준으로 부족한 품목(2026-11-30 대표님). 못 읽어도 홈은 뜬다.
+  if (inventoryShort) countLine("count:inventory", 3, "재고", `주문 필요 — ${inventoryShort}`, "14일 안 단체 기준 필요량보다 적어요", "/inventory");
+
   // 새 단체 견적(아직 연락 전). 단체의 나머지 할 일(문자 · 신청서 · 준비)은 단체 예약 화면을 만드는 단계에 채운다.
   const newInquiries = dashboardGroups.filter((g) => g.status === "new").length;
   if (newInquiries > 0)
