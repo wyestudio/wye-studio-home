@@ -110,8 +110,8 @@ export default async function AdminDashboard({ searchParams }: PageProps<"/admin
       .from("admin_todo_dismissals")
       .select("todo_key")
       .gte("done_at", new Date(getNowMs() - 3 * 86_400_000).toISOString()),
-    // 단체 준비 체크리스트 중 아직 안 끝난 줄 — 행사 3일 전부터 할 일에 올린다.
-    supabase.from("group_checklist_items").select("inquiry_id").is("done_at", null),
+    // 단체 준비 체크리스트 중 아직 안 끝난 줄 — 행사 3일 전부터, 그리고 기한이 지난 줄은 바로 할 일에 올린다.
+    supabase.from("group_checklist_items").select("inquiry_id, due_at, owner").is("done_at", null),
     // 모임장 신청서 — 수정 요청과 「신청서와 다른 내용」 이 남은 단체(답 · 연락처는 읽지 않는다).
     supabase.from("group_leader_responses").select("inquiry_id, edit_request, pending"),
     // 오늘 방문(한국 시간 0시 ~ 지금) — 방문 분석의 「오늘」 과 같은 함수 · 같은 구간이다. 우리 기기는 빠진다.
@@ -335,8 +335,16 @@ export default async function AdminDashboard({ searchParams }: PageProps<"/admin
     ])
   );
   const undoneByGroup = new Map<string, number>();
-  for (const c of (checklistRes.data ?? []) as { inquiry_id: string }[]) {
+  // 기한 지난 줄 — 단체별 개수와 담당자별 개수(「담당 NOIS 2 · MAKE 1」).
+  const overdueByGroup = new Map<string, Map<string, number>>();
+  for (const c of (checklistRes.data ?? []) as { inquiry_id: string; due_at: string | null; owner: string | null }[]) {
     undoneByGroup.set(c.inquiry_id, (undoneByGroup.get(c.inquiry_id) ?? 0) + 1);
+    if (c.due_at && Date.parse(c.due_at) < nowMs) {
+      const m = overdueByGroup.get(c.inquiry_id) ?? new Map<string, number>();
+      const who = c.owner ?? "담당 미정";
+      m.set(who, (m.get(who) ?? 0) + 1);
+      overdueByGroup.set(c.inquiry_id, m);
+    }
   }
   const todayYmd = kstToday(new Date(nowMs));
   for (const g of groupList) {
@@ -366,6 +374,12 @@ export default async function AdminDashboard({ searchParams }: PageProps<"/admin
       line("d7", "sms", left <= 3 ? 1 : 3, `7일 전 안내 보내기 · ${name}`, when, `${base}?tab=forms`);
     }
     const undone = undoneByGroup.get(g.id) ?? 0;
+    const overdue = overdueByGroup.get(g.id);
+    if (overdue) {
+      const n = [...overdue.values()].reduce((a, b) => a + b, 0);
+      const who = [...overdue.entries()].map(([o, k]) => `${o} ${k}`).join(" · ");
+      line("prep-overdue", "prep", 1, `기한 지난 준비 ${n}개 · ${name}`, `${who}${when ? ` · ${when}` : ""}`, base);
+    }
     if (left >= 0 && left <= 3 && undone > 0) {
       line("prep", "prep", left, `준비 ${undone}개 남음 · ${name}`, when, base);
     }

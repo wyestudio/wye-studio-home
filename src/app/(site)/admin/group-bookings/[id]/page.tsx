@@ -8,7 +8,8 @@ import { addMinutes, dateLabel, kstToday, won } from "@/lib/groupPricing";
 import { ensureFormLinks, formUrl } from "@/lib/groupFormLinks";
 import { groupRefund, isPayType, requiredDeposit } from "@/lib/groupSettlement";
 import { AdminBadge, AdminCard, AdminPage, AdminTabs, adminButtonClass, type AdminTone } from "@/components/admin/ui";
-import { daysLeftOf, loadGroup, loadGroupTemplates, settlementFor } from "@/lib/groupAdmin";
+import { daysLeftOf, loadGroup, loadGroupTemplates, loadStaff, settlementFor } from "@/lib/groupAdmin";
+import { dueView } from "@/lib/groupChecklist";
 import {
   MESSAGE_KINDS,
   fullPaymentNotice,
@@ -54,6 +55,11 @@ import { QUOTE_VARIANTS, isCompanyGroup, quoteVariantOf } from "@/lib/groupQuote
 import { getSiteSkin } from "@/lib/siteSeason";
 
 const PARTICIPANT_FIXED_IDS = ["name", "phone", "nick", "age", "exp", "terms", "privacy", "phoneBox", "photo"];
+
+/** 현재 시각(ms) — 체크리스트 기한이 지났는지 서버에서 판단한다. 렌더 함수 밖으로 빼 purity 규칙을 지킨다. */
+function getNowMs(): number {
+  return Date.now();
+}
 
 export const dynamic = "force-dynamic";
 
@@ -125,6 +131,9 @@ export default async function AdminGroupBookingDetailPage({
   let santaQr = false;
   // 모임장 신청서 — 개요 탭에서만 읽는다(휴대폰 번호 · 새 담당자 이름은 가린 값으로 온다).
   const leader = tab === "overview" ? await loadLeaderResponse(id) : null;
+  // 체크리스트 담당자 목록 · 기한 표시용 시각 — 개요 탭에서만.
+  const staff = tab === "overview" ? await loadStaff() : null;
+  const nowMs = getNowMs();
   // 신청서는 그때의 양식으로 읽는다(양식을 고친 뒤에도 문항 이름 · 선택지가 어긋나지 않게).
   const leaderTemplate = leader ? (await loadTemplateVersion("leader", leader.templateVersion)).template : null;
   // 참가자 탭 — 명단(전화번호는 가린 값)과 명찰 색 기준. 팀 편성 탭 — 닉네임 · 방수와 저장된 편성 · 모임장 요청.
@@ -450,7 +459,17 @@ export default async function AdminGroupBookingDetailPage({
               id={id}
               confirmed={confirmed}
               cancelled={cancelled}
-              items={checklist.map((c) => ({ id: c.id, label: c.label, owner: c.owner, done: c.done_at != null, auto: c.auto }))}
+              staff={staff ?? []}
+              inventoryHref={null}
+              items={checklist.map((c) => ({
+                id: c.id,
+                phase: c.phase,
+                label: c.label,
+                owner: c.owner,
+                done: c.done_at != null,
+                auto: c.auto,
+                due: dueView(c.due_at, nowMs),
+              }))}
             />
           </AdminCard>
 

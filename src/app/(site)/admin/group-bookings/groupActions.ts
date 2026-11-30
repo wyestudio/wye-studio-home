@@ -10,6 +10,7 @@ import { closeOverlappingSessions, closureLabel } from "@/lib/groupClosureOps";
 import {
   createChecklistIfMissing,
   loadGroup,
+  recomputeChecklistDue,
   loadGroupTemplates,
   settlementFor,
   type AdjustmentRow,
@@ -36,6 +37,7 @@ import { PENDING_KEYS, parsePending, type PendingItem } from "@/lib/groupForms/l
 import { otherKey } from "@/lib/groupForms/schema";
 import { cleanText, cleanValue, isVisible, otherError, pickedOther, questionError, type Answers } from "@/lib/groupForms/validate";
 import { syncEventChecklist } from "@/lib/groupLeader";
+import { DEFAULT_DUE, dueAtOf, isChecklistPhase } from "@/lib/groupChecklist";
 import { TEAM_MAX, TEAM_NAME_MAX, TEAM_SLOGAN_MAX, isNametagMode, nametagColor, type Team } from "@/lib/groupTeams";
 import { loadNametagMode, loadTeamPeople } from "@/lib/groupPeople";
 import { REPORT_FILE, buildReportFill, cleanReportState, reportTeams, type ReportFill, type ReportState, type ReportTeam } from "@/lib/groupReport";
@@ -228,6 +230,8 @@ export async function confirmDeposit(input: {
     try {
       const made = await createChecklistIfMissing(input.id);
       if (made > 0) parts.push(`준비 체크리스트 ${made}줄을 만들었습니다.`);
+      // 이미 있던 체크리스트면 새 일시로 기한을 다시 맞춘다.
+      else if (result.schedule_changed) await recomputeChecklistDue(input.id);
     } catch (e) {
       console.error("[group] 체크리스트 생성 실패", e);
     }
@@ -316,6 +320,13 @@ export async function rescheduleGroup(input: {
       if (sessions.kept.length) {
         parts.push(`신청자가 있어 열어 둔 회차: ${sessions.kept.join(", ")} — 회차 관리에서 직접 확인해주세요.`);
       }
+    }
+    // 준비 체크리스트의 기한(안 끝난 줄)을 새 일시로 다시 계산한다. 실패해도 일정 변경은 끝난 것이다.
+    try {
+      const n = await recomputeChecklistDue(input.id);
+      if (n > 0) parts.push(`체크리스트 기한 ${n}줄을 새 일시로 맞췄습니다.`);
+    } catch (e) {
+      console.error("[group] 체크리스트 기한 재계산 실패", e);
     }
     await writeAuditLog({
       action: "group_booking.rescheduled",
@@ -885,17 +896,28 @@ export async function setChecklistDone(input: { id: string; itemId: string; done
   }
 }
 
-/** 항목 등록(단체별). */
-export async function addChecklistItem(input: { id: string; label: string; owner?: string }): Promise<ActionResult> {
+/** 항목 등록(단체별). 묶음을 고르면 그 묶음의 기본 규칙으로 기한을 넣는다(사무실 D-1 18:00 · 파티룸 시작 시각 · 정리 종료 90분 뒤). */
+export async function addChecklistItem(input: { id: string; label: string; owner?: string; phase?: string }): Promise<ActionResult> {
   try {
-    const { supabase, checklist } = await open(input.id);
+    const { supabase, group, checklist } = await open(input.id);
     const label = cleanLine(input.label);
     const owner = cleanLine(input.owner ?? "");
+    const phase = isChecklistPhase(input.phase) ? input.phase : "office";
     if (charCount(label) < 1 || charCount(label) > 60) return { error: "항목은 1~60자로 적어주세요." };
     if (charCount(owner) > 20) return { error: "담당자는 20자까지 쓸 수 있어요." };
-    if (checklist.length >= 50) return { error: "항목은 50개까지 둘 수 있어요." };
+    if (checklist.length >= 120) return { error: "항목은 120개까지 둘 수 있어요." };
     const idx = checklist.reduce((m, c) => Math.max(m, c.idx), -1) + 1;
-    const { error } = await supabase.from("group_checklist_items").insert({ inquiry_id: input.id, idx, label, owner: owner || null });
+    const due = DEFAULT_DUE[phase];
+    const { error } = await supabase.from("group_checklist_items").insert({
+      inquiry_id: input.id,
+      idx: Math.min(999, idx),
+      phase,
+      label,
+      owner: owner || null,
+      due_kind: due.kind,
+      due_offset: due.offset,
+      due_at: dueAtOf(due, scheduleOf(group)),
+    });
     if (error) return { error: error.message };
     refresh(input.id);
     return { success: true, message: "항목을 등록했습니다." };

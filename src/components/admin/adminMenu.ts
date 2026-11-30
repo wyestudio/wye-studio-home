@@ -32,6 +32,7 @@ export const ADMIN_MENU: AdminMenuGroup[] = [
       { href: "/group-tools/forms", label: "설문 양식" },
       { href: "/group-tools/messages", label: "안내 문자 템플릿" },
       { href: "/group-tools/checklist", label: "체크리스트 양식" },
+      { href: "/group-tools/staff", label: "스태프" },
       { href: "/group-tools/report", label: "플레이 리포트" },
     ],
   },

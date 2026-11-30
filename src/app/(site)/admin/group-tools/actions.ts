@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { requireAdmin, toActionError, type ActionResult } from "@/lib/adminGuard";
 import { writeAuditLog } from "@/lib/auditLog";
-import { REPORT_DEFAULTS_KEY, cleanChecklistTemplate, cleanReportDefaults, groupMessageError } from "@/lib/groupToolRules";
+import { REPORT_DEFAULTS_KEY, cleanChecklistTemplate, cleanReportDefaults, cleanStaffList, groupMessageError } from "@/lib/groupToolRules";
 import { FORM_KEYS, isFormKey, validateTemplate } from "@/lib/groupForms/template";
 import { loadTemplate, loadTemplateVersion } from "@/lib/groupFormTemplates";
 
@@ -56,7 +56,7 @@ export async function saveChecklistTemplate(input: { items: unknown }): Promise<
     if (res.items.length) {
       const { error } = await supabase
         .from("group_checklist_templates")
-        .insert(res.items.map((it, idx) => ({ idx, label: it.label, owner: it.owner || null })));
+        .insert(res.items.map((it, idx) => ({ idx, phase: it.phase, label: it.label, owner: it.owner || null, due_kind: it.due.kind, due_offset: it.due.offset })));
       if (error) return { error: error.message };
     }
     const ids = ((old ?? []) as { id: string }[]).map((r) => r.id);
@@ -72,6 +72,50 @@ export async function saveChecklistTemplate(input: { items: unknown }): Promise<
     });
     revalidatePath("/admin/group-tools/checklist");
     return { success: true, message: `양식 ${res.items.length}줄을 저장했습니다. 앞으로 확정되는 단체부터 적용됩니다.` };
+  } catch (err) {
+    return toActionError(err, "저장에 실패했습니다.");
+  }
+}
+
+/**
+ * 스태프 목록 저장 — 이름 목록 전체를 바꿔 넣는다(순서대로). 목록에서 빠진 이름은 숨김(active=false)으로 남긴다 —
+ * 옛 체크리스트 · 대본의 담당자 글자는 그대로다. 다시 넣으면 되살아난다.
+ */
+export async function saveStaff(input: { names: unknown }): Promise<ActionResult> {
+  try {
+    const supabase = await requireAdmin();
+    const res = cleanStaffList(input.names);
+    if ("error" in res) return res;
+    if (res.names.length === 0) return { error: "스태프를 한 명 이상 넣어주세요." };
+    const { data: old, error: readErr } = await supabase.from("staff_members").select("id, name");
+    if (readErr) return { error: readErr.message };
+    const byLower = new Map(((old ?? []) as { id: string; name: string }[]).map((r) => [r.name.toLowerCase(), r]));
+    const keep = new Set<string>();
+    for (const [idx, name] of res.names.entries()) {
+      const cur = byLower.get(name.toLowerCase());
+      if (cur) {
+        keep.add(cur.id);
+        const { error } = await supabase.from("staff_members").update({ name, idx, active: true }).eq("id", cur.id);
+        if (error) return { error: error.message };
+      } else {
+        const { error } = await supabase.from("staff_members").insert({ name, idx });
+        if (error) return { error: error.message };
+      }
+    }
+    const gone = [...byLower.values()].filter((r) => !keep.has(r.id)).map((r) => r.id);
+    if (gone.length) {
+      const { error } = await supabase.from("staff_members").update({ active: false }).in("id", gone);
+      if (error) return { error: error.message };
+    }
+    await writeAuditLog({
+      action: "group_booking.updated",
+      targetType: "group_booking_inquiry",
+      targetId: "staff",
+      summary: `스태프 목록 수정 (${res.names.join(" · ")})`,
+    });
+    revalidatePath("/admin/group-tools/staff");
+    revalidatePath("/admin/group-tools/checklist");
+    return { success: true, message: `스태프 ${res.names.length}명을 저장했습니다.` };
   } catch (err) {
     return toActionError(err, "저장에 실패했습니다.");
   }
