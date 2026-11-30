@@ -66,6 +66,8 @@ export const ADMIN_MENU: AdminMenuGroup[] = [
     items: [
       { href: "/insights", label: "방문 분석" },
       { href: "/visitors", label: "방문 발자취" },
+      // 단체 페이지를 본 사람을 견적서에서 어디까지 해 봤는지로 점수(2026-11-30 대표님)
+      { href: "/leads", label: "유력 고객" },
       { href: "/customers", label: "고객" },
       { href: "/analytics", label: "GA4 상세" },
     ],
