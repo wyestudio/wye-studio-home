@@ -15,6 +15,8 @@ import { DEFAULT_FLAGS, buildTimetable, mergeTimetable } from "@/lib/groupTimeta
 import { defaultSlots } from "@/lib/groupActivities";
 import { reconcileTeams, suggestTeams, teamCountFor, teamLabel } from "@/lib/groupTeams";
 import { TimetableTab } from "./TimetableTab";
+import { ScriptTab } from "./ScriptTab";
+import { loadScriptView } from "@/lib/groupScriptView";
 import {
   MESSAGE_KINDS,
   fullPaymentNotice,
@@ -91,7 +93,7 @@ export default async function AdminGroupBookingDetailPage({
   const sp = await searchParams;
   // 들어온 목록(조건 포함) · 홈 달력 날짜로 돌아간다 — adminBack.ts
   const back = safeBack(sp.back, "/group-bookings");
-  const TABS = ["overview", "money", "forms", "people", "teams", "timetable", "report", "reviews"] as const;
+  const TABS = ["overview", "money", "forms", "people", "teams", "timetable", "script", "report", "reviews"] as const;
   const tab = TABS.find((t) => t === sp.tab) ?? "overview";
 
   const loaded = await loadGroup(id);
@@ -165,6 +167,8 @@ export default async function AdminGroupBookingDetailPage({
           return { staff: staffList, catalog, activities, teamNames, teamsSaved: !!savedTeams, segments, flags, saved: !!savedTt, icebreaking: opt.icebreaking, revision };
         })()
       : null;
+  // 대본 탭 — 라이브러리 · 이 단체의 대본(저장 또는 자동 조립) · 치환값.
+  const scriptView = tab === "script" ? await loadScriptView(id) : null;
   // 리포트 탭 — 저장해 둔 내용이 있는지만 본다(내용은 열 때 읽는다).
   const reportSavedAt =
     tab === "report"
@@ -317,12 +321,30 @@ export default async function AdminGroupBookingDetailPage({
           { key: "people", label: "참가자", href: self("people") },
           { key: "teams", label: "팀 편성", href: self("teams") },
           { key: "timetable", label: "타임테이블", href: self("timetable") },
+          { key: "script", label: "대본", href: self("script") },
           { key: "report", label: "리포트", href: self("report") },
           { key: "reviews", label: "후기", href: self("reviews"), count: reviewCount ?? undefined },
         ]}
       />
 
-      {tab === "timetable" && runData ? (
+      {tab === "script" && scriptView ? (
+        <ScriptTab
+          key={scriptView.revision}
+          id={id}
+          cancelled={cancelled}
+          blocks={scriptView.blocks}
+          entries={scriptView.entries}
+          settings={scriptView.settings}
+          vars={scriptView.vars}
+          saved={scriptView.saved}
+          staff={scriptView.staff}
+          teamNames={scriptView.teamNames}
+          minigames={scriptView.minigames}
+          runCount={scriptView.runs.length}
+          liveHref={`/group-bookings/${id}/script`}
+          timetableHref={self("timetable")}
+        />
+      ) : tab === "timetable" && runData ? (
         <TimetableTab
           key={runData.revision}
           id={id}

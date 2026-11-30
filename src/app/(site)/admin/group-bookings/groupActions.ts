@@ -41,6 +41,9 @@ import { DEFAULT_DUE, dueAtOf, isChecklistPhase } from "@/lib/groupChecklist";
 import { cleanActivities, reportGamesOf, reportScoresOf } from "@/lib/groupActivities";
 import { cleanFlags, cleanTimetable } from "@/lib/groupTimetable";
 import { loadActivityCatalog, loadActivities } from "@/lib/groupRunServer";
+import { STAGE_SEGMENT, cleanEntries, cleanSettings, findBlock, stageOfCode } from "@/lib/groupScript";
+import { loadScriptBlocks, loadScriptRuns } from "@/lib/groupScriptServer";
+import { loadMergedTimetable } from "@/lib/groupScriptView";
 import { TEAM_MAX, TEAM_NAME_MAX, TEAM_SLOGAN_MAX, isNametagMode, nametagColor, type Team } from "@/lib/groupTeams";
 import { loadNametagMode, loadTeamPeople } from "@/lib/groupPeople";
 import { REPORT_FILE, buildReportFill, cleanReportState, reportTeams, type ReportFill, type ReportState, type ReportTeam } from "@/lib/groupReport";
@@ -1570,5 +1573,114 @@ export async function saveActivities(input: { id: string; activities: unknown })
     return { success: true, message: "게임 기록을 저장했습니다. 리포트의 게임 열 · 점수표에 반영돼요." };
   } catch (err) {
     return toActionError(err, "저장에 실패했습니다.");
+  }
+}
+
+// ── 대본(2026-11-30 대표님) ─────────────────────────────────────
+
+/** 단체 대본 저장 — 블록 순서 · 포함 여부 · 고친 줄과 설정. 한 번 저장하면 자동 조립은 「다시 만들기」 를 누를 때만. */
+export async function saveGroupScript(input: { id: string; entries: unknown; settings: unknown }): Promise<ActionResult> {
+  try {
+    const { supabase } = await open(input.id);
+    const res = cleanEntries(input.entries);
+    if ("error" in res) return res;
+    const settings = cleanSettings(input.settings);
+    const { error } = await supabase
+      .from("group_scripts")
+      .upsert({ inquiry_id: input.id, entries: res.entries, settings, updated_at: new Date().toISOString() }, { onConflict: "inquiry_id" });
+    if (error) return { error: error.message };
+    refresh(input.id);
+    return { success: true, message: "대본을 저장했습니다." };
+  } catch (err) {
+    return toActionError(err, "저장에 실패했습니다.");
+  }
+}
+
+/** 대본 다시 만들기 — 저장을 지우면 단체 데이터로 다시 조립한다. 고친 멘트도 사라진다(한 번 더 묻는다). 설정은 keepSettings 면 남긴다. */
+export async function rebuildGroupScript(input: { id: string; keepSettings?: boolean }): Promise<ActionResult> {
+  try {
+    const { supabase } = await open(input.id);
+    if (input.keepSettings) {
+      const { data } = await supabase.from("group_scripts").select("settings").eq("inquiry_id", input.id).maybeSingle();
+      const { error: delErr } = await supabase.from("group_scripts").delete().eq("inquiry_id", input.id);
+      if (delErr) return { error: delErr.message };
+      if (data) {
+        // 설정만 남긴 빈 대본 — entries 가 비어 있으면 화면이 자동 조립으로 채운다.
+        const { error } = await supabase.from("group_scripts").upsert({ inquiry_id: input.id, entries: [], settings: (data as { settings: unknown }).settings, updated_at: new Date().toISOString() });
+        if (error) return { error: error.message };
+      }
+    } else {
+      const { error } = await supabase.from("group_scripts").delete().eq("inquiry_id", input.id);
+      if (error) return { error: error.message };
+    }
+    refresh(input.id);
+    return { success: true, message: "단체 정보로 대본을 다시 만들었습니다." };
+  } catch (err) {
+    return toActionError(err, "다시 만들지 못했습니다.");
+  }
+}
+
+/** 진행 모드 — 블록 하나를 끝냈을 때 시작 · 끝 시각을 적는다(실제 소요). */
+export async function recordScriptRun(input: { id: string; code: string; variant: string | null; startedAt: string; endedAt: string }): Promise<ActionResult> {
+  try {
+    const { supabase } = await open(input.id);
+    const code = cleanLine(input.code);
+    const variant = cleanLine(input.variant ?? "");
+    const s = Date.parse(input.startedAt);
+    const e = Date.parse(input.endedAt);
+    if (!/^[A-Z]\d{2}$|^custom-[a-z0-9]{1,20}$/.test(code) || charCount(variant) > 30) return { error: "블록을 읽지 못했습니다." };
+    if (Number.isNaN(s) || Number.isNaN(e) || e < s || e - s > 6 * 3600_000) return { error: "시각을 읽지 못했습니다." };
+    const { error } = await supabase.from("group_script_runs").insert({ inquiry_id: input.id, code, variant: variant || null, started_at: new Date(s).toISOString(), ended_at: new Date(e).toISOString() });
+    if (error) return { error: error.message };
+    return { success: true };
+  } catch (err) {
+    return toActionError(err, "기록하지 못했습니다.");
+  }
+}
+
+/** 진행 기록 지우기 — 리허설 뒤에 처음부터 다시 잴 때. */
+export async function clearScriptRuns(input: { id: string }): Promise<ActionResult> {
+  try {
+    const { supabase } = await open(input.id);
+    const { error } = await supabase.from("group_script_runs").delete().eq("inquiry_id", input.id);
+    if (error) return { error: error.message };
+    refresh(input.id);
+    return { success: true, message: "진행 기록을 지웠습니다." };
+  } catch (err) {
+    return toActionError(err, "지우지 못했습니다.");
+  }
+}
+
+/**
+ * 진행 기록 → 타임테이블 실제 시간. 블록의 단계(오프닝 · 1부 · 결과 · 마무리)를 구간(opening · escape · result · market)에 모아 분으로 적는다.
+ * 기록이 있는 구간만 바꾸고, 손댄 구간 표시(auto)는 건드리지 않는다.
+ */
+export async function applyScriptRunsToTimetable(input: { id: string }): Promise<ActionResult> {
+  try {
+    const { supabase, group } = await open(input.id);
+    const [runs, blocks] = await Promise.all([loadScriptRuns(input.id), loadScriptBlocks(true)]);
+    if (runs.length === 0) return { error: "아직 진행 기록이 없어요. 진행 모드에서 「다음」 을 누르면 쌓입니다." };
+    const bySegment = new Map<string, number>();
+    for (const r of runs) {
+      const b = findBlock(blocks, r.code, r.variant);
+      const seg = STAGE_SEGMENT[b?.stage ?? stageOfCode(r.code)];
+      bySegment.set(seg, (bySegment.get(seg) ?? 0) + (Date.parse(r.ended_at) - Date.parse(r.started_at)));
+    }
+    const tt = await loadMergedTimetable(group, 2);
+    let n = 0;
+    const segments = tt.segments.map((s) => {
+      const ms = bySegment.get(s.key);
+      if (ms == null) return s;
+      n++;
+      return { ...s, actual: Math.max(1, Math.round(ms / 60_000)) };
+    });
+    const { error } = await supabase
+      .from("group_timetables")
+      .upsert({ inquiry_id: input.id, segments, flags: tt.flags, updated_at: new Date().toISOString() }, { onConflict: "inquiry_id" });
+    if (error) return { error: error.message };
+    refresh(input.id);
+    return { success: true, message: `구간 ${n}개의 실제 시간을 타임테이블에 적었습니다.` };
+  } catch (err) {
+    return toActionError(err, "반영하지 못했습니다.");
   }
 }
