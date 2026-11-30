@@ -2,6 +2,7 @@ import Link from "next/link";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { Chevron } from "@/components/ui/Chevron";
 import { withBack } from "@/lib/adminBack";
+import { STAFF_PARAM, StaffToggle, wantsStaff } from "@/components/admin/StaffToggle";
 import { CLARITY_URL, STAGE_LABEL, STAGE_TAG, ago, pageLabel, visitorTag } from "../visitors/visitLabels";
 import {
   Bar,
@@ -41,6 +42,8 @@ type Overview = {
   by_source: { src: string; visitors: number; pick: number; start: number; done: number }[];
   by_device: Record<"mobile" | "desktop", Steps> | null;
   since_first: string | null;
+  /** 이 기간에 다녀간 우리 기기 수(체크 옆 숫자) */
+  staff_visitors?: number;
 };
 
 type Recent = {
@@ -94,15 +97,17 @@ export default async function AdminInsightsPage({
 }) {
   const sp = await searchParams;
   const period = PERIODS.some((p) => p.key === sp.p) ? (sp.p as string) : "today";
+  // 우리 기기는 기본으로 뺀다(기기 단위) — 「우리 기기도 보기」 를 켜면 같이(2026-12-01 대표님)
+  const mine = wantsStaff(sp[STAFF_PARAM]);
   const nowMs = getNowMs();
   const w = windowOf(period, nowMs);
   const iso = (ms: number) => new Date(ms).toISOString();
 
   const supabase = createAdminClient();
   const [curRes, prevRes, recentRes, themesRes] = await Promise.all([
-    supabase.rpc("admin_visit_overview", { p_since: iso(w.from), p_until: iso(w.to) }),
-    supabase.rpc("admin_visit_overview", { p_since: iso(w.prevFrom), p_until: iso(w.prevTo ?? w.from) }),
-    supabase.rpc("admin_visitor_list", { p_since: iso(w.from), p_filter: "all", p_limit: 20, p_offset: 0 }),
+    supabase.rpc("admin_visit_overview", { p_since: iso(w.from), p_until: iso(w.to), p_internal: mine }),
+    supabase.rpc("admin_visit_overview", { p_since: iso(w.prevFrom), p_until: iso(w.prevTo ?? w.from), p_internal: mine }),
+    supabase.rpc("admin_visitor_list", { p_since: iso(w.from), p_filter: "all", p_limit: 6, p_offset: 0, p_internal: mine }),
     supabase.from("themes").select("slug, name, variant_label"),
   ]);
 
@@ -118,7 +123,7 @@ export default async function AdminInsightsPage({
 
   const o = curRes.data as Overview;
   const prev = (prevRes.data ?? null) as Overview | null;
-  const recent = ((recentRes.data ?? []) as Recent[]).filter((r) => !r.internal).slice(0, 6);
+  const recent = ((recentRes.data ?? []) as Recent[]).slice(0, 6);
   const themeNames = new Map(
     ((themesRes.data ?? []) as { slug: string; name: string; variant_label: string | null }[]).map((t) => [
       t.slug,
@@ -127,7 +132,15 @@ export default async function AdminInsightsPage({
   );
   const label = (path: string) => pageLabel(path, themeNames);
   const multiDay = period === "7" || period === "30";
-  const tab = (key: string) => (key === "today" ? "/insights" : `/insights?p=${key}`);
+  /** 기간 · 우리 기기 체크를 지키는 주소. 다른 화면으로 넘길 때는 qs() 를 붙인다. */
+  const qs = (p: string, m: boolean) => {
+    const q = new URLSearchParams();
+    if (p !== "today") q.set("p", p);
+    if (m) q.set(STAFF_PARAM, "1");
+    return q.toString();
+  };
+  const tab = (key: string, m = mine) => (qs(key, m) ? `/insights?${qs(key, m)}` : "/insights");
+  const extra = (p: string) => (qs(p, mine) ? `&${qs(p, mine)}` : "");
   const here = tab(period);
   const done = o.funnel.done ?? 0;
   const eng = o.engagement;
@@ -158,18 +171,21 @@ export default async function AdminInsightsPage({
         <header className="mb-5 border-b border-border pb-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h1 className="text-h2 font-extrabold text-foreground">방문 분석</h1>
-            <div className="flex gap-1 rounded-lg border border-border p-1">
-              {PERIODS.map((p) => (
-                <Link
-                  key={p.key}
-                  href={tab(p.key)}
-                  className={`rounded-md px-3 py-1.5 text-body-sm ${
-                    p.key === period ? "bg-glow font-semibold text-black" : "text-muted hover:text-foreground"
-                  }`}
-                >
-                  {p.label}
-                </Link>
-              ))}
+            <div className="flex flex-wrap items-center gap-2">
+              <StaffToggle on={mine} href={tab(period, !mine)} count={o.staff_visitors ?? null} />
+              <div className="flex gap-1 rounded-lg border border-border p-1">
+                {PERIODS.map((p) => (
+                  <Link
+                    key={p.key}
+                    href={tab(p.key)}
+                    className={`rounded-md px-3 py-1.5 text-body-sm ${
+                      p.key === period ? "bg-glow font-semibold text-black" : "text-muted hover:text-foreground"
+                    }`}
+                  >
+                    {p.label}
+                  </Link>
+                ))}
+              </div>
             </div>
           </div>
           <nav className="-mx-4 mt-2 flex gap-1 overflow-x-auto px-4 [scrollbar-width:none] md:mx-0 md:px-0">
@@ -269,7 +285,7 @@ export default async function AdminInsightsPage({
         </Section>
 
         {/* ── 단계 ── 어디까지 왔나, 어디서 가장 많이 빠지나 */}
-        <Section id="funnel" title="신청 단계별 이탈" more={{ href: "/visitors?f=dropped", label: "신청 중 이탈한 사람" }}>
+        <Section id="funnel" title="신청 단계별 이탈" more={{ href: `/visitors?f=dropped${mine ? `&${STAFF_PARAM}=1` : ""}`, label: "신청 중 이탈한 사람" }}>
           <div className="grid gap-3 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
             <Panel>
               <div className="overflow-x-auto">
@@ -346,7 +362,7 @@ export default async function AdminInsightsPage({
         </Section>
 
         {/* ── 나간 곳 · 많이 본 화면 ── */}
-        <Section id="exit" title="이탈 · 인기 페이지" more={{ href: `/insights/pages?path=%2F${period === "today" ? "" : `&p=${period}`}`, label: "페이지 보고서" }}>
+        <Section id="exit" title="이탈 · 인기 페이지" more={{ href: `/insights/pages?path=%2F${extra(period)}`, label: "페이지 보고서" }}>
           <div className="grid gap-3 md:grid-cols-2">
             <Panel title="이탈 페이지">
               <Ranked
@@ -361,7 +377,7 @@ export default async function AdminInsightsPage({
                   label: label(p.name),
                   n: p.visitors,
                   extra: p.secs ? `체류 ${duration(p.secs)}` : `${p.views}번`,
-                  href: `/insights/pages?path=${encodeURIComponent(p.name)}${period === "today" ? "" : `&p=${period}`}`,
+                  href: `/insights/pages?path=${encodeURIComponent(p.name)}${extra(period)}`,
                 }))}
                 unit="명"
               />
@@ -402,7 +418,7 @@ export default async function AdminInsightsPage({
         </Section>
 
         {/* ── 사람 · 다른 화면 ── */}
-        <Section id="people" title="최근 방문자" more={{ href: "/visitors", label: "전체 보기" }}>
+        <Section id="people" title="최근 방문자" more={{ href: mine ? `/visitors?${STAFF_PARAM}=1` : "/visitors", label: "전체 보기" }}>
           <Panel>
             {recent.length === 0 ? (
               <Empty />
