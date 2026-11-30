@@ -3,6 +3,7 @@ import { closureSlots, overlapsBusy } from "@/lib/groupPricing";
 import { test } from "node:test";
 import {
   CLOSURE_BUFFER_MS,
+  gcalEventBody,
   ownerClosureOf,
   ownerClosureRow,
   MINUTE,
@@ -267,4 +268,33 @@ test("12/21 — 앞쪽 30분 줄이면 13:00 시작까지 받는다(대표님)",
   assert.equal(overlapsBusy(trimmed, "2026-12-21", "13:30", 180), true);
   // 레크를 뺀 150분 견적은 13:30 까지
   assert.equal(overlapsBusy(trimmed, "2026-12-21", "13:30", 150), false);
+});
+
+test("구글 캘린더 본문 — 메모 없이 누가 · 상태 · 시간, id 는 uuid 에서 '-' 를 뺀 값", () => {
+  const e = {
+    id: "0b4e7c9e-1234-4abc-9def-0123456789ab",
+    side: "owner" as const,
+    status: "tentative" as const,
+    useStart: fromKst("2026-12-21", "17:00"),
+    useEnd: fromKst("2026-12-21", "22:00"),
+    afterpartyMinutes: 0,
+    prepMinutes: 30,
+    cleanupMinutes: 60,
+    depositDue: null,
+    sharedMemo: "비밀 메모",
+    internalMemo: "우리끼리",
+    createdBy: "a",
+    updatedBy: "a",
+    createdAt: 0,
+    updatedAt: 0,
+  };
+  const body = gcalEventBody(e, "어바웃모브");
+  assert.equal(body.id, "0b4e7c9e12344abc9def0123456789ab");
+  assert.match(body.id, /^[0-9a-v]{5,1024}$/);
+  assert.equal(body.summary, "[파티룸] 어바웃모브 가예약");
+  assert.equal(body.status, "tentative");
+  assert.equal(body.start.dateTime, new Date(fromKst("2026-12-21", "16:30")).toISOString());
+  assert.equal(body.end.dateTime, new Date(fromKst("2026-12-21", "23:00")).toISOString());
+  assert.ok(!body.description.includes("비밀") && !body.description.includes("우리끼리"));
+  assert.equal(gcalEventBody({ ...e, side: "us", status: "confirmed" }, "어바웃모브").summary, "[파티룸] 우주이스케이프 확정");
 });

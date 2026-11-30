@@ -536,3 +536,30 @@ export function ownerClosureRow(e: Shape, trimMinutes = 0): { date: string; time
   const k = new Date(c.start + 9 * 3600_000).toISOString();
   return { date: k.slice(0, 10), time: k.slice(11, 16), minutes: Math.min(1440, Math.max(10, Math.ceil((c.end - c.start) / MINUTE))) };
 }
+
+// ── 구글 캘린더 반영(2026-12-01 대표님) ──────────────────────────────
+
+/**
+ * 파티룸 일정 → 구글 캘린더 일정 본문. 구독 주소(iCal)와 같은 것만 담는다: 누가 · 가예약/확정 · 시간 · 구간.
+ * 메모(서로 보는 메모 · 우리끼리 메모)는 넣지 않는다.
+ * 구글 일정 id 는 우리 일정 uuid 에서 '-' 를 뺀 값(0-9 a-f 만 — 구글이 허용하는 글자 안이다). 같은 일정은 늘 같은 id 라
+ * 몇 번을 보내도 한 개로 남는다.
+ */
+export const gcalEventId = (eventId: string) => eventId.replace(/-/g, "").toLowerCase();
+
+export function gcalEventBody(e: PartyroomEvent, ownerLabel: string) {
+  const b = blockOf(e);
+  return {
+    id: gcalEventId(e.id),
+    summary: `[파티룸] ${sideName(e.side, ownerLabel)} ${STATUS_LABEL[e.status]}`,
+    description: `${segmentsLine(e)}\n\n우주이스케이프 관리자 › 파티룸 캘린더에서 자동으로 옮긴 일정이에요. 여기서 고쳐도 사이트에는 반영되지 않아요.`,
+    start: { dateTime: new Date(b.start).toISOString(), timeZone: "Asia/Seoul" },
+    end: { dateTime: new Date(b.end).toISOString(), timeZone: "Asia/Seoul" },
+    status: e.status === "confirmed" ? "confirmed" : "tentative",
+    // 우리 = 파랑(9), 사장님 = 주황(6). 가예약은 구글이 빗금으로 보여준다(status tentative).
+    colorId: e.side === "us" ? "9" : "6",
+    transparency: "opaque",
+    // 구글 기본 알림은 끈다 — 파티룸 알림은 문자로 따로 간다.
+    reminders: { useDefault: false, overrides: [] as { method: string; minutes: number }[] },
+  };
+}
