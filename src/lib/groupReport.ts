@@ -33,7 +33,7 @@ export type ReportState = {
   teams: ReportTeam[];
   scores: string[][];
 };
-export type ReportFill = { texts: Record<string, string>; games: { name: string }[]; teams: ReportTeam[] };
+export type ReportFill = { texts: Record<string, string>; games: { name: string }[]; teams: ReportTeam[]; scores?: string[][] };
 
 const cut = (v: unknown, max: number) =>
   Array.from(String(v ?? "").normalize("NFC").replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "")).slice(0, max).join("");
@@ -60,6 +60,10 @@ export function buildReportFill(input: {
   people: readonly TeamPerson[];
   /** 단체 도구 › 플레이 리포트에서 고친 기본값. 없으면 이 파일의 기본값. */
   defaults?: { host: string; kicker: string; sub: string; place: string; msg: string; games: readonly string[] };
+  /** 타임테이블 탭에서 고른 레크 · 미니게임(+보물찾기 · 바-ㅇ탈출). 있으면 기본 게임 대신 쓴다. */
+  games?: readonly string[] | null;
+  /** 고른 게임의 팀별 점수(팀 × 게임). 처음 열 때만 채운다 — 저장된 리포트가 있으면 그쪽이 이긴다. */
+  scores?: readonly (readonly string[])[] | null;
 }): ReportFill {
   const d = input.defaults;
   const play = BASE_MINUTES - (input.icebreaking ? 0 : OPTION.icebreaking.minutes);
@@ -75,7 +79,10 @@ export function buildReportFill(input: {
   };
   const when = reportDateText(input.date, input.time, play);
   if (when) texts.v1 = when;
-  return { texts, games: (d?.games.length ? d.games : REPORT_DEFAULT_GAMES).map((name) => ({ name })), teams: reportTeams(input.teams, input.people) };
+  const gameNames = input.games?.length ? input.games : d?.games.length ? d.games : REPORT_DEFAULT_GAMES;
+  const fill: ReportFill = { texts, games: gameNames.map((name) => ({ name })), teams: reportTeams(input.teams, input.people) };
+  if (input.games?.length && input.scores?.length) fill.scores = input.scores.map((row) => [...row]);
+  return fill;
 }
 
 /** 팀 편성 → 리포트의 팀(팀명 · 팀원 닉네임 · 구호). 이름 · 연락처는 쓰지 않는다. */

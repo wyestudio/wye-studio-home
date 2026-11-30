@@ -3,7 +3,8 @@
    디자인은 건드리지 않는다. 이 블록은 scripts/admin-tools/patch-play-report.mjs 가 넣는다.
 
    관리자 화면(부모 창)과 주고받는 메시지
-     ← wye-report-fill       { docId, saved?, fill: { texts, games, teams: [{ name, members, comment }] } }
+     ← wye-report-fill       { docId, saved?, fill: { texts, games, teams: [{ name, members, comment }], scores? } }
+                             scores 는 타임테이블 탭의 레크 · 미니게임 점수(팀 × 게임) — 처음 채울 때만 쓴다
                              saved 가 있으면 그것으로 이어서, 없으면 fill 로 새로 채운다
      ← wye-report-teams      { teams } 팀 편성만 다시 가져온다(점수 · 상 이름은 자리대로 둔다)
      ← wye-report-get-state  고친 내용을 달라
@@ -34,7 +35,7 @@
       next.texts=Object.assign({},f.texts||{});
       if(Array.isArray(f.games)&&f.games.length) next.games=f.games.slice(0,MAX_GAMES).map(function(g){ return {name:str(g&&g.name,40)}; });
       next.teams=(Array.isArray(f.teams)?f.teams:[]).slice(0,MAX_TEAMS).map(toTeam);
-      next.scores=[];
+      next.scores=Array.isArray(f.scores)?f.scores:[];
     }
     if(!next.teams.length) next.teams=[toTeam({name:'1팀'})];
     fixScores(next);

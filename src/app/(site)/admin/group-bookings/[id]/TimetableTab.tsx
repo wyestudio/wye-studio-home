@@ -1,0 +1,434 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import { AdminBadge, AdminCard, adminButtonClass, adminInputClass } from "@/components/admin/ui";
+import {
+  ACTIVITY_KINDS,
+  ACTIVITY_SLOTS_MAX,
+  QUESTION_COUNT_DEFAULT,
+  WINNER_POINTS_DEFAULT,
+  CUSTOM_POINTS_MAX,
+  kindLabel,
+  resultText,
+  scoreModeLabel,
+  type Activity,
+  type ActivityKind,
+  type CatalogItem,
+} from "@/lib/groupActivities";
+import { SEGMENT_MAX, layoutTimetable, programMinutes, type Segment, type TimetableFlags } from "@/lib/groupTimetable";
+import { resetTimetable, saveActivities, saveTimetable } from "../groupActions";
+import { ActionNote, useGroupAction } from "./GroupDetailClient";
+
+/**
+ * 타임테이블 탭(2026-11-30 대표님) — 행사 시작 시각 기준 자동 시간표 + 단체별 수정, 그리고 이 단체가 하는 레크 · 미니게임 기록.
+ *
+ * 구간은 길이를 고치면 뒤가 밀린다(본편은 순서대로 이어 붙음). 손댄 구간은 「수정」 표시가 붙고 옵션이 바뀌어도 그대로 남는다.
+ * 세팅 · 정리 구간은 파티룸 · 정리 체크리스트로, 방탈출 구간은 게임 카드로 이어진다. 저장은 카드마다 따로.
+ */
+export function TimetableTab(props: {
+  id: string;
+  cancelled: boolean;
+  startTime: string | null;
+  dateText: string | null;
+  eventMinutes: number;
+  segments: Segment[];
+  flags: TimetableFlags;
+  saved: boolean;
+  staff: string[];
+  activities: Activity[];
+  catalog: CatalogItem[];
+  teamNames: string[];
+  teamsSaved: boolean;
+  icebreaking: boolean;
+  /** 세팅 · 정리 구간에서 이어지는 체크리스트 묶음 주소(서버에서 글자로 만들어 넘긴다 — 함수는 클라이언트로 못 넘긴다). */
+  venueHref: string;
+  afterHref: string;
+  teamsHref: string;
+  reportHref: string;
+}) {
+  return (
+    <div className="flex flex-col gap-4">
+      <TimetableCard {...props} />
+      <ActivitiesCard {...props} />
+    </div>
+  );
+}
+
+// ── 타임테이블 ──────────────────────────────────────────────────
+
+function TimetableCard({
+  id,
+  cancelled,
+  startTime,
+  dateText,
+  eventMinutes,
+  segments: initial,
+  flags: initialFlags,
+  saved,
+  staff,
+  activities,
+  venueHref,
+  afterHref,
+}: Parameters<typeof TimetableTab>[0]) {
+  const router = useRouter();
+  const { pending, note, run } = useGroupAction();
+  const [rows, setRows] = useState<Segment[]>(initial);
+  const [flags, setFlags] = useState<TimetableFlags>(initialFlags);
+  const dirty = JSON.stringify(rows) !== JSON.stringify(initial) || JSON.stringify(flags) !== JSON.stringify(initialFlags);
+  const minigames = activities.filter((a) => a.kind === "minigame").length || 2;
+  const laid = layoutTimetable(rows, startTime, minigames);
+  const total = programMinutes(rows);
+  const owners = Array.from(new Set([...staff, ...rows.map((r) => r.owner).filter((o): o is string => !!o)]));
+
+  // 손대면 auto 가 꺼진다 — 옵션이 바뀌어도 그대로 남긴다. 실제 시간만 적는 것은 손댄 것으로 치지 않는다.
+  const patch = (key: string, fn: (s: Segment) => Partial<Segment>, keepAuto = false) =>
+    setRows((cur) => cur.map((s) => (s.key === key ? { ...s, ...fn(s), auto: keepAuto ? s.auto : false } : s)));
+  const move = (i: number, d: -1 | 1) => {
+    const j = i + d;
+    if (j < 0 || j >= rows.length || rows[i].phase !== rows[j].phase) return;
+    setRows((cur) => {
+      const next = [...cur];
+      [next[i], next[j]] = [next[j], next[i]];
+      return next.map((s, k) => (k === i || k === j ? { ...s, auto: false } : s));
+    });
+  };
+  const add = (after: number) => {
+    if (rows.length >= SEGMENT_MAX) return;
+    const phase = rows[after]?.phase ?? "program";
+    const seg: Segment = { key: `custom-${Date.now().toString(36)}`, phase, label: "새 구간", before: phase === "before" ? 30 : 0, duration: 10, actual: null, owner: null, memo: null, auto: false };
+    setRows((cur) => [...cur.slice(0, after + 1), seg, ...cur.slice(after + 1)]);
+  };
+  // 토글은 저장하면 서버가 자동 구간을 다시 만든다(시상 · 생파 구간이 생기거나 사라진다).
+  const save = () => run(() => saveTimetable({ id, segments: rows, flags }), () => router.refresh());
+
+  return (
+    <AdminCard
+      title="타임테이블"
+      aside={
+        <span className="text-body-sm text-muted">
+          {dateText ?? "날짜 미정"} {startTime ?? ""} · 본편 {total}분{total !== eventMinutes ? <span className="text-wait"> (예약 {eventMinutes}분)</span> : ""}
+        </span>
+      }
+    >
+      {!startTime && <p className="mb-3 text-body-sm text-wait">행사 시각이 아직 없어 시각 대신 「시작 +n분」 으로 보여요. 일정이 잡히면 시각이 붙습니다.</p>}
+      <div className="mb-3 flex flex-wrap items-center gap-4 text-body-sm">
+        <label className="flex items-center gap-2 text-foreground">
+          <input type="checkbox" checked={flags.award} disabled={cancelled} onChange={(e) => setFlags({ ...flags, award: e.target.checked })} className="h-4 w-4" />
+          개별 시상식 있음(+10분)
+        </label>
+        <label className="flex items-center gap-2 text-foreground">
+          <input type="checkbox" checked={flags.birthday} disabled={cancelled} onChange={(e) => setFlags({ ...flags, birthday: e.target.checked })} className="h-4 w-4" />
+          생파 이벤트 있음(+5분)
+        </label>
+        <span className="text-micro text-muted">토글을 바꾸면 저장할 때 구간이 자동으로 들어가고 빠져요.</span>
+      </div>
+      <ol className="divide-y divide-border">
+        {laid.map((s, i) => (
+          <li key={s.key} className={`py-3 ${s.phase !== "program" ? "bg-fill/40" : ""}`}>
+            <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
+              <div className="w-28 shrink-0 tabular-nums">
+                <p className="text-body font-semibold text-foreground">{s.startText ?? `${s.startMin >= 0 ? "+" : ""}${s.startMin}분`}</p>
+                <p className="text-micro text-muted">~ {s.endText ?? `${s.endMin >= 0 ? "+" : ""}${s.endMin}분`}</p>
+              </div>
+              <div className="min-w-0 flex-1 basis-64">
+                <div className="flex flex-wrap items-center gap-2">
+                  <input value={s.label} disabled={cancelled} onChange={(e) => patch(s.key, () => ({ label: e.target.value }))} maxLength={40} aria-label="구간 이름" className={`${adminInputClass} min-w-0 flex-1 basis-48 font-semibold`} />
+                  <AdminBadge tone={s.phase === "program" ? "progress" : "idle"}>{s.phase === "before" ? "행사 전" : s.phase === "after" ? "행사 뒤" : "본편"}</AdminBadge>
+                  {!s.auto && <AdminBadge tone="warn">수정</AdminBadge>}
+                </div>
+                {s.markers.length > 0 && (
+                  <p className="mt-1 text-body-sm text-muted">
+                    {s.markers.map((m) => `${m.label} · 시작 ${m.at}분 뒤(${s.duration - m.at}분 남음)`).join(" / ")}
+                  </p>
+                )}
+                {s.key === "setup" && (
+                  <Link href={venueHref} className="mt-1 inline-block text-body-sm text-glow underline">
+                    파티룸 현장 세팅 체크리스트 →
+                  </Link>
+                )}
+                {s.key === "cleanup" && (
+                  <Link href={afterHref} className="mt-1 inline-block text-body-sm text-glow underline">
+                    행사 후 정리 체크리스트 →
+                  </Link>
+                )}
+                <input value={s.memo ?? ""} disabled={cancelled} onChange={(e) => patch(s.key, () => ({ memo: e.target.value || null }))} maxLength={200} placeholder="메모 · 준비물" aria-label="메모" className={`${adminInputClass} mt-2`} />
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                {s.phase === "before" ? (
+                  <label className="text-micro text-muted">
+                    시작 n분 전
+                    <input type="number" min={0} max={600} value={s.before} disabled={cancelled} onChange={(e) => patch(s.key, () => ({ before: Number(e.target.value) }))} className={`${adminInputClass} mt-1 w-20`} />
+                  </label>
+                ) : (
+                  <span />
+                )}
+                <label className="text-micro text-muted">
+                  길이(분)
+                  <input type="number" min={0} max={600} value={s.duration} disabled={cancelled} onChange={(e) => patch(s.key, () => ({ duration: Number(e.target.value) }))} className={`${adminInputClass} mt-1 w-20`} />
+                </label>
+                <label className="text-micro text-muted">
+                  실제(분)
+                  <input type="number" min={0} max={600} value={s.actual ?? ""} disabled={cancelled} onChange={(e) => patch(s.key, () => ({ actual: e.target.value === "" ? null : Number(e.target.value) }), true)} placeholder="–" className={`${adminInputClass} mt-1 w-20`} />
+                </label>
+              </div>
+              <label className="text-micro text-muted">
+                담당
+                <select value={s.owner ?? ""} disabled={cancelled} onChange={(e) => patch(s.key, () => ({ owner: e.target.value || null }))} className={`${adminInputClass} mt-1 w-28`}>
+                  <option value="">미정</option>
+                  {owners.map((o) => (
+                    <option key={o} value={o}>
+                      {o}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {!cancelled && (
+                <div className="flex gap-1 self-end">
+                  <button type="button" onClick={() => move(i, -1)} disabled={i === 0 || rows[i - 1].phase !== s.phase} aria-label="위로" className={adminButtonClass("secondary")}>
+                    ↑
+                  </button>
+                  <button type="button" onClick={() => move(i, 1)} disabled={i === rows.length - 1 || rows[i + 1].phase !== s.phase} aria-label="아래로" className={adminButtonClass("secondary")}>
+                    ↓
+                  </button>
+                  <button type="button" onClick={() => add(i)} aria-label="아래에 구간 추가" className={adminButtonClass("secondary")}>
+                    ＋
+                  </button>
+                  <button type="button" onClick={() => setRows((cur) => cur.filter((x) => x.key !== s.key))} aria-label="구간 삭제" className={adminButtonClass("danger")}>
+                    삭제
+                  </button>
+                </div>
+              )}
+            </div>
+          </li>
+        ))}
+      </ol>
+      {!cancelled && (
+        <div className="mt-4 flex flex-wrap items-center gap-2">
+          <button type="button" onClick={save} disabled={pending || !dirty} className={adminButtonClass("primary")}>
+            {pending ? "저장 중…" : "타임테이블 저장"}
+          </button>
+          {saved && (
+            <button
+              type="button"
+              disabled={pending}
+              onClick={() => window.confirm("저장한 수정과 실제 시간 기록을 지우고 옵션 기준 기본 타임테이블로 되돌릴까요?") && run(() => resetTimetable({ id }), () => router.refresh())}
+              className={adminButtonClass("secondary")}
+            >
+              기본값으로 되돌리기
+            </button>
+          )}
+          {dirty && !pending && <span className="text-body-sm text-wait">저장하지 않은 변경이 있어요.</span>}
+          {!saved && !dirty && <span className="text-body-sm text-muted">옵션으로 자동 생성한 시간표예요. 고치면 이 단체에만 저장됩니다.</span>}
+        </div>
+      )}
+      <div className="mt-1">
+        <ActionNote note={note} />
+      </div>
+    </AdminCard>
+  );
+}
+
+// ── 레크 · 미니게임 ─────────────────────────────────────────────
+
+type Draft = Activity & { ranks: Record<string, string> };
+
+const toDraft = (a: Activity): Draft => {
+  const ranks: Record<string, string> = {};
+  let pos = 1;
+  for (const g of a.result.ranking ?? []) {
+    for (const t of g) ranks[t] = String(pos);
+    pos += g.length;
+  }
+  return { ...a, ranks };
+};
+/** 순위 입력(팀 → 순위) → 순위 묶음. 같은 순위는 한 묶음, 비어 있으면 뺀다. */
+const ranksToGroups = (ranks: Record<string, string>): number[][] => {
+  const byRank = new Map<number, number[]>();
+  for (const [t, r] of Object.entries(ranks)) {
+    const n = Number(r);
+    if (!r || !Number.isInteger(n) || n < 1) continue;
+    byRank.set(n, [...(byRank.get(n) ?? []), Number(t)]);
+  }
+  return [...byRank.entries()].sort((a, b) => a[0] - b[0]).map(([, g]) => g.sort((a, b) => a - b));
+};
+
+function ActivitiesCard({ id, cancelled, activities, catalog, teamNames, teamsSaved, icebreaking, teamsHref, reportHref }: Parameters<typeof TimetableTab>[0]) {
+  const router = useRouter();
+  const { pending, note, run } = useGroupAction();
+  const [rows, setRows] = useState<Draft[]>(() => activities.map(toDraft));
+  const byId = new Map(catalog.map((c) => [c.id, c]));
+  const toSave = (list: Draft[]): Activity[] =>
+    list.map(({ ranks, ...a }) => {
+      const c = a.catalog_id ? byId.get(a.catalog_id) : null;
+      return { ...a, result: c?.score_mode === "ranking" ? { ranking: ranksToGroups(ranks) } : a.result };
+    });
+  const dirty = JSON.stringify(toSave(rows)) !== JSON.stringify(activities);
+
+  const patch = (i: number, fn: (d: Draft) => Partial<Draft>) => setRows((cur) => cur.map((d, k) => (k === i ? { ...d, ...fn(d) } : d)));
+  const add = (kind: ActivityKind) => {
+    if (rows.filter((r) => r.kind === kind).length >= ACTIVITY_SLOTS_MAX) return;
+    setRows((cur) => [...cur, { id: null, kind, idx: cur.filter((r) => r.kind === kind).length, catalog_id: null, variant: null, result: {}, memo: null, ranks: {} }]);
+  };
+  const save = () => run(() => saveActivities({ id, activities: toSave(rows) }), () => router.refresh());
+
+  return (
+    <AdminCard
+      title="진행 게임 — 레크리에이션 · 미니게임"
+      aside={
+        <span className="text-body-sm text-muted">
+          팀 {teamNames.length}개{teamsSaved ? "" : " (추천 편성 · 저장 전)"} ·{" "}
+          <Link href={teamsHref} className="text-glow underline">
+            팀 편성
+          </Link>
+        </span>
+      }
+    >
+      <p className="mb-3 text-body-sm text-muted">
+        {icebreaking ? "레크 옵션이 있는 단체 — 오프닝 30분 안에 레크 2가지, " : "레크 옵션이 없는 단체 — "}1부 방탈출 중 미니게임 2개(15문제 1점씩)가 기본이에요. 칸은 자유롭게 늘리고 빼세요.
+        결과를 적어 두면{" "}
+        <Link href={reportHref} className="text-glow underline">
+          리포트
+        </Link>
+        의 게임 열 · 점수표에 들어갑니다. 목록은 「단체 도구 › 레크 · 미니게임」 에서 고쳐요.
+      </p>
+      {ACTIVITY_KINDS.map((kind) => {
+        const list = rows.map((d, i) => [d, i] as const).filter(([d]) => d.kind === kind.key);
+        return (
+          <section key={kind.key} className="mb-4">
+            <h3 className="mb-2 flex items-center justify-between text-label font-semibold text-foreground">
+              <span>
+                {kind.label} <span className="font-normal text-muted">— {kind.hint}</span>
+              </span>
+              {!cancelled && (
+                <button type="button" onClick={() => add(kind.key)} className={adminButtonClass("secondary")}>
+                  칸 추가
+                </button>
+              )}
+            </h3>
+            {list.length === 0 && <p className="text-body-sm text-muted">칸이 없어요.</p>}
+            <ol className="flex flex-col gap-2">
+              {list.map(([d, i], n) => {
+                const c = d.catalog_id ? byId.get(d.catalog_id) : null;
+                const summary = c ? resultText(c.score_mode, c.score_mode === "ranking" ? { ranking: ranksToGroups(d.ranks) } : d.result, teamNames) : null;
+                return (
+                  <li key={`${kind.key}-${n}`} className="rounded-lg border border-border p-3">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="w-6 text-center text-body-sm tabular-nums text-muted">{n + 1}</span>
+                      <select
+                        value={d.catalog_id ?? ""}
+                        disabled={cancelled}
+                        aria-label={`${kind.label} ${n + 1} 게임`}
+                        onChange={(e) => patch(i, () => ({ catalog_id: e.target.value || null, variant: null, result: {}, ranks: {} }))}
+                        className={`${adminInputClass} w-auto min-w-44`}
+                      >
+                        <option value="">게임 고르기</option>
+                        {catalog
+                          .filter((x) => x.kind === kind.key)
+                          .map((x) => (
+                            <option key={x.id} value={x.id}>
+                              {x.name}
+                              {x.default_minutes ? ` · ${x.default_minutes}분` : ""}
+                            </option>
+                          ))}
+                      </select>
+                      {c && c.variants.length > 0 && (
+                        <select value={d.variant ?? ""} disabled={cancelled} aria-label="버전" onChange={(e) => patch(i, () => ({ variant: e.target.value || null }))} className={`${adminInputClass} w-auto`}>
+                          <option value="">버전 고르기</option>
+                          {c.variants.map((v) => (
+                            <option key={v} value={v}>
+                              {v}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                      {c && (
+                        <AdminBadge tone="idle">
+                          {scoreModeLabel(c.score_mode)}
+                          {c.score_mode === "winner" ? ` ${c.points || WINNER_POINTS_DEFAULT}점` : c.score_mode === "points" ? ` ${c.points || QUESTION_COUNT_DEFAULT}문제` : ""}
+                        </AdminBadge>
+                      )}
+                      <span className="min-w-0 flex-1" />
+                      {!cancelled && (
+                        <button type="button" onClick={() => setRows((cur) => cur.filter((_, k) => k !== i))} className="min-h-9 rounded-lg px-2 text-body-sm text-muted hover:text-danger">
+                          삭제
+                        </button>
+                      )}
+                    </div>
+                    {c && teamNames.length > 0 && (
+                      <div className="mt-2 flex flex-wrap gap-2">
+                        {teamNames.map((name, t) => (
+                          <label key={t} className="flex items-center gap-1 rounded-lg border border-border px-2 py-1 text-body-sm text-foreground">
+                            <span className="max-w-24 truncate">{name}</span>
+                            {c.score_mode === "winner" ? (
+                              <input
+                                type="checkbox"
+                                checked={(d.result.winners ?? []).includes(t)}
+                                disabled={cancelled}
+                                aria-label={`${name} 1등`}
+                                onChange={(e) =>
+                                  patch(i, (x) => ({ result: { winners: e.target.checked ? [...(x.result.winners ?? []), t] : (x.result.winners ?? []).filter((w) => w !== t) } }))
+                                }
+                                className="h-4 w-4"
+                              />
+                            ) : c.score_mode === "ranking" ? (
+                              <input
+                                type="number"
+                                min={1}
+                                max={teamNames.length}
+                                value={d.ranks[t] ?? ""}
+                                disabled={cancelled}
+                                aria-label={`${name} 순위`}
+                                placeholder="위"
+                                onChange={(e) => patch(i, (x) => ({ ranks: { ...x.ranks, [t]: e.target.value } }))}
+                                className={`${adminInputClass} w-16 min-h-9`}
+                              />
+                            ) : (
+                              <input
+                                type="number"
+                                min={0}
+                                max={c.score_mode === "points" ? c.points || QUESTION_COUNT_DEFAULT : CUSTOM_POINTS_MAX}
+                                value={d.result.scores?.[t] ?? ""}
+                                disabled={cancelled}
+                                aria-label={`${name} 점수`}
+                                placeholder="점"
+                                onChange={(e) =>
+                                  patch(i, (x) => {
+                                    const scores = { ...(x.result.scores ?? {}) };
+                                    if (e.target.value === "") delete scores[t];
+                                    else scores[t] = Number(e.target.value);
+                                    return { result: { scores } };
+                                  })
+                                }
+                                className={`${adminInputClass} w-16 min-h-9`}
+                              />
+                            )}
+                          </label>
+                        ))}
+                      </div>
+                    )}
+                    {c && <p className="mt-1 text-micro text-muted">{summary ?? "결과 아직 없음"}</p>}
+                    <input value={d.memo ?? ""} disabled={cancelled} onChange={(e) => patch(i, () => ({ memo: e.target.value || null }))} maxLength={200} placeholder="한 줄 메모(반응 · 특이사항)" aria-label="메모" className={`${adminInputClass} mt-2`} />
+                  </li>
+                );
+              })}
+            </ol>
+          </section>
+        );
+      })}
+      {!cancelled && (
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" onClick={save} disabled={pending || !dirty} className={adminButtonClass("primary")}>
+            {pending ? "저장 중…" : "게임 기록 저장"}
+          </button>
+          {dirty && !pending && <span className="text-body-sm text-wait">저장하지 않은 변경이 있어요.</span>}
+          <span className="text-micro text-muted">{kindLabel("recreation")} · {kindLabel("minigame")} 모두 한 번에 저장돼요.</span>
+        </div>
+      )}
+      <div className="mt-1">
+        <ActionNote note={note} />
+      </div>
+    </AdminCard>
+  );
+}

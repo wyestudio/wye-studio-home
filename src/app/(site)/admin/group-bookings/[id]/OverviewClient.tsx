@@ -38,6 +38,7 @@ export function Checklist({
   items,
   staff,
   inventoryHref,
+  initialPhase,
 }: {
   id: string;
   confirmed: boolean;
@@ -47,6 +48,8 @@ export function Checklist({
   staff: string[];
   /** 재고 화면 주소 — 「재고」 가 들어간 줄에 링크를 붙인다. 아직 없으면 null. */
   inventoryHref: string | null;
+  /** 처음 펼칠 묶음(타임테이블의 세팅 · 정리 링크가 넘긴다). 없으면 남은 항목이 있는 첫 묶음. */
+  initialPhase: ChecklistPhase | null;
 }) {
   const { pending, note, run } = useGroupAction();
   const [label, setLabel] = useState("");
@@ -56,7 +59,7 @@ export function Checklist({
   const [optimistic, setOptimistic] = useState<Record<string, boolean>>({});
   const view = items.map((i) => (i.id in optimistic ? { ...i, done: optimistic[i.id] } : i));
   // 처음 보여줄 묶음 — 남은 항목이 있는 첫 묶음.
-  const [phase, setPhase] = useState<ChecklistPhase>(() => CHECKLIST_PHASES.find((p) => items.some((i) => i.phase === p.key && !i.done))?.key ?? "office");
+  const [phase, setPhase] = useState<ChecklistPhase>(() => initialPhase ?? CHECKLIST_PHASES.find((p) => items.some((i) => i.phase === p.key && !i.done))?.key ?? "office");
   const left = view.filter((i) => !i.done).length;
   const overdue = view.filter((i) => !i.done && i.due?.overdue).length;
   const inPhase = view.filter((i) => i.phase === phase && (!mine || i.owner === mine));

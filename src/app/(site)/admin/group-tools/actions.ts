@@ -6,6 +6,7 @@ import { writeAuditLog } from "@/lib/auditLog";
 import { REPORT_DEFAULTS_KEY, cleanChecklistTemplate, cleanReportDefaults, cleanStaffList, groupMessageError } from "@/lib/groupToolRules";
 import { FORM_KEYS, isFormKey, validateTemplate } from "@/lib/groupForms/template";
 import { loadTemplate, loadTemplateVersion } from "@/lib/groupFormTemplates";
+import { cleanCatalog } from "@/lib/groupActivities";
 
 /**
  * 단체 도구(관리자 개편 7단계) — 안내 문자 문구 · 체크리스트 양식 · 리포트 기본값.
@@ -116,6 +117,46 @@ export async function saveStaff(input: { names: unknown }): Promise<ActionResult
     revalidatePath("/admin/group-tools/staff");
     revalidatePath("/admin/group-tools/checklist");
     return { success: true, message: `스태프 ${res.names.length}명을 저장했습니다.` };
+  } catch (err) {
+    return toActionError(err, "저장에 실패했습니다.");
+  }
+}
+
+/**
+ * 레크 · 미니게임 목록 저장 — 목록 전체를 바꿔 넣는다(순서대로). id 가 있으면 고치고, 없으면 새로 넣고,
+ * 목록에서 빠진 것은 숨긴다(옛 단체 기록이 가리키고 있을 수 있어 지우지 않는다).
+ */
+export async function saveActivityCatalog(input: { items: unknown }): Promise<ActionResult> {
+  try {
+    const supabase = await requireAdmin();
+    const raw = Array.isArray(input.items) ? input.items : [];
+    const res = cleanCatalog(raw);
+    if ("error" in res) return res;
+    const ids = raw.map((r) => (r && typeof r === "object" && typeof (r as { id?: unknown }).id === "string" ? (r as { id: string }).id : null));
+    const { data: old, error: readErr } = await supabase.from("group_activity_catalog").select("id");
+    if (readErr) return { error: readErr.message };
+    const known = new Set(((old ?? []) as { id: string }[]).map((r) => r.id));
+    const keep = new Set<string>();
+    for (const [idx, item] of res.items.entries()) {
+      const id = ids[idx];
+      if (id && known.has(id)) {
+        keep.add(id);
+        const { error } = await supabase.from("group_activity_catalog").update({ ...item, idx, hidden: false }).eq("id", id);
+        if (error) return { error: error.message };
+      } else {
+        const { data, error } = await supabase.from("group_activity_catalog").insert({ ...item, idx }).select("id").single();
+        if (error) return { error: error.message.includes("group_activity_catalog_name_key") ? `「${item.name}」 은 이미 있어요(숨긴 것일 수 있어요).` : error.message };
+        keep.add((data as { id: string }).id);
+      }
+    }
+    const gone = [...known].filter((id) => !keep.has(id));
+    if (gone.length) {
+      const { error } = await supabase.from("group_activity_catalog").update({ hidden: true }).in("id", gone);
+      if (error) return { error: error.message };
+    }
+    await writeAuditLog({ action: "group_booking.updated", targetType: "group_booking_inquiry", targetId: "activity-catalog", summary: `레크 · 미니게임 목록 수정 (${res.items.length}개)` });
+    revalidatePath("/admin/group-tools/activities");
+    return { success: true, message: `${res.items.length}개를 저장했습니다.` };
   } catch (err) {
     return toActionError(err, "저장에 실패했습니다.");
   }

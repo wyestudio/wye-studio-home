@@ -38,6 +38,9 @@ import { otherKey } from "@/lib/groupForms/schema";
 import { cleanText, cleanValue, isVisible, otherError, pickedOther, questionError, type Answers } from "@/lib/groupForms/validate";
 import { syncEventChecklist } from "@/lib/groupLeader";
 import { DEFAULT_DUE, dueAtOf, isChecklistPhase } from "@/lib/groupChecklist";
+import { cleanActivities, reportGamesOf, reportScoresOf } from "@/lib/groupActivities";
+import { cleanFlags, cleanTimetable } from "@/lib/groupTimetable";
+import { loadActivityCatalog, loadActivities } from "@/lib/groupRunServer";
 import { TEAM_MAX, TEAM_NAME_MAX, TEAM_SLOGAN_MAX, isNametagMode, nametagColor, type Team } from "@/lib/groupTeams";
 import { loadNametagMode, loadTeamPeople } from "@/lib/groupPeople";
 import { REPORT_FILE, buildReportFill, cleanReportState, reportTeams, type ReportFill, type ReportState, type ReportTeam } from "@/lib/groupReport";
@@ -1451,12 +1454,13 @@ export type ReportOpen = {
 export async function openReport(input: { id: string }): Promise<ReportOpen | { error: string }> {
   try {
     const { supabase, group } = await open(input.id);
-    const [signed, people, savedTeams, savedRes, defaultsRow] = await Promise.all([
+    const [signed, people, savedTeams, savedRes, defaultsRow, catalog] = await Promise.all([
       supabase.storage.from(NAMETAG_BUCKET).createSignedUrl(REPORT_FILE, 300),
       loadTeamPeople(input.id),
       loadSavedTeams(input.id),
       supabase.from("group_reports").select("state").eq("inquiry_id", input.id).maybeSingle(),
       supabase.from("site_settings").select("value").eq("key", REPORT_DEFAULTS_KEY).maybeSingle(),
+      loadActivityCatalog(true),
     ]);
     const defaultsRes = cleanReportDefaults((defaultsRow.data as { value?: unknown } | null)?.value);
     if (signed.error || !signed.data?.signedUrl) {
@@ -1467,6 +1471,10 @@ export async function openReport(input: { id: string }): Promise<ReportOpen | { 
     const teams = savedTeams ? reconcileTeams(savedTeams, people).teams : people.length ? suggestTeams(people) : [];
     const sch = scheduleOf(group);
     const title = group.display_name ?? group.group_name ?? "";
+    // 타임테이블 탭에서 고른 레크 · 미니게임 → 리포트 게임 열과 점수표(2026-11-30 대표님). 안 골랐으면 기본 게임.
+    const activities = await loadActivities(input.id, catalog, Math.max(teams.length, 1));
+    const games = reportGamesOf(activities, catalog);
+    const scores = teams.length ? reportScoresOf(activities, catalog, teams.length) : null;
     return {
       url: signed.data.signedUrl,
       docId: `wye-${input.id}`,
@@ -1481,6 +1489,8 @@ export async function openReport(input: { id: string }): Promise<ReportOpen | { 
         teams,
         people,
         defaults: "value" in defaultsRes ? defaultsRes.value : undefined,
+        games,
+        scores,
       }),
       teamsNow: reportTeams(teams, people),
       teamsSaved: !!savedTeams,
@@ -1502,6 +1512,62 @@ export async function saveReportState(input: { id: string; state: unknown }): Pr
     if (error) return { error: error.message };
     refresh(input.id);
     return { success: true, message: "글자 · 팀 · 점수를 저장했습니다. 사진은 저장되지 않습니다." };
+  } catch (err) {
+    return toActionError(err, "저장에 실패했습니다.");
+  }
+}
+
+// ── 타임테이블 · 레크 / 미니게임 기록(2026-11-30 대표님) ──────────────
+
+/** 타임테이블 저장 — 구간 전체와 토글(시상식 · 생파). 손댄 구간은 auto=false 로 와서 옵션이 바뀌어도 그대로 남는다. */
+export async function saveTimetable(input: { id: string; segments: unknown; flags: unknown }): Promise<ActionResult> {
+  try {
+    const { supabase } = await open(input.id);
+    const res = cleanTimetable(input.segments);
+    if ("error" in res) return res;
+    const flags = cleanFlags(input.flags);
+    const { error } = await supabase
+      .from("group_timetables")
+      .upsert({ inquiry_id: input.id, segments: res.segments, flags, updated_at: new Date().toISOString() }, { onConflict: "inquiry_id" });
+    if (error) return { error: error.message };
+    refresh(input.id);
+    return { success: true, message: "타임테이블을 저장했습니다." };
+  } catch (err) {
+    return toActionError(err, "저장에 실패했습니다.");
+  }
+}
+
+/** 타임테이블을 기본값으로 — 저장을 지우면 옵션으로 다시 만든다. 실제 시간 기록도 같이 사라진다(한 번 더 묻는다). */
+export async function resetTimetable(input: { id: string }): Promise<ActionResult> {
+  try {
+    const { supabase } = await open(input.id);
+    const { error } = await supabase.from("group_timetables").delete().eq("inquiry_id", input.id);
+    if (error) return { error: error.message };
+    refresh(input.id);
+    return { success: true, message: "기본 타임테이블로 되돌렸습니다." };
+  } catch (err) {
+    return toActionError(err, "되돌리지 못했습니다.");
+  }
+}
+
+/** 레크 · 미니게임 기록 저장 — 칸 전체를 바꿔 넣는다. 팀 번호는 팀 편성 순서. */
+export async function saveActivities(input: { id: string; activities: unknown }): Promise<ActionResult> {
+  try {
+    const { supabase } = await open(input.id);
+    const [catalog, people, savedTeams] = await Promise.all([loadActivityCatalog(true), loadTeamPeople(input.id), loadSavedTeams(input.id)]);
+    const teams = savedTeams ? reconcileTeams(savedTeams, people).teams : people.length ? suggestTeams(people) : [];
+    const res = cleanActivities(input.activities, catalog, Math.max(teams.length, TEAM_MAX));
+    if ("error" in res) return res;
+    const del = await supabase.from("group_activities").delete().eq("inquiry_id", input.id);
+    if (del.error) return { error: del.error.message };
+    if (res.activities.length) {
+      const ins = await supabase.from("group_activities").insert(
+        res.activities.map((a) => ({ inquiry_id: input.id, kind: a.kind, idx: a.idx, catalog_id: a.catalog_id, variant: a.variant, result: a.result, memo: a.memo }))
+      );
+      if (ins.error) return { error: ins.error.message };
+    }
+    refresh(input.id);
+    return { success: true, message: "게임 기록을 저장했습니다. 리포트의 게임 열 · 점수표에 반영돼요." };
   } catch (err) {
     return toActionError(err, "저장에 실패했습니다.");
   }
