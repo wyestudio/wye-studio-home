@@ -5,6 +5,8 @@ import { icsUrl, ownerLinkUrl } from "@/lib/partyroom/links";
 import { eventWindow, listContacts, listRooms, loadEvents, todayKey } from "@/lib/partyroom/server";
 import { deleteEventAdmin, logsAdmin, saveEventAdmin } from "./actions";
 import { ContactsPanel } from "./ContactsPanel";
+import { GoogleCard } from "./GoogleCard";
+import { googleStatus } from "@/lib/partyroom/gcal";
 import { CreateRoomForm, LinkPanel } from "./LinkPanel";
 
 export const dynamic = "force-dynamic";
@@ -134,6 +136,7 @@ async function LinkTab({
         ownerContactCount={ownerContactCount}
         ownerDeviceCount={count ?? 0}
       />
+      <GoogleCard roomId={room.id} status={await googleStatus(room.id)} />
       <CreateRoomForm compact />
     </div>
   );

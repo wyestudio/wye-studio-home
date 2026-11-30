@@ -1,4 +1,5 @@
 "use server";
+import { syncAllToGoogle } from "@/lib/partyroom/gcal";
 
 import { revalidatePath } from "next/cache";
 import { requireAdmin, toActionError, type ActionResult } from "@/lib/adminGuard";
@@ -233,5 +234,16 @@ export async function deleteContactAdmin(roomId: string, contactId: string): Pro
     return { success: true };
   } catch (err) {
     return toActionError(err, "번호를 삭제하지 못했어요");
+  }
+}
+
+/** 구글 캘린더 지금 맞추기 — 15분 cron 을 기다리지 않고 공유 · 밀린 일정을 바로 보낸다. */
+export async function syncGoogleNow(roomId: string): Promise<ActionResult> {
+  try {
+    await room(roomId);
+    const res = await syncAllToGoogle();
+    return { success: true, message: `구글 캘린더에 ${res.pushed}개 옮김${res.failed ? ` · 실패 ${res.failed}개` : ""}.` };
+  } catch (err) {
+    return toActionError(err, "구글 캘린더를 맞추지 못했어요");
   }
 }
