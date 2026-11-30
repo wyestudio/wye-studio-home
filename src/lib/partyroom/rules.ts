@@ -503,3 +503,36 @@ export function eventsOnDate(events: PartyroomEvent[], dateKey: string): { event
     .filter((x): x is { event: PartyroomEvent; carried: boolean } => x !== null)
     .sort((a, b) => blockOf(a.event).start - blockOf(b.event).start);
 }
+
+// ── 사장님 확정 일정 → 우리 예약 막기(2026-11-30 대표님) ─────────────
+
+/**
+ * 사장님(어바웃모브)이 **확정**한 일정 시간에는 우리 예약(단체 견적 · 파티/노말 회차)을 받지 않는다.
+ * 단체 마감 표(group_booking_closures)에 「시작 시각 + 분」 한 줄로 넣고, 고객 화면 · 접수 함수 · 회차 닫기는 그 줄을 그대로 쓴다.
+ *
+ * 마감 줄은 앞뒤로 CLOSURE_BUFFER(60분)씩 넓혀 「우리 이용 시간」 과 겹치는지 본다(groupPricing.closureSlots).
+ * 파티룸 겹침 규칙(준비 · 정리끼리는 겹쳐도 되고, 이용은 상대의 어떤 구간과도 안 됨)을 그 모양에 맞추면 —
+ *   우리 이용이 사장님의 준비 ~ 청소 전체와 안 겹쳐야 하고,
+ *   우리 세팅(60분 전) · 정리(90분 뒤)가 사장님 손님 이용과 안 겹쳐야 하므로
+ *   막을 구간(버퍼 포함) = [min(준비 시작, 이용 시작 − 90분), max(청소 끝, 이용 끝 + 60분)]
+ *   마감 줄(버퍼 빼고)    = [min(준비 시작 + 60, 이용 시작 − 30), max(청소 끝 − 60, 이용 끝)]
+ * ⚠️ DB 트리거(partyroom_sync_owner_closure — 마이그레이션 partyroom_owner_block)가 같은 식을 쓴다. 바꾸면 둘 다.
+ */
+export const CLOSURE_BUFFER_MS = 60 * MINUTE;
+
+export function ownerClosureOf(e: Shape): { start: number; end: number } {
+  const coreEnd = e.useEnd + e.afterpartyMinutes * MINUTE;
+  const prepStart = e.useStart - e.prepMinutes * MINUTE;
+  const cleanEnd = coreEnd + e.cleanupMinutes * MINUTE;
+  return {
+    start: Math.min(prepStart + CLOSURE_BUFFER_MS, e.useStart - 30 * MINUTE),
+    end: Math.max(cleanEnd - CLOSURE_BUFFER_MS, coreEnd),
+  };
+}
+
+/** 마감 줄로 옮길 때의 한국 날짜 · 시각 · 분(10~1440). */
+export function ownerClosureRow(e: Shape): { date: string; time: string; minutes: number } {
+  const c = ownerClosureOf(e);
+  const k = new Date(c.start + 9 * 3600_000).toISOString();
+  return { date: k.slice(0, 10), time: k.slice(11, 16), minutes: Math.min(1440, Math.max(10, Math.ceil((c.end - c.start) / MINUTE))) };
+}

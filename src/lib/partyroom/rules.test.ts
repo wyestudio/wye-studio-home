@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
+import { closureSlots, overlapsBusy } from "@/lib/groupPricing";
 import { test } from "node:test";
 import {
+  CLOSURE_BUFFER_MS,
+  ownerClosureOf,
+  ownerClosureRow,
   MINUTE,
   blockLabel,
   bundleMessages,
@@ -203,4 +207,31 @@ test("자정을 넘기는 일정은 이용 시작 날짜로 본다 — 금요일
   const satDawn = fromKst("2026-12-05", "01:30");
   assert.equal(ownerSmsWanted(null, kstDateKey(friNight)), true);
   assert.equal(ownerSmsWanted(null, kstDateKey(satDawn)), false);
+});
+
+test("사장님 확정 일정 → 우리 예약 막을 구간 — 우리 세팅 · 정리가 손님 이용과 안 겹치게", () => {
+  // 사장님 14:00~17:00, 준비 · 청소 없음 → 마감 13:30~17:00(버퍼 포함 12:30~18:00)
+  const base = { useStart: fromKst("2026-12-05", "14:00"), useEnd: fromKst("2026-12-05", "17:00"), afterpartyMinutes: 0, prepMinutes: 0, cleanupMinutes: 0 };
+  assert.deepEqual(ownerClosureRow(base), { date: "2026-12-05", time: "13:30", minutes: 210 });
+  // 우리 일정이 18:00 에 시작하면(세팅 17:00~) 겹치지 않고, 17:30 이면 세팅이 손님 이용과 겹친다 — 버퍼 포함 끝이 18:00
+  const c = ownerClosureOf(base);
+  assert.equal(c.end + CLOSURE_BUFFER_MS, fromKst("2026-12-05", "18:00"));
+  // 우리 일정이 12:30 에 끝나면(정리 ~14:00) 괜찮다 — 버퍼 포함 시작이 12:30
+  assert.equal(c.start - CLOSURE_BUFFER_MS, fromKst("2026-12-05", "12:30"));
+  // 준비 2시간 · 청소 2시간이면 그 구간까지 우리 이용이 못 들어간다 → 마감 13:00~18:00
+  assert.deepEqual(ownerClosureRow({ ...base, prepMinutes: 120, cleanupMinutes: 120 }), { date: "2026-12-05", time: "13:00", minutes: 300 });
+  // 자정 근처 — 00:00 시작이면 전날 23:30 부터 막는다(날짜도 전날)
+  assert.deepEqual(ownerClosureRow({ ...base, useStart: fromKst("2026-12-06", "00:00"), useEnd: fromKst("2026-12-06", "03:00") }), { date: "2026-12-05", time: "23:30", minutes: 210 });
+});
+
+test("사장님 확정 일정 → 고객 단체 견적에서 실제로 막히는 시각(closureSlots + overlapsBusy)", () => {
+  // 사장님 14:00~17:00 확정. 우리 단체 3시간(180분) 견적
+  const row = ownerClosureRow({ useStart: fromKst("2026-12-05", "14:00"), useEnd: fromKst("2026-12-05", "17:00"), afterpartyMinutes: 0, prepMinutes: 0, cleanupMinutes: 0 });
+  const busy = closureSlots([{ date: row.date, time: row.time, minutes: row.minutes }]);
+  const blocked = (t: string) => overlapsBusy(busy, "2026-12-05", t, 180);
+  assert.equal(blocked("09:30"), false); // 12:30 끝 → 정리 14:00 까지, 손님 이용 전
+  assert.equal(blocked("10:00"), true); // 13:00 끝 → 정리가 손님 이용과 겹침
+  assert.equal(blocked("15:30"), true);
+  assert.equal(blocked("17:30"), true); // 세팅 16:30 부터 → 손님 이용과 겹침
+  assert.equal(blocked("18:00"), false); // 세팅 17:00 부터 — 괜찮다
 });

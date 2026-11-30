@@ -17,6 +17,7 @@ import {
   type PartyroomSide,
 } from "@/lib/partyroom/rules";
 import { notifyEventChange } from "@/lib/partyroom/notify";
+import { closeOverlappingSessions } from "@/lib/groupClosureOps";
 
 /**
  * 파티룸 캘린더 — 서버 쪽 읽기 · 저장. 관리자 화면과 사장님 링크 화면이 같은 함수를 쓰고,
@@ -342,7 +343,30 @@ export async function saveEvent(params: {
   if (!before || visibleChanged(before, next)) {
     await notifyEventChange({ room, actorSide: side, before, after: next });
   }
+  if (side === "owner") await closeSessionsForOwnerEvent(eventId!);
   return { ok: true, eventId: eventId!, overlaps };
+}
+
+/**
+ * 사장님 확정 일정 → 겹치는 우리 빈 회차(파티 · 노말)를 닫는다(2026-11-30 대표님).
+ * 마감 줄은 DB 트리거(partyroom_sync_owner_closure)가 이미 넣었다 — 그 줄의 구간으로 단체 확정과 같은 함수(closeOverlappingSessions)를 부른다.
+ * 신청자가 있는 회차는 닫지 않고 마감 메모에 남긴다(관리자 홈 달력의 「단체 막음」 줄에 보인다). 실패해도 일정 저장은 끝난 것이다.
+ */
+async function closeSessionsForOwnerEvent(eventId: string): Promise<void> {
+  try {
+    const supabase = createAdminClient();
+    const { data } = await supabase.from("group_booking_closures").select("id, date, start_time, minutes, note").eq("partyroom_event_id", eventId).maybeSingle();
+    const c = data as { id: string; date: string; start_time: string | null; minutes: number | null; note: string | null } | null;
+    if (!c) return;
+    const label = c.note?.split(" (")[0] ?? "파티룸 확정 일정";
+    const res = await closeOverlappingSessions(supabase, c.date, c.start_time, c.minutes, label);
+    if (res.kept.length) {
+      const memo = `신청자가 있어 열어 둔 회차: ${res.kept.join(", ")} — 확인 필요`;
+      if (!c.note?.includes(memo)) await supabase.from("group_booking_closures").update({ note: [c.note, memo].filter(Boolean).join(" · ") }).eq("id", c.id);
+    }
+  } catch (err) {
+    console.error("[partyroom] 사장님 확정 일정의 회차 닫기 실패", err);
+  }
 }
 
 export async function deleteEvent(params: {
