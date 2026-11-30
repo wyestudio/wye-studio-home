@@ -299,10 +299,13 @@ const hhmmToMin = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 
 export function overlapsBusy(busy: readonly BusySlot[], date: string, time: string, minutes: number): boolean {
   const s = hhmmToMin(time);
   const e = s + minutes;
+  const next = addDays(date, 1);
   return busy.some((b) => {
-    if (b.date !== date) return false;
-    const bs = hhmmToMin(b.start);
-    let be = hhmmToMin(b.end);
+    // 같은 날 칸, 또는 우리 일정이 자정을 넘길 때 다음 날 칸(+24시간으로 옮겨 비교)
+    const shift = b.date === date ? 0 : b.date === next && e > 1440 ? 1440 : null;
+    if (shift == null) return false;
+    const bs = hhmmToMin(b.start) + shift;
+    let be = hhmmToMin(b.end) + shift;
     if (be <= bs) be += 24 * 60; // 자정을 넘기는 회차
     return bs < e && be > s;
   });
@@ -326,9 +329,13 @@ export function closureSlots(
   return closures.flatMap((c) => {
     if (c.time == null) return [];
     const s = Math.max(0, hhmmToMin(c.time) - CLOSURE_BUFFER_MINUTES);
-    const len = Math.min(1440, hhmmToMin(c.time) + (c.minutes ?? BASE_MINUTES) + CLOSURE_BUFFER_MINUTES - s);
-    const end = (s + len) % 1440;
-    return [{ date: c.date, start: hhmm(s), end: hhmm(end) }];
+    const endAbs = Math.min(2880, hhmmToMin(c.time) + (c.minutes ?? BASE_MINUTES) + CLOSURE_BUFFER_MINUTES);
+    if (endAbs <= 1440) return [{ date: c.date, start: hhmm(s), end: hhmm(endAbs % 1440) }];
+    // 자정을 넘기는 마감(밤새 쓰는 파티룸 일정 등)은 다음 날 몫을 따로 낸다 — 다음 날 오전 예약도 막히게(2026-11-30).
+    return [
+      { date: c.date, start: hhmm(s), end: "00:00" },
+      { date: addDays(c.date, 1), start: "00:00", end: hhmm(endAbs - 1440) },
+    ];
   });
 }
 

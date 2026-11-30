@@ -5,6 +5,7 @@ import { adminButtonClass } from "@/components/admin/ui";
 import { STEP_STYLE } from "@/components/admin/StepsEditor";
 import { SCRIPT_STAGES, type StageKey, type StepKind } from "@/lib/groupScript";
 import { applyScriptRunsToTimetable, recordScriptRun } from "../../groupActions";
+import { recordSessionScriptRun } from "../../../sessions/[id]/scriptActions";
 
 /**
  * 진행 모드 화면 — 한 번에 한 블록. 큰 글자 세로 스크롤, 예상 소요에 맞춰 자동으로 내려가고 본문을 누르면 멈춘다(다시 누르면 재생).
@@ -16,7 +17,7 @@ type LiveStep = { kind: StepKind; text: string; seconds: number | null };
 type LiveBlock = { code: string; variant: string | null; title: string; stage: StageKey; seconds: number; steps: LiveStep[] };
 
 type Persist = { index: number; blockStart: number; scriptStart: number | null; liveVars: Record<string, string>; font: number };
-const key = (id: string) => `wye-script-live:${id}`;
+const key = (id: string) => `wye-script-live:${id}`; // 단체 · 회차 id 는 서로 겹치지 않는다(uuid)
 const load = (id: string): Persist | null => {
   try {
     const raw = localStorage.getItem(key(id));
@@ -38,7 +39,9 @@ const fmt = (sec: number) => {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 };
 
-export function ScriptLive({ id, blocks, runCount }: { id: string; blocks: LiveBlock[]; runCount: number }) {
+export function ScriptLive({ id, blocks, runCount, kind = "group" }: { id: string; blocks: LiveBlock[]; runCount: number; kind?: "group" | "session" }) {
+  // 회차(파티)는 타임테이블이 없다 — 기록만 남긴다.
+  const recordRun = kind === "session" ? recordSessionScriptRun : recordScriptRun;
   const [index, setIndex] = useState(0);
   const [blockStart, setBlockStart] = useState<number>(() => Date.now());
   const [scriptStart, setScriptStart] = useState<number | null>(null);
@@ -111,7 +114,7 @@ export function ScriptLive({ id, blocks, runCount }: { id: string; blocks: LiveB
     if (next < 0 || next >= blocks.length) return;
     const endedAt = Date.now();
     if (record && block) {
-      void recordScriptRun({ id, code: block.code, variant: block.variant, startedAt: new Date(blockStart).toISOString(), endedAt: new Date(endedAt).toISOString() });
+      void recordRun({ id, code: block.code, variant: block.variant, startedAt: new Date(blockStart).toISOString(), endedAt: new Date(endedAt).toISOString() });
       if (scriptStart == null) setScriptStart(blockStart);
     }
     setIndex(next);
@@ -258,13 +261,17 @@ export function ScriptLive({ id, blocks, runCount }: { id: string; blocks: LiveB
           <button
             type="button"
             onClick={async () => {
-              void recordScriptRun({ id, code: block.code, variant: block.variant, startedAt: new Date(blockStart).toISOString(), endedAt: new Date().toISOString() });
+              void recordRun({ id, code: block.code, variant: block.variant, startedAt: new Date(blockStart).toISOString(), endedAt: new Date().toISOString() });
+              if (kind === "session") {
+                setNote("끝났어요. 블록별 실제 시간이 기록됐습니다.");
+                return;
+              }
               const res = await applyScriptRunsToTimetable({ id });
               setNote("error" in res ? res.error : (res.message ?? "반영했습니다."));
             }}
             className={`${adminButtonClass("primary")} min-w-32`}
           >
-            끝 · 타임테이블에 반영
+            {kind === "session" ? "끝" : "끝 · 타임테이블에 반영"}
           </button>
         )}
         {note && (
