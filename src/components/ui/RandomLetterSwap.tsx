@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useMemo, useState, useSyncExternalStore } from "react";
 import { motion, type Transition } from "motion/react";
 import { useIsTouchDevice } from "@/lib/useIsTouchDevice";
 
@@ -41,11 +41,11 @@ export function RandomLetterSwap({
   const hydrated = useSyncExternalStore(noopSubscribe, () => true, () => false);
 
   // 터치 기기에서 active가 false(실제 다른 메뉴로 네비게이션)로 바뀔 때만 이탈 애니메이션 실행
-  useEffect(() => {
-    if (isTouchDevice && !active) {
-      setHovered(false);
-    }
-  }, [active, isTouchDevice]);
+  const [prevActive, setPrevActive] = useState(active);
+  if (prevActive !== active) {
+    setPrevActive(active);
+    if (isTouchDevice && !active) setHovered(false);
+  }
 
   /*
     ⚠️ 글자 애니메이션은 글자 하나를 **세 벌**(자리차지 1 + 움직이는 2) 그린다.
@@ -70,7 +70,7 @@ export function RandomLetterSwap({
       className={className}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => {
-        // 터치 기기에서는 이탈 이벤트 무시 — useEffect에서만 처리
+        // 터치 기기에서는 이탈 이벤트 무시 — active 가 바뀔 때만 처리
         if (!isTouchDevice) {
           setHovered(false);
         }

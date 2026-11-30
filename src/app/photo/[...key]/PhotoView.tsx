@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 
 /**
  * 보드판 사진 받아가는 화면.
@@ -15,21 +15,27 @@ import { useEffect, useState } from "react";
  *   공유하기 — 기기의 공유 시트를 연다. 아이폰은 여기에 "이미지 저장"이 있어 사진첩으로 들어가고,
  *              카톡으로 바로 보낼 수도 있다. 지원하지 않는 브라우저에서는 버튼을 숨긴다.
  */
-export default function PhotoView({ src }: { src: string }) {
-  const [canShare, setCanShare] = useState(false);
-  const [busy, setBusy] = useState<null | "save" | "share">(null);
-  const [note, setNote] = useState<string | null>(null);
-
-  useEffect(() => {
-    // navigator.canShare 는 파일 공유를 지원하는지까지 확인해야 한다 —
-    // share 만 있고 파일은 못 보내는 브라우저가 있다.
+// navigator.canShare 는 파일 공유를 지원하는지까지 확인해야 한다 —
+// share 만 있고 파일은 못 보내는 브라우저가 있다. 브라우저 능력이라 한 번만 잰다.
+let canShareCache: boolean | undefined;
+const noSubscribe = () => () => {};
+function readCanShare(): boolean {
+  if (canShareCache === undefined) {
     try {
       const probe = new File([new Blob()], "x.png", { type: "image/png" });
-      setCanShare(Boolean(typeof navigator.share === "function" && navigator.canShare?.({ files: [probe] })));
+      canShareCache = Boolean(typeof navigator.share === "function" && navigator.canShare?.({ files: [probe] }));
     } catch {
-      setCanShare(false);
+      canShareCache = false;
     }
-  }, []);
+  }
+  return canShareCache;
+}
+
+export default function PhotoView({ src }: { src: string }) {
+  // 서버는 브라우저 능력을 모르므로 버튼 없이 그리고, 하이드레이션 직후 실제 값으로 바꾼다
+  const canShare = useSyncExternalStore(noSubscribe, readCanShare, () => false);
+  const [busy, setBusy] = useState<null | "save" | "share">(null);
+  const [note, setNote] = useState<string | null>(null);
 
   async function fetchFile() {
     const res = await fetch(src);

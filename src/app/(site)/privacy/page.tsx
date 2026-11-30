@@ -50,7 +50,7 @@ export default function PrivacyPage() {
 
       <div className="space-y-6 text-h3 leading-relaxed text-foreground sm:space-y-8 sm:leading-[1.8]">
         <p className="text-muted">
-          wouldyouescape(우주이스케이프, 이하 "회사")는 이용자의 개인정보를 중요하게 생각하며, 「개인정보 보호법」 등 관련 법령을 준수합니다. 본 방침은 회사가 제공하는 체험예약 및 관련 서비스 이용 과정에서 수집하는 개인정보의 처리 목적, 항목, 보유기간 및 보호조치를 안내합니다.
+          wouldyouescape(우주이스케이프, 이하 &quot;회사&quot;)는 이용자의 개인정보를 중요하게 생각하며, 「개인정보 보호법」 등 관련 법령을 준수합니다. 본 방침은 회사가 제공하는 체험예약 및 관련 서비스 이용 과정에서 수집하는 개인정보의 처리 목적, 항목, 보유기간 및 보호조치를 안내합니다.
         </p>
 
         {/* 제1조 */}
@@ -162,7 +162,7 @@ export default function PrivacyPage() {
 
             <div>
               <p className="font-semibold">3. 고객 문의(카카오톡 채널)</p>
-              <p className="mb-2">카카오톡 채널 "우주이스케이프"를 통해 문의하는 경우 다음 정보가 수집·처리될 수 있습니다.</p>
+              <p className="mb-2">카카오톡 채널 &quot;우주이스케이프&quot;를 통해 문의하는 경우 다음 정보가 수집·처리될 수 있습니다.</p>
               <ul className="ml-4 list-disc space-y-1 text-muted">
                 <li>카카오톡 프로필 정보(닉네임 등)</li>
                 <li>문의 내용</li>

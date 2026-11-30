@@ -84,15 +84,14 @@ export function InstagramScene({
        내려왔으면 곧 이 섹션이 나온다는 뜻이므로 그때 붙인다.
        한 번 붙으면 떼지 않는다 — 되감을 때마다 다시 불러오면 깜빡인다.
   */
-  const [mounted, setMounted] = useState(false);
+  const [scrolledNear, setScrolledNear] = useState(false);
+  // 모션 줄이기면 스크롤과 상관없이 처음부터 붙인다
+  const mounted = reduceMotion || scrolledNear;
   useEffect(() => {
-    if (reduceMotion) {
-      setMounted(true);
-      return;
-    }
+    if (reduceMotion) return;
     const check = () => {
       if (window.scrollY > window.innerHeight * 0.6) {
-        setMounted(true);
+        setScrolledNear(true);
         window.removeEventListener("scroll", check);
       }
     };

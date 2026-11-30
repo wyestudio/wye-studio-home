@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Badge } from "@/components/ui/Badge";
@@ -50,17 +50,48 @@ function CopyIcon() {
  * ⚠️ 계좌번호는 여기에도 띄우지 않는다. 입금 안내는 대표 신청자 문자에만 담는다
  *    (신청 완료 화면과 같은 규칙).
  */
+/*
+  조회 화면이 sessionStorage 에 담아 둔 결과를 읽는다.
+  서버는 sessionStorage 를 모르므로 첫 화면은 비워 두고(server snapshot = null), 하이드레이션
+  직후 저장값으로 그린다. 없으면 "" — 조회 화면으로 돌려보낸다.
+  한 번 읽은 값은 이 화면을 떠날 때까지 붙잡아 둔다 — 취소하면 저장값을 지우는데, 다시 읽으면
+  취소 완료 화면 대신 조회 화면으로 튕긴다.
+*/
+let storedCache: string | undefined;
+const noSubscribe = () => () => {};
+function readStored(): string {
+  if (storedCache === undefined) {
+    try {
+      storedCache = sessionStorage.getItem("lookup:result") ?? "";
+    } catch {
+      storedCache = "";
+    }
+  }
+  return storedCache;
+}
+type Stored = { result: LookupState["result"]; phone: string; confirmationCode: string };
+function parseStored(raw: string | null): Stored | null {
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw) as Stored;
+  } catch {
+    return null;
+  }
+}
+
 export function LookupResult() {
   const router = useRouter();
-  const [state, setState] = useState<LookupState | null>(null);
+  const raw = useSyncExternalStore(noSubscribe, readStored, () => null);
+  const stored = useMemo(() => parseStored(raw), [raw]);
+  const state: LookupState | null = stored ? { result: stored.result } : null;
   const [showCancelDialog, setShowCancelDialog] = useState(false);
   const [showRefundInfoDialog, setShowRefundInfoDialog] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [cancelError, setCancelError] = useState<string | null>(null);
   const [cancelled, setCancelled] = useState(false);
   const [copied, setCopied] = useState(false);
-  const [phone, setPhone] = useState<string>("");
-  const [confirmationCode, setConfirmationCode] = useState<string>("");
+  const phone = stored?.phone ?? "";
+  const confirmationCode = stored?.confirmationCode ?? "";
   const [refundBankName, setRefundBankName] = useState<string>("");
   const [refundAccountNumber, setRefundAccountNumber] = useState<string>("");
   const [refundAccountHolder, setRefundAccountHolder] = useState<string>("");
@@ -70,25 +101,13 @@ export function LookupResult() {
   const verb = state?.result?.booking_verb ?? "신청";
   const solo = state?.result?.solo ?? false;
 
+  // 서버 렌더(raw === null) 동안은 기다리고, 브라우저에서 읽었는데 없거나 깨졌으면 돌려보낸다
   useEffect(() => {
-    const stored = sessionStorage.getItem("lookup:result");
-    if (!stored) {
-      router.replace("/lookup");
-      return;
-    }
-    try {
-      const parsed = JSON.parse(stored) as {
-        result: LookupState["result"];
-        phone: string;
-        confirmationCode: string;
-      };
-      setState({ result: parsed.result });
-      setPhone(parsed.phone);
-      setConfirmationCode(parsed.confirmationCode);
-    } catch {
-      router.replace("/lookup");
-    }
-  }, [router]);
+    if (raw !== null && !stored) router.replace("/lookup");
+  }, [raw, stored, router]);
+  useEffect(() => () => {
+    storedCache = undefined;
+  }, []);
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: "smooth" });
