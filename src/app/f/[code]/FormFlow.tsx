@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Chevron } from "@/components/ui/Chevron";
-import { WEEKDAY_TIME_FIRST, WEEKDAY_TIME_LAST, WEEKEND_TIMES, isWeekend } from "@/lib/groupPricing";
+import { WEEKDAY_TIME_FIRST, WEEKDAY_TIME_LAST, WEEKEND_TIMES, hasFixedSlots } from "@/lib/groupPricing";
 import { OTHER, SCALE_LABELS, otherKey, type FormDef, type Question } from "@/lib/groupForms/schema";
 import { charLen, cleanText, cleanValue, isVisible, otherError, pickedOther, questionError, type Answers } from "@/lib/groupForms/validate";
 import { clearDraft, saveDraft, useDraft, useRestorable } from "./draftStore";
@@ -254,10 +254,10 @@ function cleaned(q: Question, a: Answers) {
   return cleanValue(q, a[q.id]);
 }
 
-/** 주말 날짜와 짝인 시간 질문은 정해진 회차 셋 중에서 고른다. */
+/** 토·일 날짜와 짝인 시간 질문은 정해진 회차 셋 중에서 고른다(금요일은 평일처럼 직접). */
 function weekendTime(q: Question, a: Answers): boolean {
   const date = q.type === "time" && q.dateOf ? String(a[q.dateOf] ?? "") : "";
-  return /^\d{4}-\d{2}-\d{2}$/.test(date) && isWeekend(date);
+  return /^\d{4}-\d{2}-\d{2}$/.test(date) && hasFixedSlots(date);
 }
 
 /** 고르는 즉시 넘어가는 화면인가. */

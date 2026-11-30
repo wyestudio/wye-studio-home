@@ -426,7 +426,7 @@ export default async function GroupBookingPage({ searchParams }: PageProps<"/gro
           <Fold title="이용 안내">
             <ul className="flex list-disc flex-col gap-1.5 pl-5">
               <li>참가 연령 만 16세 이상 (애프터파티에서 BYOB 이용 시 만 19세 이상)</li>
-              <li>주말(금·토·일) 11:30 / 15:30 / 19:30, 평일은 원하는 시간</li>
+              <li>토·일 11:30 / 15:30 / 19:30, 월~금은 원하는 시간</li>
               <li>장소: 서울 광진구 아차산로51길 74-1 지하1층 · 주차는 인근 공영주차장</li>
             </ul>
           </Fold>

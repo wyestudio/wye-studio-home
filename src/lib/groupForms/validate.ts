@@ -4,7 +4,7 @@
  *
  * ⚠️ 이 파일은 "use client" 화면도 import 한다 — 감출 값을 적지 않는다.
  */
-import { HHMM, ISO_DATE, WEEKEND_TIMES, WEEKDAY_TIME_FIRST, WEEKDAY_TIME_LAST, isWeekdayTime, isWeekend } from "@/lib/groupPricing";
+import { HHMM, ISO_DATE, WEEKEND_TIMES, WEEKDAY_TIME_FIRST, WEEKDAY_TIME_LAST, isWeekdayTime, hasFixedSlots } from "@/lib/groupPricing";
 import { OTHER, otherKey, type FormDef, type Question } from "@/lib/groupForms/schema";
 
 // 제어 문자와 보이지 않는 문자. U+200D(이모지를 잇는 글자)는 지우지 않는다 — 지우면 이모지가 쪼개진다.
@@ -114,8 +114,8 @@ export function questionError(q: Question, v: string | number | boolean | string
     if (!HHMM.test(t)) return "시간을 골라주세요.";
     const date = q.dateOf && all ? String(all[q.dateOf] ?? "") : "";
     if (ISO_DATE.test(date)) {
-      if (isWeekend(date)) return (WEEKEND_TIMES as readonly string[]).includes(t) ? null : `금 · 토 · 일은 ${WEEKEND_TIMES.join(" / ")} 중에서 골라주세요.`;
-      return isWeekdayTime(t) ? null : `평일은 ${WEEKDAY_TIME_FIRST}~${WEEKDAY_TIME_LAST} 사이로 골라주세요.`;
+      if (hasFixedSlots(date)) return (WEEKEND_TIMES as readonly string[]).includes(t) ? null : `토 · 일은 ${WEEKEND_TIMES.join(" / ")} 중에서 골라주세요.`;
+      return isWeekdayTime(t) ? null : `월~금은 ${WEEKDAY_TIME_FIRST}~${WEEKDAY_TIME_LAST} 사이로 골라주세요.`;
     }
     return null;
   }

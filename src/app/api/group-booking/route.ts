@@ -20,7 +20,7 @@ import {
   WEEKEND_TIMES,
   calcQuote,
   isWeekdayTime,
-  isWeekend,
+  hasFixedSlots,
   normalizeOptions,
   overlapsBusy,
   closureSlots,
@@ -90,7 +90,7 @@ export async function POST(request: NextRequest) {
     return bad("희망 날짜를 다시 선택해주세요.");
   }
   // 주말은 정해진 회차만, 평일은 09:30~21:30 사이.
-  const timeOk = isWeekend(preferredDate)
+  const timeOk = hasFixedSlots(preferredDate)
     ? (WEEKEND_TIMES as readonly string[]).includes(preferredTime)
     : isWeekdayTime(preferredTime);
   if (!timeOk) return bad("희망 시간을 다시 선택해주세요.");

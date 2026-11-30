@@ -75,8 +75,13 @@ export const SEASON_PERIODS: readonly { until: string | null; season: RateSeason
 /** 고를 수 있는 마지막 날. 요금표가 끝나는 날과 같다. */
 export const QUOTE_LAST_DATE = RATE_PERIODS[RATE_PERIODS.length - 1].until;
 
-/** 주말 = 금·토·일. 주말은 정해진 회차만 연다. */
+/** 주말 **요금** = 금·토·일. */
 const WEEKEND_DAYS = [5, 6, 0];
+/**
+ * 정해진 회차(11:30 · 15:30 · 19:30)만 여는 날 = 토·일.
+ * 금요일은 요금은 주말이지만 시작 시간은 평일처럼 직접 고른다(2026-11-30 대표님 — 「금요일 회차만 평일처럼」).
+ */
+const FIXED_SLOT_DAYS = [6, 0];
 export const WEEKEND_TIMES = ["11:30", "15:30", "19:30"] as const;
 
 /**
@@ -127,8 +132,14 @@ export function weekdayOf(date: string): number {
   return new Date(Date.UTC(y, m - 1, d)).getUTCDay();
 }
 
+/** 주말 요금을 받는 날(금·토·일). 시작 시간 고르기에는 쓰지 않는다 — hasFixedSlots. */
 export function isWeekend(date: string): boolean {
   return WEEKEND_DAYS.includes(weekdayOf(date));
+}
+
+/** 정해진 회차(WEEKEND_TIMES)에서만 고르는 날(토·일). 나머지(월~금)는 09:30~21:30 사이 직접 고른다. */
+export function hasFixedSlots(date: string): boolean {
+  return FIXED_SLOT_DAYS.includes(weekdayOf(date));
 }
 
 /** 한국 시간 기준 오늘 'YYYY-MM-DD'. 서버(UTC)와 브라우저가 같은 날을 보게 한다. */
@@ -201,9 +212,9 @@ export function dayTypeRates(date: string, headcount: number): { weekday: number
   return { weekday: period.rates.weekday[band], weekend: period.rates.weekend[band] };
 }
 
-/** 이 날짜·회차에 애프터파티를 이어갈 수 있나. 평일은 시작 시간과 상관없이 된다. */
+/** 이 날짜·회차에 애프터파티를 이어갈 수 있나. 시간을 직접 고르는 날(월~금)은 시작 시간과 상관없이 된다. */
 export function canAfterParty(date: string, time: string): boolean {
-  return !isWeekend(date) || time === AFTER_PARTY_WEEKEND_TIME;
+  return !hasFixedSlots(date) || time === AFTER_PARTY_WEEKEND_TIME;
 }
 
 /** 옵션을 날짜·회차 규칙에 맞게 고친다. 화면에서 회차를 바꾸면 애프터파티가 풀릴 수 있다. */

@@ -7,7 +7,7 @@ import { leaderFormDef } from "@/lib/groupForms/leaderSchema";
 import { OTHER, otherKey, type Question } from "@/lib/groupForms/schema";
 import { cleanText, cleanValue, otherError, pickedOther, questionError, type Answers } from "@/lib/groupForms/validate";
 import type { LeaderPrefill } from "@/lib/groupLeader";
-import { WEEKDAY_TIME_FIRST, WEEKDAY_TIME_LAST, WEEKEND_TIMES, addDays, dateLabel, isWeekend, kstToday } from "@/lib/groupPricing";
+import { WEEKDAY_TIME_FIRST, WEEKDAY_TIME_LAST, WEEKEND_TIMES, addDays, dateLabel, hasFixedSlots, kstToday } from "@/lib/groupPricing";
 import { loadDraft, saveDraft, useDraft, useRestorable } from "./draftStore";
 import { FormFlow } from "./FormFlow";
 import { requestLeaderEdit, submitLeader, viewLeader, type LeaderView } from "./leaderActions";
@@ -490,7 +490,7 @@ function InlineField({
   const raw = answers[q.id];
   const value = typeof raw === "string" ? raw : raw == null ? "" : String(raw);
   const date = q.type === "time" && q.dateOf ? String(answers[q.dateOf] ?? "") : "";
-  const slots = /^\d{4}-\d{2}-\d{2}$/.test(date) && isWeekend(date);
+  const slots = /^\d{4}-\d{2}-\d{2}$/.test(date) && hasFixedSlots(date);
   const options = slots ? (WEEKEND_TIMES as readonly string[]) : q.type === "radio" ? (q.options ?? []) : [];
   const other = pickedOther(q, value);
   const otherText = typeof answers[otherKey(q.id)] === "string" ? (answers[otherKey(q.id)] as string) : "";
@@ -503,7 +503,7 @@ function InlineField({
       {options.length > 0 ? (
         <fieldset aria-describedby={describedBy}>
           <legend className="text-body-sm font-semibold text-foreground">{q.label}</legend>
-          {slots && <p className="mt-0.5 text-body-sm text-muted">금 · 토 · 일은 정해진 시간 중에서 골라요.</p>}
+          {slots && <p className="mt-0.5 text-body-sm text-muted">토 · 일은 정해진 시간 중에서 골라요.</p>}
           <div className={`mt-2 grid gap-2 ${slots ? "grid-cols-3" : "grid-cols-1 sm:grid-cols-2"}`}>
             {options.map((opt, n) => {
               const on = value === opt;

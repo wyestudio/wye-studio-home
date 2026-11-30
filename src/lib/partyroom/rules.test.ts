@@ -254,3 +254,17 @@ test("자정을 넘기는 사장님 일정 — 다음 날 오전 예약도 막�
   assert.equal(overlapsBusy(morning, "2026-12-09", "22:30", 240), true);
   assert.equal(overlapsBusy(morning, "2026-12-09", "19:30", 180), false);
 });
+
+test("12/21 — 앞쪽 30분 줄이면 13:00 시작까지 받는다(대표님)", () => {
+  const e = { useStart: fromKst("2026-12-21", "17:00"), useEnd: fromKst("2026-12-21", "22:00"), afterpartyMinutes: 0, prepMinutes: 0, cleanupMinutes: 0 };
+  const plain = closureSlots([{ ...ownerClosureRow(e), time: ownerClosureRow(e).time }]);
+  assert.equal(overlapsBusy(plain, "2026-12-21", "12:30", 180), false);
+  assert.equal(overlapsBusy(plain, "2026-12-21", "13:00", 180), true);
+  const row = ownerClosureRow(e, 30);
+  assert.deepEqual(row, { date: "2026-12-21", time: "17:00", minutes: 300 });
+  const trimmed = closureSlots([row]);
+  assert.equal(overlapsBusy(trimmed, "2026-12-21", "13:00", 180), false);
+  assert.equal(overlapsBusy(trimmed, "2026-12-21", "13:30", 180), true);
+  // 레크를 뺀 150분 견적은 13:30 까지
+  assert.equal(overlapsBusy(trimmed, "2026-12-21", "13:30", 150), false);
+});
