@@ -8,6 +8,7 @@ import {
   eventMessage,
   kstDateKey,
   kstParts,
+  ownerSmsWanted,
   scopeWants,
   sendAfter,
   type NotifyScope,
@@ -130,6 +131,9 @@ export async function notifyEventChange(params: {
 }) {
   try {
     const to: PartyroomSide = params.actorSide === "us" ? "owner" : "us";
+    // 우리 주말(토 · 일) 일정은 사장님께 문자를 보내지 않는다 — rules.ownerSmsWanted.
+    const dayOf = (e: { useStart: number } | null) => (e ? kstDateKey(e.useStart) : null);
+    if (to === "owner" && !ownerSmsWanted(dayOf(params.before), dayOf(params.after))) return;
     const list = await recipients(params.room.id, to);
     const wants = list.filter((c) => scopeWants(c.notify_scope, params.before?.status ?? null, params.after?.status ?? null));
     if (!wants.length) return;
