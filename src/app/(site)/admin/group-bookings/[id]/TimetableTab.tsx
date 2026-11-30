@@ -264,7 +264,8 @@ function ActivitiesCard({ id, cancelled, activities, catalog, teamNames, teamsSa
       const c = a.catalog_id ? byId.get(a.catalog_id) : null;
       return { ...a, result: c?.score_mode === "ranking" ? { ranking: ranksToGroups(ranks) } : a.result };
     });
-  const dirty = JSON.stringify(toSave(rows)) !== JSON.stringify(activities);
+  const noId = (list: Activity[]) => list.map((a) => ({ kind: a.kind, idx: a.idx, catalog_id: a.catalog_id, variant: a.variant, result: a.result, memo: a.memo }));
+  const dirty = JSON.stringify(noId(toSave(rows))) !== JSON.stringify(noId(activities));
 
   const patch = (i: number, fn: (d: Draft) => Partial<Draft>) => setRows((cur) => cur.map((d, k) => (k === i ? { ...d, ...fn(d) } : d)));
   const add = (kind: ActivityKind) => {
@@ -360,7 +361,7 @@ function ActivitiesCard({ id, cancelled, activities, catalog, teamNames, teamsSa
                       <div className="mt-2 flex flex-wrap gap-2">
                         {teamNames.map((name, t) => (
                           <label key={t} className="flex items-center gap-1 rounded-lg border border-border px-2 py-1 text-body-sm text-foreground">
-                            <span className="max-w-24 truncate">{name}</span>
+                            <span className="max-w-32 shrink-0 truncate whitespace-nowrap">{name}</span>
                             {c.score_mode === "winner" ? (
                               <input
                                 type="checkbox"

@@ -29,10 +29,10 @@ export async function loadActivities(inquiryId: string, catalog: readonly Catalo
   return "activities" in res ? res.activities.map((a, i) => ({ ...a, id: rows[i]?.id ?? null })) : [];
 }
 
-export async function loadTimetable(inquiryId: string): Promise<{ segments: Segment[]; flags: TimetableFlags } | null> {
-  const { data, error } = await createAdminClient().from("group_timetables").select("segments, flags").eq("inquiry_id", inquiryId).maybeSingle();
+export async function loadTimetable(inquiryId: string): Promise<{ segments: Segment[]; flags: TimetableFlags; updatedAt: string } | null> {
+  const { data, error } = await createAdminClient().from("group_timetables").select("segments, flags, updated_at").eq("inquiry_id", inquiryId).maybeSingle();
   if (error) throw new Error(error.message);
   if (!data) return null;
-  const r = data as { segments: unknown; flags: unknown };
-  return { segments: readSegments(r.segments), flags: cleanFlags(r.flags) };
+  const r = data as { segments: unknown; flags: unknown; updated_at: string };
+  return { segments: readSegments(r.segments), flags: cleanFlags(r.flags), updatedAt: r.updated_at };
 }

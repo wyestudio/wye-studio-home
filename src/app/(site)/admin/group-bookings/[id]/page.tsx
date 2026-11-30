@@ -159,7 +159,10 @@ export default async function AdminGroupBookingDetailPage({
           const activities = savedActivities.length ? savedActivities : defaultSlots(opt.icebreaking);
           const flags = savedTt?.flags ?? DEFAULT_FLAGS;
           const generated = buildTimetable({ icebreaking: opt.icebreaking, character: opt.character, afterPartyHours: opt.afterPartyHours, eventMinutes: sch.minutes, flags });
-          return { staff: staffList, catalog, activities, teamNames, teamsSaved: !!savedTeams, segments: mergeTimetable(savedTt?.segments ?? null, generated), flags, saved: !!savedTt, icebreaking: opt.icebreaking };
+          const segments = mergeTimetable(savedTt?.segments ?? null, generated);
+          // 저장 · 토글 뒤 서버가 다시 만든 값으로 탭을 새로 그리게 하는 열쇠(클라이언트 상태를 버린다).
+          const revision = `${savedTt?.updatedAt ?? "none"}:${savedActivities.map((a) => a.id).join(",")}`;
+          return { staff: staffList, catalog, activities, teamNames, teamsSaved: !!savedTeams, segments, flags, saved: !!savedTt, icebreaking: opt.icebreaking, revision };
         })()
       : null;
   // 리포트 탭 — 저장해 둔 내용이 있는지만 본다(내용은 열 때 읽는다).
@@ -321,6 +324,7 @@ export default async function AdminGroupBookingDetailPage({
 
       {tab === "timetable" && runData ? (
         <TimetableTab
+          key={runData.revision}
           id={id}
           cancelled={cancelled}
           startTime={sch.time}
