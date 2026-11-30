@@ -102,7 +102,7 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
                 </thead>
                 <tbody>
                   {moves.map((m) => (
-                    <tr key={m.id} className="border-b border-border/50 last:border-0 tabular-nums">
+                    <tr key={m.id} className="border-b border-line-subtle last:border-0 tabular-nums">
                       <td className="whitespace-nowrap px-3 py-2">{dateLabel(m.moved_on)}</td>
                       <td className="px-3 py-2 text-foreground">{nameOf.get(m.item_id) ?? "(지운 품목)"}</td>
                       <td className="px-3 py-2">{moveKindLabel(m.kind)}</td>

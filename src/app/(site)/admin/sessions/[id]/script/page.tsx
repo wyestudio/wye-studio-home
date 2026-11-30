@@ -29,12 +29,12 @@ export default async function SessionScriptLivePage({ params }: { params: Promis
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div>
           <p className="text-micro text-muted">진행 모드</p>
-          <h1 className="text-h3 font-bold text-foreground">
+          <h1 className="text-h3 font-extrabold text-foreground">
             {view.session.title} <span className="font-normal text-muted">· {view.session.whenText} · {view.session.headcount}명</span>
           </h1>
         </div>
         <Link href={`/sessions/${id}?tab=script`} className="text-body-sm text-glow underline">
-          대본 편집으로
+          대본 수정으로
         </Link>
       </div>
       <ScriptLive id={id} blocks={blocks} runCount={view.runs.length} kind="session" />

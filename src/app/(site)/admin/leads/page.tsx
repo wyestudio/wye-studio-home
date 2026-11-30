@@ -22,7 +22,7 @@ const SHOW = [
 const tag = "rounded-md px-2 py-0.5 text-micro font-semibold";
 
 const GRADE_TAG: Record<Grade, string> = {
-  hot: "bg-amber-400 text-black",
+  hot: "bg-wait text-background",
   warm: "bg-brand text-brand-foreground",
   cool: "bg-fill-strong text-muted",
 };
@@ -155,7 +155,7 @@ export default async function AdminLeadsPage({ searchParams }: PageProps<"/admin
                       {r.group_inquiry_id && (
                         <Link
                           href={withBack(`/group-bookings/${r.group_inquiry_id}`, here)}
-                          className={`${tag} bg-green-500 text-black hover:underline`}
+                          className={`${tag} bg-confirm text-background hover:underline`}
                         >
                           단체 문의 보기 →
                         </Link>

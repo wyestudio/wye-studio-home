@@ -195,7 +195,7 @@ export function NametagMaker({ id, disabled }: { id: string; disabled?: boolean 
   return (
     <>
       <button type="button" onClick={start} disabled={disabled} className={adminButtonClass("primary")}>
-        명찰 만들기
+        명찰 제작기 열기
       </button>
 
       {isOpen && (

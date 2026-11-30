@@ -330,7 +330,7 @@ export function RankingEditor({
                   // 숨긴 기록은 흐리게 — 색만으로 가르지 않게 「숨김」 글자를 같이 붙인다.
                   const dim = r.hidden ? "opacity-50" : "";
                   return (
-                    <tr key={r.id} className="border-b border-border/50 align-top last:border-0 hover:bg-fill-subtle">
+                    <tr key={r.id} className="border-b border-line-subtle align-top last:border-0 hover:bg-fill-subtle">
                       <td className={`whitespace-nowrap px-3 py-3 tabular-nums ${dim}`}>{r.played_on}</td>
                       <td className={`px-3 py-3 ${dim}`}>
                         {themeName(r.theme_id)}

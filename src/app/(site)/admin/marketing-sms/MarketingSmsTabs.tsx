@@ -102,7 +102,7 @@ function SendHistory({ rows, error, limit }: { rows: SendHistoryRow[]; error: st
       </p>
       <ul className="rounded-xl border border-border bg-surface">
         {rows.map((r) => (
-          <li key={r.id} className="border-b border-border/50 p-4 last:border-0">
+          <li key={r.id} className="border-b border-line-subtle p-4 last:border-0">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
               <span className="text-body-sm font-semibold tabular-nums text-foreground">{formatDateTimeFull(r.createdAt)}</span>
               <ResultBadges row={r} />

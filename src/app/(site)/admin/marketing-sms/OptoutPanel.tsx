@@ -101,7 +101,7 @@ export function OptoutPanel({ optouts }: { optouts: MarketingOptout[] }) {
       ) : (
         <ul className="rounded-xl border border-border bg-surface text-body-sm">
           {optouts.map((o) => (
-            <li key={o.phoneHash} className="flex flex-wrap items-center justify-between gap-2 border-b border-border/50 px-4 py-2 last:border-0">
+            <li key={o.phoneHash} className="flex flex-wrap items-center justify-between gap-2 border-b border-line-subtle px-4 py-2 last:border-0">
               <span className="min-w-0">
                 <span className="font-semibold tabular-nums text-foreground">{formatPhoneDigits(o.phone)}</span>
                 <span className="ml-2 tabular-nums text-muted">

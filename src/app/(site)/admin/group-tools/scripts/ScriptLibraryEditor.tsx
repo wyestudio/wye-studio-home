@@ -50,7 +50,7 @@ export function ScriptLibraryEditor({ blocks }: { blocks: ScriptBlock[] }) {
             숨긴 것도
           </label>
           <button type="button" disabled={pending} onClick={() => act(() => restoreScriptLibrary())} className={adminButtonClass("secondary")}>
-            기본 블록 다시 넣기
+            기본 블록 다시 등록
           </button>
           <button type="button" onClick={() => setEditing("new")} className={adminButtonClass("primary")}>
             블록 등록

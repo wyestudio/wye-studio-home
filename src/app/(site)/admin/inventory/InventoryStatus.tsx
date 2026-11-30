@@ -234,7 +234,7 @@ export function MoveDeleteButton({ id }: { id: string }) {
       }}
       className="min-h-9 rounded-lg px-2 text-body-sm text-muted hover:text-danger"
     >
-      지우기
+      삭제
     </button>
   );
 }

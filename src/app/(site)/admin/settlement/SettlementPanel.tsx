@@ -57,7 +57,7 @@ function Table({ rows, 제목 }: { rows: SettlementRow[]; 제목: string }) {
             {rows.map((r) => {
               const st = statusLabel(r);
               return (
-                <tr key={r.confirmationCode} className="border-b border-border/50 last:border-0 hover:bg-fill-subtle">
+                <tr key={r.confirmationCode} className="border-b border-line-subtle last:border-0 hover:bg-fill-subtle">
                   <td className="px-3 py-2">{r.confirmationCode}</td>
                   <td className="whitespace-nowrap px-3 py-2 text-muted">{r.sessionLabel}</td>
                   <td className="px-3 py-2 text-right">{r.headcount}</td>
@@ -283,7 +283,7 @@ export function SettlementPanel({
               </thead>
               <tbody>
                 {snapshots.map((s) => (
-                  <tr key={s.id} className="border-b border-border/50 last:border-0">
+                  <tr key={s.id} className="border-b border-line-subtle last:border-0">
                     <td className="whitespace-nowrap px-3 py-2 tabular-nums">
                       {new Date(s.capturedAt).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" })}
                     </td>

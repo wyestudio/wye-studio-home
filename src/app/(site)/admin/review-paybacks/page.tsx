@@ -101,7 +101,7 @@ export default async function AdminReviewPaybacksPage() {
               </thead>
               <tbody>
                 {rows.map((app) => (
-                  <tr key={app.id} className="border-b border-border/50 align-top last:border-0 hover:bg-fill-subtle">
+                  <tr key={app.id} className="border-b border-line-subtle align-top last:border-0 hover:bg-fill-subtle">
                     <td className="px-3 py-3">
                       <span className="font-semibold text-foreground">{app.name}</span>
                       <span className="block whitespace-nowrap tabular-nums text-muted">{app.phone}</span>

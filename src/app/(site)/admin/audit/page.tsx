@@ -283,7 +283,7 @@ export default async function AuditLogPage({ searchParams }: PageProps<"/admin/a
           </p>
           <ul className="rounded-xl border border-border bg-surface">
             {rows.map((r) => (
-              <li key={r.id} className="border-b border-border/50 last:border-0">
+              <li key={r.id} className="border-b border-line-subtle last:border-0">
                 <LogRow r={r} />
               </li>
             ))}
@@ -327,7 +327,7 @@ function LogRow({ r }: { r: AuditRow }) {
         <span className="order-last w-full min-w-0 text-body-sm text-foreground md:order-none md:w-auto md:flex-1">{r.summary ?? "-"}</span>
         <Chevron dir="down" className="ml-auto h-4 w-4 shrink-0 text-muted transition-transform group-open/row:rotate-180" />
       </summary>
-      <dl className="grid gap-3 border-t border-border/50 bg-fill-subtle px-4 py-3 text-body-sm md:grid-cols-3">
+      <dl className="grid gap-3 border-t border-line-subtle bg-fill-subtle px-4 py-3 text-body-sm md:grid-cols-3">
         <div className="min-w-0">
           <dt className="text-label text-muted">대상</dt>
           <dd className="break-all">

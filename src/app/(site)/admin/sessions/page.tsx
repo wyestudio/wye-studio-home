@@ -221,7 +221,7 @@ export default async function AdminSessionsPage({ searchParams }: PageProps<"/ad
                   const st = stateOf(s);
                   const unpaid = sum.get(s.id)?.unpaid ?? 0;
                   return (
-                    <tr key={s.id} className="border-b border-border/50 last:border-0 hover:bg-fill-subtle">
+                    <tr key={s.id} className="border-b border-line-subtle last:border-0 hover:bg-fill-subtle">
                       <td className="px-3 py-3">
                         <Link href={withBack(`/sessions/${s.id}`, here)} className="font-semibold tabular-nums text-glow hover:underline">
                           {formatDateTimeFull(s.start_at)}

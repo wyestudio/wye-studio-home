@@ -305,7 +305,7 @@ function ReachTooltip({
         {names.length}명
       </p>
       {names.length > 0 && (
-        <p className="mt-1 max-w-[260px] text-label text-muted">
+        <p className="mt-1 max-w-64 text-label text-muted">
           {names.slice(0, SHOW).join(", ")}
           {names.length > SHOW && ` 외 ${names.length - SHOW}명`}
         </p>

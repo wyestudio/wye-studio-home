@@ -134,7 +134,7 @@ export function ScriptLive({ id, blocks, runCount, kind = "group" }: { id: strin
   return (
     <div className="flex flex-col gap-3">
       {/* 머리 — 어디쯤인가 · 시간 */}
-      <div className="sticky top-0 z-10 rounded-xl border border-border bg-surface/95 p-3 backdrop-blur">
+      <div className="sticky top-0 z-10 rounded-xl border border-border bg-surface p-3">
         <div className="flex flex-wrap items-center justify-between gap-2 text-body-sm">
           <span className="text-muted">
             {index + 1} / {blocks.length} · {SCRIPT_STAGES.find((s) => s.key === block.stage)?.short}
@@ -149,10 +149,10 @@ export function ScriptLive({ id, blocks, runCount, kind = "group" }: { id: strin
             )}
           </span>
         </div>
-        <div className="mt-1 h-1.5 overflow-hidden rounded bg-fill-strong">
+        <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-fill-strong">
           <div className="h-full bg-brand transition-[width]" style={{ width: `${Math.min(100, (elapsed / Math.max(1, block.seconds)) * 100)}%` }} />
         </div>
-        <h2 className="mt-2 text-h3 font-bold text-foreground">
+        <h2 className="mt-2 text-h3 font-extrabold text-foreground">
           <span className="mr-2 text-body-sm font-normal text-muted">{block.code}</span>
           {block.title}
         </h2>
@@ -177,6 +177,8 @@ export function ScriptLive({ id, blocks, runCount, kind = "group" }: { id: strin
         onWheel={() => setPlaying(false)}
         onTouchMove={() => setPlaying(false)}
         className="max-h-[62vh] overflow-y-auto rounded-xl border border-border bg-surface p-4"
+        // 척도 밖 예외: 진행자가 현장에서 A-/A+ 로 키우는 화면이라 글자 토큰 대신 rem 을 쓰고,
+        // 안의 라벨 · 큐는 그 크기를 따라가도록 em 으로 줄인다(토큰은 고정 크기라 함께 커지지 않는다)
         style={{ fontSize: `${font}rem`, lineHeight: 1.7 }}
       >
         {block.steps.map((s, i) => {
@@ -225,7 +227,7 @@ export function ScriptLive({ id, blocks, runCount, kind = "group" }: { id: strin
                         const v = window.prompt(`${m[1]} 값을 적어주세요`, liveVars[m[1]] ?? "");
                         if (v != null) setLiveVars((lv) => ({ ...lv, [m[1]]: v }));
                       }}
-                      className="cursor-pointer rounded bg-wait-soft px-1 text-wait"
+                      className="cursor-pointer rounded-md bg-wait-soft px-1 text-wait"
                     >
                       {m[1]}
                     </mark>
@@ -239,7 +241,7 @@ export function ScriptLive({ id, blocks, runCount, kind = "group" }: { id: strin
       </div>
 
       {/* 발 — 이전 · 다음 · 글자 크기 */}
-      <div className="sticky bottom-0 z-10 flex flex-wrap items-center gap-2 rounded-xl border border-border bg-surface/95 p-3 backdrop-blur">
+      <div className="sticky bottom-0 z-10 flex flex-wrap items-center gap-2 rounded-xl border border-border bg-surface p-3">
         <button type="button" onClick={() => go(index - 1, false)} disabled={index === 0} className={adminButtonClass("secondary")}>
           ◀ 이전
         </button>
@@ -280,7 +282,7 @@ export function ScriptLive({ id, blocks, runCount, kind = "group" }: { id: strin
           </p>
         )}
         <p className="basis-full text-micro text-muted">
-          「다음」 을 누를 때마다 블록의 실제 시간이 저장돼요{runCount > 0 ? ` (지금까지 ${runCount}건)` : ""}. 처음부터 다시 재려면 대본 탭의 「기록 지우기」.
+          「다음」 을 누를 때마다 블록의 실제 시간이 저장돼요{runCount > 0 ? ` (지금까지 ${runCount}건)` : ""}. 처음부터 다시 재려면 대본 탭의 「기록 삭제」.
           <button
             type="button"
             onClick={() => {

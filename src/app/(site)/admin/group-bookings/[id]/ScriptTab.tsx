@@ -144,10 +144,10 @@ export function ScriptTab({
             <button
               type="button"
               disabled={pending}
-              onClick={() => window.confirm(`저장한 순서 · 고친 멘트를 버리고 ${isSession ? "설정(레크 · 시즌 …)" : "단체 정보"}로 대본을 다시 만들까요? 설정은 남깁니다.`) && run(() => rebuildFn({ id, keepSettings: true }), () => router.refresh())}
+              onClick={() => window.confirm(`저장한 순서 · 고친 멘트를 버리고 ${isSession ? "설정(레크 · 시즌 …)" : "단체 정보"}로 대본을 다시 채울까요? 설정은 남깁니다.`) && run(() => rebuildFn({ id, keepSettings: true }), () => router.refresh())}
               className={adminButtonClass("secondary")}
             >
-              다시 만들기
+              다시 채우기
             </button>
           )}
           {runCount > 0 && !cancelled && (
@@ -158,7 +158,7 @@ export function ScriptTab({
                 </button>
               )}
               <button type="button" disabled={pending} onClick={() => window.confirm("진행 기록을 모두 지울까요?") && run(() => clearRunsFn({ id }), () => router.refresh())} className="min-h-11 px-2 text-body-sm text-muted hover:text-danger">
-                기록 지우기
+                기록 삭제
               </button>
             </>
           )}
@@ -175,11 +175,11 @@ export function ScriptTab({
             <Link href={timetableHref} className="text-glow underline">
               타임테이블 탭
             </Link>
-            에서 고르면 대본에 반영돼요(저장한 뒤에는 「다시 만들기」). 미니게임: {minigames.length ? minigames.join(" · ") : "아직 안 고름"}.
+            에서 고르면 대본에 반영돼요(저장한 뒤에는 「다시 채우기」). 미니게임: {minigames.length ? minigames.join(" · ") : "아직 안 고름"}.
           </p>
         ) : (
           <p className="mt-2 text-body-sm text-muted">
-            레크는 설정에서 고르고 「대본 저장」 → 「다시 만들기」 하면 블록이 바뀌어요. 팀은 현장 배정이라 인원으로 4명 기준 팀 수를 셉니다({teamNames.join(" · ")}).
+            레크는 설정에서 고르고 「대본 저장」 → 「다시 채우기」 하면 블록이 바뀌어요. 팀은 현장 배정이라 인원으로 4명 기준 팀 수를 셉니다({teamNames.join(" · ")}).
           </p>
         )}
         <div className="mt-1">
@@ -287,7 +287,7 @@ export function ScriptTab({
                   </label>
                 ))}
               </div>
-              <p className="mt-1 text-micro text-muted">설정을 바꾼 뒤에는 「다시 만들기」 를 눌러야 블록 구성(시즌 · 엔딩 · 자물쇠 · 가이드집)에 반영돼요. 치환값은 바로 반영됩니다.</p>
+              <p className="mt-1 text-micro text-muted">설정을 바꾼 뒤에는 「다시 채우기」 를 눌러야 블록 구성(시즌 · 엔딩 · 자물쇠 · 가이드집)에 반영돼요. 치환값은 바로 반영됩니다.</p>
             </div>
           </div>
         )}
@@ -317,10 +317,10 @@ export function ScriptTab({
                           </button>
                           {!cancelled && (
                             <span className="flex shrink-0 gap-0.5">
-                              <button type="button" onClick={() => move(i, -1)} disabled={i === 0} aria-label="위로" className="min-h-8 rounded px-1 text-body-sm text-muted hover:text-foreground">
+                              <button type="button" onClick={() => move(i, -1)} disabled={i === 0} aria-label="위로" className="min-h-8 rounded-md px-1 text-body-sm text-muted hover:text-foreground">
                                 ↑
                               </button>
-                              <button type="button" onClick={() => move(i, 1)} disabled={i === entries.length - 1} aria-label="아래로" className="min-h-8 rounded px-1 text-body-sm text-muted hover:text-foreground">
+                              <button type="button" onClick={() => move(i, 1)} disabled={i === entries.length - 1} aria-label="아래로" className="min-h-8 rounded-md px-1 text-body-sm text-muted hover:text-foreground">
                                 ↓
                               </button>
                             </span>
@@ -336,7 +336,7 @@ export function ScriptTab({
           {!cancelled && (
             <div className="mt-3 flex flex-wrap items-center gap-2">
               <select
-                aria-label="라이브러리에서 블록 넣기"
+                aria-label="라이브러리에서 블록 등록"
                 value=""
                 onChange={(e) => {
                   if (!e.target.value) return;
@@ -345,7 +345,7 @@ export function ScriptTab({
                 }}
                 className={`${adminInputClass} w-auto max-w-full`}
               >
-                <option value="">선택한 블록 아래에 넣기…</option>
+                <option value="">선택한 블록 아래에 등록…</option>
                 {SCRIPT_STAGES.map((stage) => (
                   <optgroup key={stage.key} label={stage.label}>
                     {blocks
@@ -361,7 +361,7 @@ export function ScriptTab({
                 ))}
               </select>
               <button type="button" onClick={addCustom} className={adminButtonClass("secondary")}>
-                빈 블록 추가
+                빈 블록 등록
               </button>
             </div>
           )}
@@ -382,7 +382,7 @@ export function ScriptTab({
                   </select>
                 )}
                 <button type="button" onClick={() => setPreview((v) => !v)} className={adminButtonClass("secondary")} aria-pressed={preview}>
-                  {preview ? "편집" : "미리보기"}
+                  {preview ? "수정" : "미리보기"}
                 </button>
               </div>
             )
@@ -401,7 +401,7 @@ export function ScriptTab({
                 {cur.custom && !cancelled && <input value={cur.title ?? ""} onChange={(e) => patch(sel, { title: e.target.value })} maxLength={60} aria-label="블록 제목" className={`${adminInputClass} w-56 min-h-9`} />}
                 {!cancelled && (
                   <button type="button" onClick={() => setEntries((c) => c.filter((_, k) => k !== sel))} className="ml-auto text-danger underline">
-                    이 블록 빼기
+                    이 블록 삭제
                   </button>
                 )}
               </div>
@@ -418,7 +418,7 @@ export function ScriptTab({
                           </p>
                         )}
                         <p className={`whitespace-pre-line ${s.kind === "speech" ? "text-body text-foreground" : "text-body-sm text-foreground"} ${s.kind === "spoiler" ? "text-danger" : ""}`}>
-                          {text.split(/(\{\{\w+\}\})/g).map((part, k) => (/^\{\{\w+\}\}$/.test(part) ? <mark key={k} className="rounded bg-wait-soft px-1 text-wait">{part.slice(2, -2)}</mark> : part))}
+                          {text.split(/(\{\{\w+\}\})/g).map((part, k) => (/^\{\{\w+\}\}$/.test(part) ? <mark key={k} className="rounded-md bg-wait-soft px-1 text-wait">{part.slice(2, -2)}</mark> : part))}
                         </p>
                       </div>
                     );

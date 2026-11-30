@@ -26,7 +26,7 @@ export function StaffToggle({ on, href, count }: { on: boolean; href: string; co
     >
       <span
         aria-hidden
-        className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border text-micro leading-none ${
+        className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-md border text-micro leading-none ${
           on ? "border-glow bg-glow text-black" : "border-line-strong"
         }`}
       >

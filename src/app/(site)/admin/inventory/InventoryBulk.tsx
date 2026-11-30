@@ -71,7 +71,7 @@ export function InventoryBulk() {
           미리 보기
         </button>
         <button type="button" onClick={() => run(false)} disabled={pending || !preview || errors.length > 0} className={adminButtonClass("primary")}>
-          {pending ? "넣는 중…" : "기록 넣기"}
+          {pending ? "등록 중…" : "기록 등록"}
         </button>
       </div>
       {errors.length > 0 && (
@@ -101,7 +101,7 @@ export function InventoryBulk() {
             </thead>
             <tbody>
               {preview.map((p) => (
-                <tr key={p.line} className="border-b border-border/50 last:border-0 tabular-nums">
+                <tr key={p.line} className="border-b border-line-subtle last:border-0 tabular-nums">
                   <td className="px-3 py-2 text-muted">{p.line}</td>
                   <td className="px-3 py-2">{p.name}</td>
                   <td className={`px-3 py-2 ${p.matched ? "text-foreground" : "font-semibold text-wait"}`}>{p.matched ?? (createMissing ? "새 품목으로 등록" : "없음")}</td>

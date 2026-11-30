@@ -126,7 +126,7 @@ function TimetableCard({
       </div>
       <ol className="divide-y divide-border">
         {laid.map((s, i) => (
-          <li key={s.key} className={`py-3 ${s.phase !== "program" ? "bg-fill/40" : ""}`}>
+          <li key={s.key} className={`py-3 ${s.phase !== "program" ? "bg-fill-subtle" : ""}`}>
             <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
               <div className="w-28 shrink-0 tabular-nums">
                 <p className="text-body font-semibold text-foreground">{s.startText ?? `${s.startMin >= 0 ? "+" : ""}${s.startMin}분`}</p>
@@ -192,7 +192,7 @@ function TimetableCard({
                   <button type="button" onClick={() => move(i, 1)} disabled={i === rows.length - 1 || rows[i + 1].phase !== s.phase} aria-label="아래로" className={adminButtonClass("secondary")}>
                     ↓
                   </button>
-                  <button type="button" onClick={() => add(i)} aria-label="아래에 구간 추가" className={adminButtonClass("secondary")}>
+                  <button type="button" onClick={() => add(i)} aria-label="아래에 구간 등록" className={adminButtonClass("secondary")}>
                     ＋
                   </button>
                   <button type="button" onClick={() => setRows((cur) => cur.filter((x) => x.key !== s.key))} aria-label="구간 삭제" className={adminButtonClass("danger")}>
@@ -304,7 +304,7 @@ function ActivitiesCard({ id, cancelled, activities, catalog, teamNames, teamsSa
               </span>
               {!cancelled && (
                 <button type="button" onClick={() => add(kind.key)} className={adminButtonClass("secondary")}>
-                  칸 추가
+                  칸 등록
                 </button>
               )}
             </h3>

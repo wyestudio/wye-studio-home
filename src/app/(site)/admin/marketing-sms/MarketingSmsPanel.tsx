@@ -232,7 +232,7 @@ export function MarketingSmsPanel({ recipients }: { recipients: MarketingRecipie
             {/* 휴대폰: 한 사람 한 줄 — 줄 전체를 눌러 고른다 */}
             <ul className="max-h-96 overflow-y-auto md:hidden">
               {recipients.map((r) => (
-                <li key={r.phoneHash} className="border-b border-border/50 last:border-0">
+                <li key={r.phoneHash} className="border-b border-line-subtle last:border-0">
                   <label className="flex min-h-11 cursor-pointer items-start gap-3 px-4 py-3 text-body-sm">
                     <input
                       type="checkbox"
@@ -266,7 +266,7 @@ export function MarketingSmsPanel({ recipients }: { recipients: MarketingRecipie
                 </thead>
                 <tbody>
                   {recipients.map((r) => (
-                    <tr key={r.phoneHash} className="border-b border-border/50 last:border-0 hover:bg-fill-subtle">
+                    <tr key={r.phoneHash} className="border-b border-line-subtle last:border-0 hover:bg-fill-subtle">
                       <td className="px-3 py-2.5">
                         <input
                           type="checkbox"

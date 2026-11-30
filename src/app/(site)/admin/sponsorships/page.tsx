@@ -128,7 +128,7 @@ export default async function AdminSponsorshipsPage({ searchParams }: PageProps<
               </thead>
               {/* 한 건 = 줄 둘(요약 + 접힌 상세)이라 tbody 로 묶는다 */}
               {applications.map((app) => (
-                <tbody key={app.id} className="border-b border-border/50 last:border-0 hover:bg-fill-subtle">
+                <tbody key={app.id} className="border-b border-line-subtle last:border-0 hover:bg-fill-subtle">
                   <tr className="align-top">
                     <td className="px-3 pt-3">
                       <span className="whitespace-nowrap font-semibold text-foreground">{app.name}</span>
