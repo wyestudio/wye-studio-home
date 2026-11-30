@@ -51,6 +51,7 @@ import { loadTemplate, loadTemplateVersion } from "@/lib/groupFormTemplates";
 import { answerText } from "@/lib/groupForms/leaderForm";
 import type { Answers } from "@/lib/groupForms/validate";
 import { QUOTE_VARIANTS, isCompanyGroup, quoteVariantOf } from "@/lib/groupQuoteMessage";
+import { getSiteSkin } from "@/lib/siteSeason";
 
 const PARTICIPANT_FIXED_IDS = ["name", "phone", "nick", "age", "exp", "terms", "privacy", "phoneBox", "photo"];
 
@@ -120,6 +121,8 @@ export default async function AdminGroupBookingDetailPage({
   // 안내 문자 미리보기 — 설문 · 문자 탭을 볼 때만 만든다. 담당자 이름은 가린 채 넣는다.
   let messages: MessageView[] = [];
   let links: FormLinkView[] = [];
+  // 크리스마스 스킨을 켜 두면 12월 전이라도 QR 에 산타 로고를 쓴다(2026-11-30 대표님).
+  let santaQr = false;
   // 모임장 신청서 — 개요 탭에서만 읽는다(휴대폰 번호 · 새 담당자 이름은 가린 값으로 온다).
   const leader = tab === "overview" ? await loadLeaderResponse(id) : null;
   // 신청서는 그때의 양식으로 읽는다(양식을 고친 뒤에도 문항 이름 · 선택지가 어긋나지 않게).
@@ -141,12 +144,14 @@ export default async function AdminGroupBookingDetailPage({
   if (tab === "forms") {
     // 폼 링크 셋(없으면 이때 만든다)과 현황. 참가자는 수만, 후기는 건수와 평균 별점만 읽는다.
     const admin = createAdminClient();
-    const [tokens, leaderRes, partRes, reviewRes] = await Promise.all([
+    const [tokens, leaderRes, partRes, reviewRes, skin] = await Promise.all([
       ensureFormLinks(id),
       admin.from("group_leader_responses").select("submitted_at, locked, edit_request").eq("inquiry_id", id).maybeSingle(),
       admin.from("group_participants").select("id", { count: "exact", head: true }).eq("inquiry_id", id),
       admin.from("group_reviews").select("rating").eq("inquiry_id", id),
+      getSiteSkin(),
     ]);
+    santaQr = skin === "christmas";
     const urls = { leader: formUrl(tokens.leader), participant: formUrl(tokens.participant), review: formUrl(tokens.review) };
     const ratings = ((reviewRes.data ?? []) as { rating: number }[]).map((r) => r.rating);
     const avg = ratings.length ? (ratings.reduce((a, b) => a + b, 0) / ratings.length).toFixed(1) : null;
@@ -349,7 +354,7 @@ export default async function AdminGroupBookingDetailPage({
       ) : tab === "report" ? (
         <ReportTab id={id} cancelled={cancelled} savedAt={reportSavedAt ? formatDateTimeFull(reportSavedAt) : null} />
       ) : tab === "forms" ? (
-        <MessagesTab id={id} messages={messages} links={links} />
+        <MessagesTab id={id} messages={messages} links={links} santaQr={santaQr} />
       ) : tab === "money" ? (
         <MoneyTab
           id={id}

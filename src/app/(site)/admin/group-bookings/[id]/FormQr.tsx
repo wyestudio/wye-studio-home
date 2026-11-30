@@ -8,6 +8,7 @@ import { adminButtonClass } from "@/components/admin/ui";
  *
  * 모양: 점은 둥근 네모, 세 귀퉁이의 큰 네모(위치 찾기 무늬)는 둥근 테두리, 가운데는 비우고 로고를 놓는다.
  * **12월에는 산타 모자를 쓴 픽셀 로고**(별 · 점 장식 포함, 2026-11-29 대표님 시안), 그 밖의 달에는 모자 없는 로고다(한국 시간 기준).
+ *   사이트에 **크리스마스 스킨을 켜 두면 12월 전이라도** 산타 로고를 쓴다(2026-11-30 대표님 — 12/1 행사 QR 을 미리 뽑으려고).
  *   · 산타 로고는 네모 자리를 비우지 않고 **로고 모양을 따라** 그 둘레의 점만 비운다(시안과 같다).
  *   · 모자 없는 로고는 가운데 네모 자리(전체의 약 8%)를 비운다.
  *
@@ -168,7 +169,7 @@ async function drawQr(canvas: HTMLCanvasElement, text: string, withHat: boolean)
   }
 }
 
-export function FormQr({ url, fileName, label }: { url: string; fileName: string; label: string }) {
+export function FormQr({ url, fileName, label, santa = false }: { url: string; fileName: string; label: string; santa?: boolean }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const [error, setError] = useState("");
   const [ready, setReady] = useState(false);
@@ -177,13 +178,13 @@ export function FormQr({ url, fileName, label }: { url: string; fileName: string
     let alive = true;
     const canvas = ref.current;
     if (!canvas) return;
-    drawQr(canvas, url, isDecemberKst())
+    drawQr(canvas, url, santa || isDecemberKst())
       .then(() => alive && setReady(true))
       .catch((e) => alive && setError(e instanceof Error ? e.message : "QR 을 만들지 못했습니다."));
     return () => {
       alive = false;
     };
-  }, [url]);
+  }, [url, santa]);
 
   const save = () => {
     ref.current?.toBlob((blob) => {
