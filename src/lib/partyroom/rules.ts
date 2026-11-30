@@ -277,6 +277,23 @@ export function scopeWants(scope: NotifyScope, before: PartyroomStatus | null, a
   return before === "confirmed" || after === "confirmed";
 }
 
+/** 한국 날짜(YYYY-MM-DD)가 토 · 일이면 true. **금요일은 주말에 넣지 않는다**(2026-11-30 대표님). */
+export function isWeekendKey(dateKey: string): boolean {
+  const w = kstParts(fromKst(dateKey, "12:00")).weekday;
+  return w === 0 || w === 6;
+}
+
+/**
+ * 우리 일정이 바뀔 때 사장님께 문자를 보낼지(2026-11-30 대표님 — 주말 건은 사장님께 문자가 안 가도 된다).
+ *   날짜는 이용 시작 날짜로 본다. 자정을 넘기는 일정도 시작 날짜 칸에 있다.
+ *   주말 일정이면 보내지 않는다. 평일 ↔ 주말로 옮기면 평일 칸이 비거나 차므로 보낸다.
+ *   사장님 캘린더 화면에는 주말 일정도 그대로 보인다. 입금 기한 알림은 등록한 쪽(우리)으로 가므로 상관없다.
+ *   사장님이 넣은 일정을 우리에게 알리는 문자는 요일과 상관없이 보낸다.
+ */
+export function ownerSmsWanted(beforeKey: string | null, afterKey: string | null): boolean {
+  return [beforeKey, afterKey].some((k) => k !== null && !isWeekendKey(k));
+}
+
 type Visible = Shape & Pick<PartyroomEvent, "status" | "depositDue" | "sharedMemo">;
 
 /** 상대가 볼 수 있는 값이 바뀌었나. 우리끼리 메모만 고쳤으면 알리지 않는다. */

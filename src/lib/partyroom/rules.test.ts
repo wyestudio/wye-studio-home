@@ -12,6 +12,9 @@ import {
   findOverlaps,
   fromKst,
   inQuiet,
+  isWeekendKey,
+  kstDateKey,
+  ownerSmsWanted,
   scopeWants,
   segmentsLine,
   sendAfter,
@@ -173,4 +176,31 @@ test("모아 보내기 — 길면 뒤를 자르고 건수", () => {
   assert.equal(bundleMessages(["a"]), "a");
   assert.equal(bundleMessages(["a", "b"]), "a\n\nb");
   assert.equal(bundleMessages(["x".repeat(500), "y".repeat(500), "z"], 900), `${"x".repeat(500)}\n\n외 2건 — 캘린더에서 확인해주세요.`);
+});
+
+test("주말은 토 · 일만 — 금요일은 넣지 않는다", () => {
+  assert.equal(isWeekendKey("2026-12-04"), false); // 금
+  assert.equal(isWeekendKey("2026-12-05"), true); // 토
+  assert.equal(isWeekendKey("2026-12-06"), true); // 일
+  assert.equal(isWeekendKey("2026-12-07"), false); // 월
+  assert.equal(isWeekendKey("2027-01-16"), true); // 토
+});
+
+test("우리 주말 일정은 사장님께 문자를 보내지 않는다", () => {
+  // 등록 · 삭제
+  assert.equal(ownerSmsWanted(null, "2026-12-05"), false); // 토 등록
+  assert.equal(ownerSmsWanted("2026-12-06", null), false); // 일 삭제
+  assert.equal(ownerSmsWanted(null, "2026-12-04"), true); // 금 등록은 보낸다
+  // 주말 안에서 옮기기
+  assert.equal(ownerSmsWanted("2026-12-05", "2026-12-06"), false);
+  // 평일 ↔ 주말로 옮기면 평일 칸이 바뀌므로 보낸다
+  assert.equal(ownerSmsWanted("2026-12-04", "2026-12-05"), true);
+  assert.equal(ownerSmsWanted("2026-12-05", "2026-12-07"), true);
+});
+
+test("자정을 넘기는 일정은 이용 시작 날짜로 본다 — 금요일 밤 시작이면 보낸다", () => {
+  const friNight = fromKst("2026-12-04", "23:00");
+  const satDawn = fromKst("2026-12-05", "01:30");
+  assert.equal(ownerSmsWanted(null, kstDateKey(friNight)), true);
+  assert.equal(ownerSmsWanted(null, kstDateKey(satDawn)), false);
 });

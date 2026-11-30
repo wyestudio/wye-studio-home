@@ -16,6 +16,7 @@ import {
   kstDateKey,
   minuteToHhmm,
   minutesLabel,
+  ownerSmsWanted,
   segmentLabel,
   segmentsOf,
   shiftDateKey,
@@ -849,7 +850,9 @@ function EventForm({
         </AdminButton>
       </div>
       <p className="mt-2 text-body-sm text-muted">
-        {side === "us" ? ownerLabel : "우주이스케이프"} 쪽에 문자로 알려요(받는 범위는 각자 정해요).
+        {side === "us" && !ownerSmsWanted(eventId ? initial.date : null, input.date)
+          ? `주말(토 · 일) 일정이라 ${ownerLabel} 쪽에 문자는 가지 않아요. 캘린더에는 그대로 보여요.`
+          : `${side === "us" ? ownerLabel : "우주이스케이프"} 쪽에 문자로 알려요(받는 범위는 각자 정해요).`}
       </p>
     </div>
   );
