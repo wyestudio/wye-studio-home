@@ -2,6 +2,7 @@ import Link from "next/link";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { Chevron } from "@/components/ui/Chevron";
 import { withBack } from "@/lib/adminBack";
+import { STAFF_PARAM, StaffToggle, wantsStaff } from "@/components/admin/StaffToggle";
 import { CLARITY_URL, STAGE_LABEL, STAGE_TAG, ago, pageLabel, visitorTag } from "./visitLabels";
 
 export const dynamic = "force-dynamic";
@@ -64,6 +65,8 @@ export default async function AdminVisitorsPage({ searchParams }: PageProps<"/ad
   const days = DAYS.some((d) => d.key === one("days")) ? one("days") : "7";
   const filter = FILTERS.some((f) => f.key === one("f")) ? one("f") : "all";
   const page = Math.max(1, Number(one("page")) || 1);
+  // 우리 기기는 기본으로 뺀다 — 「우리 기기도 보기」 를 켜면 같이(2026-12-01 대표님)
+  const mine = wantsStaff(one(STAFF_PARAM));
 
   const nowMs = getNowMs();
   // 오늘 = 한국 시간 0시부터
@@ -73,12 +76,20 @@ export default async function AdminVisitorsPage({ searchParams }: PageProps<"/ad
       : new Date(nowMs - Number(days) * 86400_000);
 
   const supabase = createAdminClient();
-  const list = (f: string, limit: number, offset: number) =>
-    supabase.rpc("admin_visitor_list", { p_since: since.toISOString(), p_filter: f, p_limit: limit, p_offset: offset });
+  const list = (f: string, limit: number, offset: number, withStaff = mine) =>
+    supabase.rpc("admin_visitor_list", {
+      p_since: since.toISOString(),
+      p_filter: f,
+      p_limit: limit,
+      p_offset: offset,
+      p_internal: withStaff,
+    });
 
-  // 구분별 사람 수(탭 옆 숫자)와 지금 목록
-  const [rowsRes, ...countRes] = await Promise.all([
+  // 구분별 사람 수(탭 옆 숫자)와 지금 목록. 마지막 둘은 「우리 기기 몇 대」 를 세려고 — 넣고 뺀 전체 수의 차이
+  const [rowsRes, staffOnRes, staffOffRes, ...countRes] = await Promise.all([
     list(filter, PAGE_SIZE, (page - 1) * PAGE_SIZE),
+    list("all", 1, 0, true),
+    list("all", 1, 0, false),
     ...FILTERS.map((f) => list(f.key, 1, 0)),
   ]);
   const { data: themes } = await supabase.from("themes").select("slug, name, variant_label");
@@ -106,12 +117,16 @@ export default async function AdminVisitorsPage({ searchParams }: PageProps<"/ad
     FILTERS.map((f, i) => [f.key, ((countRes[i]?.data ?? []) as Row[])[0]?.total_count ?? 0] as const),
   );
 
-  const href = (next: { days?: string; f?: string; page?: number }) => {
+  const totalOf = (res: { data: unknown }) => ((res.data ?? []) as Row[])[0]?.total_count ?? 0;
+  const staffCount = Math.max(0, totalOf(staffOnRes) - totalOf(staffOffRes));
+
+  const href = (next: { days?: string; f?: string; page?: number; mine?: boolean }) => {
     const q = new URLSearchParams();
     const d = next.days ?? days;
     const f = next.f ?? filter;
     if (d !== "7") q.set("days", d);
     if (f !== "all") q.set("f", f);
+    if (next.mine ?? mine) q.set(STAFF_PARAM, "1");
     if ((next.page ?? 1) > 1) q.set("page", String(next.page));
     const s = q.toString();
     return s ? `/visitors?${s}` : "/visitors";
@@ -138,11 +153,12 @@ export default async function AdminVisitorsPage({ searchParams }: PageProps<"/ad
           </div>
           <p className="mt-1 text-body-sm text-muted">
             브라우저 하나를 한 사람으로 봅니다. 신청하기 전에는 번호로, 신청하면 이름으로 보입니다. 기록은 60일 보관합니다.
+            우리 기기는 기본으로 뺍니다.
           </p>
         </header>
 
-        {/* 기간 */}
-        <div className="mb-3 flex flex-wrap gap-2">
+        {/* 기간 · 우리 기기 */}
+        <div className="mb-3 flex flex-wrap items-center gap-2">
           {DAYS.map((d) => (
             <Link
               key={d.key}
@@ -154,6 +170,9 @@ export default async function AdminVisitorsPage({ searchParams }: PageProps<"/ad
               {d.label}
             </Link>
           ))}
+          <span className="ml-auto">
+            <StaffToggle on={mine} href={href({ mine: !mine })} count={staffCount} />
+          </span>
         </div>
 
         {/* 구분 — 몇 명인지 같이 */}

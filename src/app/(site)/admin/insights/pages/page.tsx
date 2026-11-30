@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { STAFF_PARAM, StaffToggle, wantsStaff } from "@/components/admin/StaffToggle";
 import { CLARITY_URL, mascotName, pageLabel } from "../../visitors/visitLabels";
 import { Bar, Empty, Kpi, PERIODS, Panel, Section, duration, getNowMs, pct, windowOf } from "../parts";
 
@@ -57,15 +58,17 @@ export default async function AdminPageReport({
   const sp = await searchParams;
   const period = PERIODS.some((p) => p.key === sp.p) ? (sp.p as string) : "today";
   const path = typeof sp.path === "string" && sp.path.startsWith("/") ? sp.path.slice(0, 200) : "/";
+  // 우리 기기는 기본으로 뺀다(기기 단위) — 「우리 기기도 보기」 를 켜면 같이(2026-12-01 대표님)
+  const mine = wantsStaff(sp[STAFF_PARAM]);
   const nowMs = getNowMs();
   const w = windowOf(period, nowMs);
   const iso = (ms: number) => new Date(ms).toISOString();
 
   const supabase = createAdminClient();
   const [repRes, ovRes, themesRes] = await Promise.all([
-    supabase.rpc("admin_page_report", { p_since: iso(w.from), p_until: iso(w.to), p_path: path }),
+    supabase.rpc("admin_page_report", { p_since: iso(w.from), p_until: iso(w.to), p_path: path, p_internal: mine }),
     // 고를 수 있는 화면 — 이 기간에 많이 본 화면들
-    supabase.rpc("admin_visit_overview", { p_since: iso(w.from), p_until: iso(w.to) }),
+    supabase.rpc("admin_visit_overview", { p_since: iso(w.from), p_until: iso(w.to), p_internal: mine }),
     supabase.from("themes").select("slug, name, variant_label"),
   ]);
 
@@ -76,13 +79,18 @@ export default async function AdminPageReport({
     ]),
   );
   const label = (p: string) => pageLabel(p, themeNames);
-  const href = (next: { path?: string; p?: string }) => {
+  const href = (next: { path?: string; p?: string; mine?: boolean }) => {
     const q = new URLSearchParams({ path: next.path ?? path });
     const per = next.p ?? period;
     if (per !== "today") q.set("p", per);
+    if (next.mine ?? mine) q.set(STAFF_PARAM, "1");
     return `/insights/pages?${q.toString()}`;
   };
-  const backHref = period === "today" ? "/insights" : `/insights?p=${period}`;
+  const backQ = new URLSearchParams();
+  if (period !== "today") backQ.set("p", period);
+  if (mine) backQ.set(STAFF_PARAM, "1");
+  const backHref = backQ.toString() ? `/insights?${backQ.toString()}` : "/insights";
+  const staffCount = (ovRes.data as { staff_visitors?: number } | null)?.staff_visitors ?? null;
 
   if (repRes.error) {
     return (
@@ -131,18 +139,21 @@ export default async function AdminPageReport({
           </Link>
           <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
             <h1 className="text-h2 font-extrabold text-foreground">페이지 보고서 · {label(path)}</h1>
-            <div className="flex gap-1 rounded-lg border border-border p-1">
-              {PERIODS.map((p) => (
-                <Link
-                  key={p.key}
-                  href={href({ p: p.key })}
-                  className={`rounded-md px-3 py-1.5 text-body-sm ${
-                    p.key === period ? "bg-glow font-semibold text-black" : "text-muted hover:text-foreground"
-                  }`}
-                >
-                  {p.label}
-                </Link>
-              ))}
+            <div className="flex flex-wrap items-center gap-2">
+              <StaffToggle on={mine} href={href({ mine: !mine })} count={staffCount} />
+              <div className="flex gap-1 rounded-lg border border-border p-1">
+                {PERIODS.map((p) => (
+                  <Link
+                    key={p.key}
+                    href={href({ p: p.key })}
+                    className={`rounded-md px-3 py-1.5 text-body-sm ${
+                      p.key === period ? "bg-glow font-semibold text-black" : "text-muted hover:text-foreground"
+                    }`}
+                  >
+                    {p.label}
+                  </Link>
+                ))}
+              </div>
             </div>
           </div>
           <nav className="-mx-4 mt-3 flex gap-2 overflow-x-auto px-4 [scrollbar-width:none] md:mx-0 md:flex-wrap md:px-0">
