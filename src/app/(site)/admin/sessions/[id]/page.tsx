@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { ScriptTab } from "../../group-bookings/[id]/ScriptTab";
+import { loadSessionScriptView } from "@/lib/sessionScriptView";
 import { backLabel, safeBack, withBack } from "@/lib/adminBack";
 import { AdminBadge, AdminCard, AdminNotice, AdminTabs, adminButtonClass, type AdminTone } from "@/components/admin/ui";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -88,6 +90,8 @@ function needsRefund(app: App): boolean {
 const DETAIL_TABS = [
   { key: "people", label: "신청자" },
   { key: "sms", label: "문자" },
+  // 진행자 대본(2026-11-30 대표님) — 단체 대본과 같은 라이브러리, 파티 기본으로 조립
+  { key: "script", label: "대본" },
   { key: "settings", label: "설정" },
 ] as const;
 type DetailTab = (typeof DETAIL_TABS)[number]["key"];
@@ -277,6 +281,8 @@ export default async function AdminSessionDetailPage(props: {
   const focusId = typeof sp.app === "string" && /^[0-9a-f-]{36}$/i.test(sp.app) ? sp.app : "";
   const tab: DetailTab = DETAIL_TABS.some((t) => t.key === sp.tab) ? (sp.tab as DetailTab) : "people";
   const supabase = createAdminClient();
+  // 대본 탭을 볼 때만 대본 재료를 읽는다.
+  const scriptView = tab === "script" ? await loadSessionScriptView(params.id) : null;
 
   const { data: session } = await supabase
     .from("sessions")
@@ -463,6 +469,27 @@ export default async function AdminSessionDetailPage(props: {
         )}
 
         <AdminTabs tabs={tabs} current={tab} />
+
+        {tab === "script" && scriptView && (
+          <ScriptTab
+            key={scriptView.revision}
+            kind="session"
+            id={scriptView.session.id}
+            cancelled={scriptView.session.cancelled}
+            blocks={scriptView.blocks}
+            entries={scriptView.entries}
+            settings={scriptView.settings}
+            vars={scriptView.vars}
+            saved={scriptView.saved}
+            staff={scriptView.staff}
+            teamNames={scriptView.teamNames}
+            minigames={[]}
+            runCount={scriptView.runs.length}
+            liveHref={`/sessions/${scriptView.session.id}/script`}
+            timetableHref={null}
+            recreationOptions={scriptView.recreationOptions}
+          />
+        )}
 
         {tab === "sms" && (
           <AdminCard title="하루 전 안내 문자">

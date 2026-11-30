@@ -104,6 +104,8 @@ export type ScriptSettings = {
   characterFree: boolean;
   /** 치환값 덮어쓰기(bingo_grid · memory_observe_seconds …). */
   vars: Record<string, string>;
+  /** 회차(파티)에서 할 레크 이름 — 단체는 타임테이블 탭의 게임 기록을 쓰고 이 칸은 비운다. */
+  recreations: string[];
 };
 
 export const DEFAULT_SETTINGS: ScriptSettings = {
@@ -118,7 +120,11 @@ export const DEFAULT_SETTINGS: ScriptSettings = {
   escapedOnly: false,
   characterFree: false,
   vars: {},
+  recreations: [],
 };
+
+/** 일반 파티 회차의 기본 레크 — 원문 일반 파티 대본(첫인상 빙고 → 목격! 기억!). */
+export const PARTY_DEFAULT_RECREATIONS = ["첫인상 빙고", "목격! 기억!"] as const;
 
 /** 기본 치환값(원문의 단체 기본). 설정 · 단체 정보가 덮어쓴다. */
 export const DEFAULT_VARS: Record<string, string> = {
@@ -421,5 +427,6 @@ export function cleanSettings(raw: unknown): ScriptSettings {
     escapedOnly: !!o.escapedOnly,
     characterFree: !!o.characterFree,
     vars,
+    recreations: (Array.isArray(o.recreations) ? o.recreations : []).map((v) => line(v)).filter((v) => v && chars(v) <= 40).slice(0, 8),
   };
 }

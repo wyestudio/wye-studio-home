@@ -18,6 +18,7 @@ import {
 } from "@/lib/groupScript";
 import type { TemplateVars } from "@/lib/messageTemplate";
 import { applyScriptRunsToTimetable, clearScriptRuns, rebuildGroupScript, saveGroupScript } from "../groupActions";
+import { clearSessionScriptRuns, rebuildSessionScript, saveSessionScript } from "../../sessions/[id]/scriptActions";
 import { ActionNote, useGroupAction } from "./GroupDetailClient";
 
 /**
@@ -39,6 +40,8 @@ export function ScriptTab({
   runCount,
   liveHref,
   timetableHref,
+  kind = "group",
+  recreationOptions = [],
 }: {
   id: string;
   cancelled: boolean;
@@ -52,8 +55,18 @@ export function ScriptTab({
   minigames: string[];
   runCount: number;
   liveHref: string;
-  timetableHref: string;
+  /** 단체만 — 레크 · 미니게임을 고르는 타임테이블 탭. 회차(파티)는 null. */
+  timetableHref: string | null;
+  /** group = 단체 상세의 대본 탭, session = 회차(일반 파티 · 노말) 상세의 대본 탭(2026-11-30). 저장 · 기록하는 곳만 다르다. */
+  kind?: "group" | "session";
+  /** 회차만 — 설정에서 고를 레크 이름(레크 · 미니게임 목록의 레크). */
+  recreationOptions?: string[];
 }) {
+  const isSession = kind === "session";
+  const saveFn = isSession ? saveSessionScript : saveGroupScript;
+  const rebuildFn = isSession ? rebuildSessionScript : rebuildGroupScript;
+  const clearRunsFn = isSession ? clearSessionScriptRuns : clearScriptRuns;
+  const who = isSession ? "회차" : "단체";
   const router = useRouter();
   const { pending, note, run } = useGroupAction();
   const [entries, setEntries] = useState<ScriptEntry[]>(initialEntries);
@@ -89,7 +102,7 @@ export function ScriptTab({
     setEntries((cur) => [...cur.slice(0, sel + 1), { code: key, variant: null, enabled: true, custom: true, title: "새 블록", steps: [{ kind: "speech", text: "" }] }, ...cur.slice(sel + 1)]);
     setSel(sel + 1);
   };
-  const save = () => run(() => saveGroupScript({ id, entries, settings }), () => router.refresh());
+  const save = () => run(() => saveFn({ id, entries, settings }), () => router.refresh());
 
   const setVar = (k: string, v: string) => setSettings((s) => ({ ...s, vars: v ? { ...s.vars, [k]: v } : Object.fromEntries(Object.entries(s.vars).filter(([kk]) => kk !== k)) }));
   const VAR_FIELDS: [string, string][] = [
@@ -131,7 +144,7 @@ export function ScriptTab({
             <button
               type="button"
               disabled={pending}
-              onClick={() => window.confirm("저장한 순서 · 고친 멘트를 버리고 단체 정보로 대본을 다시 만들까요? 설정은 남깁니다.") && run(() => rebuildGroupScript({ id, keepSettings: true }), () => router.refresh())}
+              onClick={() => window.confirm(`저장한 순서 · 고친 멘트를 버리고 ${isSession ? "설정(레크 · 시즌 …)" : "단체 정보"}로 대본을 다시 만들까요? 설정은 남깁니다.`) && run(() => rebuildFn({ id, keepSettings: true }), () => router.refresh())}
               className={adminButtonClass("secondary")}
             >
               다시 만들기
@@ -139,24 +152,36 @@ export function ScriptTab({
           )}
           {runCount > 0 && !cancelled && (
             <>
-              <button type="button" disabled={pending} onClick={() => run(() => applyScriptRunsToTimetable({ id }), () => router.refresh())} className={adminButtonClass("secondary")}>
-                진행 기록 → 타임테이블 실제 시간
-              </button>
-              <button type="button" disabled={pending} onClick={() => window.confirm("진행 기록을 모두 지울까요?") && run(() => clearScriptRuns({ id }), () => router.refresh())} className="min-h-11 px-2 text-body-sm text-muted hover:text-danger">
+              {!isSession && (
+                <button type="button" disabled={pending} onClick={() => run(() => applyScriptRunsToTimetable({ id }), () => router.refresh())} className={adminButtonClass("secondary")}>
+                  진행 기록 → 타임테이블 실제 시간
+                </button>
+              )}
+              <button type="button" disabled={pending} onClick={() => window.confirm("진행 기록을 모두 지울까요?") && run(() => clearRunsFn({ id }), () => router.refresh())} className="min-h-11 px-2 text-body-sm text-muted hover:text-danger">
                 기록 지우기
               </button>
             </>
           )}
           {dirty && !pending && <span className="text-body-sm text-wait">저장하지 않은 변경이 있어요.</span>}
-          {!saved && !dirty && <span className="text-body-sm text-muted">단체 정보로 자동 조립한 대본이에요. 고치면 이 단체에만 저장됩니다.</span>}
+          {!saved && !dirty && (
+            <span className="text-body-sm text-muted">
+              {isSession ? "파티 기본으로 자동 조립한 대본이에요." : "단체 정보로 자동 조립한 대본이에요."} 고치면 이 {who}에만 저장됩니다.
+            </span>
+          )}
         </div>
-        <p className="mt-2 text-body-sm text-muted">
-          레크 · 미니게임 · 시상 · 생파는{" "}
-          <Link href={timetableHref} className="text-glow underline">
-            타임테이블 탭
-          </Link>
-          에서 고르면 대본에 반영돼요(저장한 뒤에는 「다시 만들기」). 미니게임: {minigames.length ? minigames.join(" · ") : "아직 안 고름"}.
-        </p>
+        {timetableHref ? (
+          <p className="mt-2 text-body-sm text-muted">
+            레크 · 미니게임 · 시상 · 생파는{" "}
+            <Link href={timetableHref} className="text-glow underline">
+              타임테이블 탭
+            </Link>
+            에서 고르면 대본에 반영돼요(저장한 뒤에는 「다시 만들기」). 미니게임: {minigames.length ? minigames.join(" · ") : "아직 안 고름"}.
+          </p>
+        ) : (
+          <p className="mt-2 text-body-sm text-muted">
+            레크는 설정에서 고르고 「대본 저장」 → 「다시 만들기」 하면 블록이 바뀌어요. 팀은 현장 배정이라 인원으로 4명 기준 팀 수를 셉니다({teamNames.join(" · ")}).
+          </p>
+        )}
         <div className="mt-1">
           <ActionNote note={note} />
         </div>
@@ -225,6 +250,29 @@ export function ScriptTab({
               <input type="checkbox" checked={settings.escapedOnly} disabled={cancelled} onChange={(e) => setSettings({ ...settings, escapedOnly: e.target.checked })} className="h-4 w-4" />
               탈출팀만 따로 엔딩 설명
             </label>
+            {isSession && (
+              <div className="text-body-sm text-muted md:col-span-3">
+                레크(순서대로)
+                <div className="mt-1 flex flex-wrap gap-2">
+                  {recreationOptions.map((name) => {
+                    const at = settings.recreations.indexOf(name);
+                    return (
+                      <label key={name} className="flex items-center gap-1 rounded-lg border border-border px-2 py-1 text-foreground">
+                        <input
+                          type="checkbox"
+                          checked={at >= 0}
+                          disabled={cancelled}
+                          onChange={(e) => setSettings({ ...settings, recreations: e.target.checked ? [...settings.recreations, name] : settings.recreations.filter((x) => x !== name) })}
+                          className="h-4 w-4"
+                        />
+                        {at >= 0 && <span className="text-micro text-muted">{at + 1}</span>}
+                        {name}
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
             <label className="flex items-center gap-2 text-body-sm text-foreground">
               <input type="checkbox" checked={settings.characterFree} disabled={cancelled} onChange={(e) => setSettings({ ...settings, characterFree: e.target.checked })} className="h-4 w-4" />
               캐릭터 꾸미기를 서비스로 줌

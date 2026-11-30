@@ -1,5 +1,7 @@
 "use server";
 
+import { updateTag } from "next/cache";
+import { GROUP_CLOSURES_TAG } from "@/lib/groupClosures";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getClientIp } from "@/lib/loginRateLimit";
 import { icsUrl } from "@/lib/partyroom/links";
@@ -52,6 +54,8 @@ export async function saveEventOwner(token: string, eventId: string | null, inpu
   try {
     const { room, me } = await ctx(token);
     const res = await saveEvent({ room, side: "owner", actorLabel: me.label, eventId, input: { ...input, internalMemo: null, afterpartyMinutes: 0 }, acknowledge });
+    // 사장님 확정 일정은 우리 단체 견적 마감이 된다(DB 트리거) — 고객 화면의 마감 캐시를 비운다.
+    if ("ok" in res) updateTag(GROUP_CLOSURES_TAG);
     if (!("ok" in res)) {
       return "confirm" in res ? { confirm: res.confirm.map((o) => ({ ...o, other: forOwner(o.other) })) } : res;
     }
@@ -66,6 +70,7 @@ export async function deleteEventOwner(token: string, eventId: string) {
     const { room, me } = await ctx(token);
     const res = await deleteEvent({ room, side: "owner", actorLabel: me.label, eventId });
     if ("error" in res) return res;
+    updateTag(GROUP_CLOSURES_TAG);
     return { ok: true as const, events: await ownerEvents(room.id) };
   } catch (err) {
     return fail(err);
