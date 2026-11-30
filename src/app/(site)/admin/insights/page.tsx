@@ -432,6 +432,7 @@ export default async function AdminInsightsPage({
           </Panel>
           <div className="mt-3 grid grid-cols-2 gap-3 lg:grid-cols-4">
             <Guide href="/visitors" title="방문 발자취" desc="한 사람씩 지나간 길" />
+            <Guide href="/leads" title="유력 고객" desc="단체 문의할 것 같은 사람" />
             <Guide href="/customers" title="고객" desc="신청한 사람 · 재참여" />
             <Guide href="/analytics" title="GA4 상세" desc="긴 기간 추이 · 캠페인" />
             {CLARITY_URL ? (
