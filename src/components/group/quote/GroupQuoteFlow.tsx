@@ -39,7 +39,7 @@ import {
   dayTypeRates,
   durationLabel,
   isWeekdayTime,
-  isWeekend,
+  hasFixedSlots,
   normalizeOptions,
   unitPriceRange,
   won,
@@ -217,7 +217,8 @@ function QuoteFlowInner({ closures, busy, firstDate, hero, info, saved }: Props 
   // 신청 번호(서버) 대신 이 화면에서 한 번 만든 값을 쓴다.
   const [quoteDocId] = useState(() => crypto.randomUUID());
 
-  const weekend = date ? isWeekend(date) : false;
+  // 정해진 회차에서 고르는 날(토·일). 금요일은 요금만 주말이고 시간은 직접 고른다.
+  const weekend = date ? hasFixedSlots(date) : false;
   const time = date ? (weekend ? weekendTime : isWeekdayTime(weekdayTime) ? weekdayTime : null) : null;
   const opts = useMemo(() => normalizeOptions(options, date, time), [options, date, time]);
   const validHeadcount =
@@ -246,10 +247,10 @@ function QuoteFlowInner({ closures, busy, firstDate, hero, info, saved }: Props 
   // 종일 마감이거나, 막아 둔 구간 · 신청자가 있는 노말모드 회차와 겹치면 마감이다.
   const closedSlot = (d: string, t: string | null) =>
     closures.some((c) => c.date === d) || (t != null && overlapsBusy(busy, d, t, slotMinutes(d, t)));
-  // 주말은 세 회차가 다 막히면 그날이 마감이다. 평일은 시간을 자유롭게 고르므로 종일 마감만 본다.
+  // 토·일은 세 회차가 다 막히면 그날이 마감이다. 월~금은 시간을 자유롭게 고르므로 종일 마감만 본다.
   const dayClosed = (d: string) =>
     closures.some((c) => c.date === d) ||
-    (isWeekend(d) && WEEKEND_TIMES.every((t) => closedSlot(d, t)));
+    (hasFixedSlots(d) && WEEKEND_TIMES.every((t) => closedSlot(d, t)));
 
   // ── 새로고침에도 견적 선택값 유지 ──
   // ⚠️ 이 화면이 열린 뒤 **바뀐 것이 있을 때만** 저장한다. 기본값으로 먼저 그려지는 첫
@@ -380,7 +381,7 @@ function QuoteFlowInner({ closures, busy, firstDate, hero, info, saved }: Props 
       e.time = weekend
         ? "시작 시간을 골라주세요."
         : weekdayTime
-          ? `평일은 ${WEEKDAY_TIME_FIRST}~${WEEKDAY_TIME_LAST} 사이로 입력해주세요.`
+          ? `월~금은 ${WEEKDAY_TIME_FIRST}~${WEEKDAY_TIME_LAST} 사이로 입력해주세요.`
           : "희망 시작 시간을 입력해주세요.";
       key = "time";
     } else if (closedSlot(date, time)) {
@@ -1369,7 +1370,7 @@ function TimePicker({
       </button>
     );
   }
-  if (!isWeekend(date)) {
+  if (!hasFixedSlots(date)) {
     return (
       <>
         <WeekdayTimePicker
@@ -1484,7 +1485,7 @@ function WeekdayTimePicker({
   return (
     <>
       <p className="text-body-sm text-muted">
-        평일은 {WEEKDAY_TIME_FIRST}~{WEEKDAY_TIME_LAST} 사이에 시작해요
+        월~금은 {WEEKDAY_TIME_FIRST}~{WEEKDAY_TIME_LAST} 사이에 시작해요
       </p>
       <div role="tablist" aria-label="오전 오후" className="grid grid-cols-2 gap-1 rounded-lg bg-panel p-1">
         {(["am", "pm"] as const).map((k) => (

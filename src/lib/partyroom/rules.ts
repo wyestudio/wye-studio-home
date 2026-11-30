@@ -520,19 +520,19 @@ export function eventsOnDate(events: PartyroomEvent[], dateKey: string): { event
  */
 export const CLOSURE_BUFFER_MS = 60 * MINUTE;
 
-export function ownerClosureOf(e: Shape): { start: number; end: number } {
+/** trimMinutes — 일정마다 앞쪽에서 줄여 받는 분(partyroom_events.block_start_trim_minutes, 대표님이 정함). */
+export function ownerClosureOf(e: Shape, trimMinutes = 0): { start: number; end: number } {
   const coreEnd = e.useEnd + e.afterpartyMinutes * MINUTE;
   const prepStart = e.useStart - e.prepMinutes * MINUTE;
   const cleanEnd = coreEnd + e.cleanupMinutes * MINUTE;
-  return {
-    start: Math.min(prepStart + CLOSURE_BUFFER_MS, e.useStart - 30 * MINUTE),
-    end: Math.max(cleanEnd - CLOSURE_BUFFER_MS, coreEnd),
-  };
+  const end = Math.max(cleanEnd - CLOSURE_BUFFER_MS, coreEnd);
+  const start = Math.min(prepStart + CLOSURE_BUFFER_MS, e.useStart - 30 * MINUTE) + trimMinutes * MINUTE;
+  return { start: start >= end ? end - 10 * MINUTE : start, end };
 }
 
 /** 마감 줄로 옮길 때의 한국 날짜 · 시각 · 분(10~1440). */
-export function ownerClosureRow(e: Shape): { date: string; time: string; minutes: number } {
-  const c = ownerClosureOf(e);
+export function ownerClosureRow(e: Shape, trimMinutes = 0): { date: string; time: string; minutes: number } {
+  const c = ownerClosureOf(e, trimMinutes);
   const k = new Date(c.start + 9 * 3600_000).toISOString();
   return { date: k.slice(0, 10), time: k.slice(11, 16), minutes: Math.min(1440, Math.max(10, Math.ceil((c.end - c.start) / MINUTE))) };
 }
