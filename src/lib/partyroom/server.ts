@@ -18,6 +18,7 @@ import {
 } from "@/lib/partyroom/rules";
 import { notifyEventChange } from "@/lib/partyroom/notify";
 import { closeOverlappingSessions } from "@/lib/groupClosureOps";
+import { syncEventToGoogle } from "@/lib/partyroom/gcal";
 
 /**
  * 파티룸 캘린더 — 서버 쪽 읽기 · 저장. 관리자 화면과 사장님 링크 화면이 같은 함수를 쓰고,
@@ -344,6 +345,8 @@ export async function saveEvent(params: {
     await notifyEventChange({ room, actorSide: side, before, after: next });
   }
   if (side === "owner") await closeSessionsForOwnerEvent(eventId!);
+  // 구글 캘린더(폰 위젯용)에도 바로 반영한다. 실패하면 15분 cron 이 다시 한다.
+  await syncEventToGoogle(room.id, eventId!);
   return { ok: true, eventId: eventId!, overlaps };
 }
 
@@ -404,6 +407,7 @@ export async function deleteEvent(params: {
     after: null,
   });
   await notifyEventChange({ room: params.room, actorSide: params.side, before, after: null });
+  await syncEventToGoogle(params.room.id, before.id);
   return { ok: true };
 }
 

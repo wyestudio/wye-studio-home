@@ -1,6 +1,7 @@
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { sendSmsBulk } from "@/lib/smsBulk";
+import { syncAllToGoogle } from "@/lib/partyroom/gcal";
 import { adminPartyroomUrl, ownerLinkUrl } from "@/lib/partyroom/links";
 import {
   bundleMessages,
@@ -159,10 +160,17 @@ const DUE_HOUR = 10;
  *   2) 오늘이 입금 기한인 가예약을 등록한 쪽에 알린다(일정마다 한 번)
  * 할 일이 없으면 가벼운 조회 두 번으로 끝난다.
  */
-export async function runPartyroomJobs(now = Date.now()): Promise<{ flushed: number; dueReminders: number }> {
+export async function runPartyroomJobs(now = Date.now()): Promise<{ flushed: number; dueReminders: number; google?: { rooms: number; pushed: number; failed: number } | { error: string } }> {
   const supabase = createAdminClient();
   let flushed = 0;
   let dueReminders = 0;
+  // 구글 캘린더(폰 위젯용) — 저장 직후 못 보낸 것 · SQL 로 바뀐 것을 맞춘다. 실패해도 문자 일은 계속한다.
+  let google: { rooms: number; pushed: number; failed: number } | { error: string };
+  try {
+    google = await syncAllToGoogle();
+  } catch (err) {
+    google = { error: err instanceof Error ? err.message : String(err) };
+  }
 
   const { data: pending, error } = await supabase
     .from("partyroom_outbox")
@@ -224,7 +232,7 @@ export async function runPartyroomJobs(now = Date.now()): Promise<{ flushed: num
     }
   }
   if (flushed || dueReminders) console.log(`[partyroom] cron — 모아 보낸 알림 ${flushed}건 · 입금 기한 알림 ${dueReminders}건`);
-  return { flushed, dueReminders };
+  return { flushed, dueReminders, google };
 }
 
 /**
