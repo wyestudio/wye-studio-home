@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Chevron } from "@/components/ui/Chevron";
-import { WEEKDAY_TIME_FIRST, WEEKDAY_TIME_LAST, WEEKEND_TIMES, hasFixedSlots } from "@/lib/groupPricing";
+import { WEEKDAY_TIME_FIRST, WEEKDAY_TIME_LAST, weekendTimesOf, hasFixedSlots } from "@/lib/groupPricing";
 import { OTHER, SCALE_LABELS, otherKey, type FormDef, type Question } from "@/lib/groupForms/schema";
 import { charLen, cleanText, cleanValue, isVisible, otherError, pickedOther, questionError, type Answers } from "@/lib/groupForms/validate";
 import { clearDraft, saveDraft, useDraft, useRestorable } from "./draftStore";
@@ -254,15 +254,15 @@ function cleaned(q: Question, a: Answers) {
   return cleanValue(q, a[q.id]);
 }
 
-/** 토·일 날짜와 짝인 시간 질문은 정해진 회차 셋 중에서 고른다(금요일은 평일처럼 직접). */
-function weekendTime(q: Question, a: Answers): boolean {
+/** 토·일 날짜와 짝인 시간 질문은 그날의 정해진 회차 중에서 고른다(금요일은 평일처럼 직접). 아니면 null. */
+function weekendTime(q: Question, a: Answers): readonly string[] | null {
   const date = q.type === "time" && q.dateOf ? String(a[q.dateOf] ?? "") : "";
-  return /^\d{4}-\d{2}-\d{2}$/.test(date) && hasFixedSlots(date);
+  return /^\d{4}-\d{2}-\d{2}$/.test(date) && hasFixedSlots(date) ? weekendTimesOf(date) : null;
 }
 
 /** 고르는 즉시 넘어가는 화면인가. */
 function isPickOne(q: Question, a: Answers): boolean {
-  return q.type === "radio" || weekendTime(q, a);
+  return q.type === "radio" || weekendTime(q, a) !== null;
 }
 
 function displayValue(q: Question, v: Answers[string] | undefined): string {
@@ -303,7 +303,7 @@ function QuestionStep({
   const describedBy = [q.help ? `${id}-help` : "", error ? "form-error" : ""].filter(Boolean).join(" ") || undefined;
   const max = q.width != null ? undefined : (q.max ?? (q.type === "textarea" ? 1000 : 100));
   const slots = weekendTime(q, answers);
-  const options = slots ? (WEEKEND_TIMES as readonly string[]) : (q.options ?? []);
+  const options = slots ?? (q.options ?? []);
   const picks = Array.isArray(value) ? value : [];
   const other = pickedOther(q, value);
   const otherText = typeof answers[otherKey(q.id)] === "string" ? (answers[otherKey(q.id)] as string) : "";

@@ -17,7 +17,7 @@ import {
   ISO_DATE,
   QUOTE_HEADCOUNT_MAX,
   QUOTE_LAST_DATE,
-  WEEKEND_TIMES,
+  weekendTimesOf,
   calcQuote,
   isWeekdayTime,
   hasFixedSlots,
@@ -91,7 +91,7 @@ export async function POST(request: NextRequest) {
   }
   // 주말은 정해진 회차만, 평일은 09:30~21:30 사이.
   const timeOk = hasFixedSlots(preferredDate)
-    ? (WEEKEND_TIMES as readonly string[]).includes(preferredTime)
+    ? weekendTimesOf(preferredDate).includes(preferredTime)
     : isWeekdayTime(preferredTime);
   if (!timeOk) return bad("희망 시간을 다시 선택해주세요.");
   if (!organizerName || organizerName.length > 40) return bad("담당자 이름을 확인해주세요.");
