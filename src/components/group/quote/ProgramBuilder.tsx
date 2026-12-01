@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import { AFTER_PARTY_INCLUDES, GROUP_ACCENT } from "@/lib/groupBooking";
-import { AFTER_PARTY_WEEKEND_TIME, BASE_MINUTES, OPTION, durationLabel, won } from "@/lib/groupPricing";
+import { BASE_MINUTES, OPTION, durationLabel, won } from "@/lib/groupPricing";
 import { NumberStepper, PickBadge } from "./controls";
 import { useQuoteContext } from "./quoteContext";
 
@@ -41,7 +41,7 @@ const CHARACTER_SAMPLES = ["minam", "minyeo", "witch"];
 export function ProgramBuilder() {
   const q = useQuoteContext();
   if (!q) return null;
-  const { options: o, setOptions, minutes, optionsTotal, partyOk, openTimeRow } = q;
+  const { options: o, setOptions, minutes, optionsTotal, partyOk, partyTime, openTimeRow } = q;
   const set = (patch: Partial<typeof o>) => setOptions({ ...o, ...patch });
   const hours = o.afterPartyHours;
   const play = minutes + hours * 60;
@@ -168,7 +168,7 @@ export function ProgramBuilder() {
           )}
           {!partyOk && (
             <div className="mt-1 flex items-center justify-between gap-3">
-              <span className="text-body-sm text-muted">주말은 {AFTER_PARTY_WEEKEND_TIME} 회차만</span>
+              <span className="text-body-sm text-muted">주말은 {partyTime ?? "마지막"} 회차만</span>
               <button
                 type="button"
                 onClick={openTimeRow}

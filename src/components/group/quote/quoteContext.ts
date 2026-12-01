@@ -11,7 +11,7 @@ import type { QuoteOptions } from "@/lib/groupPricing";
  * 값을 따로 들면 "안내에서 켰는데 견적엔 없는" 상태가 된다.
  */
 export type QuoteCtx = {
-  /** 회차 규칙까지 반영한 옵션(주말 11:30 이면 애프터파티 0). */
+  /** 회차 규칙까지 반영한 옵션(주말 마지막 회차가 아니면 애프터파티 0). */
   options: QuoteOptions;
   setOptions: (o: QuoteOptions) => void;
   /** 고른 시작 시간. 없으면 타임테이블은 경과 시간(0:00 부터)으로 보여 준다. */
@@ -21,6 +21,8 @@ export type QuoteCtx = {
   optionsTotal: number;
   /** 고른 날짜·회차에서 애프터파티가 되는지. 아직 안 골랐으면 true. */
   partyOk: boolean;
+  /** 애프터파티가 되는 주말 회차(그날 마지막 회차 — 2027년부터 17:30). 날짜를 안 골랐으면 null. */
+  partyTime: string | null;
   /** 견적 카드의 시간 줄을 연다(모바일은 시트를 올린다). */
   openTimeRow: () => void;
 };

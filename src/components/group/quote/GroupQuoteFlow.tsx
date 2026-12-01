@@ -20,7 +20,7 @@ import {
   contactMethodLabel,
 } from "@/lib/groupBooking";
 import {
-  AFTER_PARTY_WEEKEND_TIME,
+  afterPartyWeekendTimeOf,
   DEFAULT_OPTIONS,
   OPTION,
   PRICE_BANDS,
@@ -29,7 +29,7 @@ import {
   QUOTE_LAST_DATE,
   WEEKDAY_TIME_FIRST,
   WEEKDAY_TIME_LAST,
-  WEEKEND_TIMES,
+  weekendTimesOf,
   addMinutes,
   bandIndex,
   bandUnit,
@@ -219,7 +219,9 @@ function QuoteFlowInner({ closures, busy, firstDate, hero, info, saved }: Props 
 
   // 정해진 회차에서 고르는 날(토·일). 금요일은 요금만 주말이고 시간은 직접 고른다.
   const weekend = date ? hasFixedSlots(date) : false;
-  const time = date ? (weekend ? weekendTime : isWeekdayTime(weekdayTime) ? weekdayTime : null) : null;
+  // 고른 회차가 그날의 회차가 아니면(12월에 19:30 을 고른 뒤 1월로 날짜를 바꾸면) 시간을 비운다 — 2027년부터 13:30 · 17:30.
+  const weekendPick = date && weekend && weekendTime && weekendTimesOf(date).includes(weekendTime) ? weekendTime : null;
+  const time = date ? (weekend ? weekendPick : isWeekdayTime(weekdayTime) ? weekdayTime : null) : null;
   const opts = useMemo(() => normalizeOptions(options, date, time), [options, date, time]);
   const validHeadcount =
     Number.isInteger(headcount) && headcount >= GROUP_HEADCOUNT_MIN && headcount <= QUOTE_HEADCOUNT_MAX;
@@ -250,7 +252,7 @@ function QuoteFlowInner({ closures, busy, firstDate, hero, info, saved }: Props 
   // 토·일은 세 회차가 다 막히면 그날이 마감이다. 월~금은 시간을 자유롭게 고르므로 종일 마감만 본다.
   const dayClosed = (d: string) =>
     closures.some((c) => c.date === d) ||
-    (hasFixedSlots(d) && WEEKEND_TIMES.every((t) => closedSlot(d, t)));
+    (hasFixedSlots(d) && weekendTimesOf(d).every((t) => closedSlot(d, t)));
 
   // ── 새로고침에도 견적 선택값 유지 ──
   // ⚠️ 이 화면이 열린 뒤 **바뀐 것이 있을 때만** 저장한다. 기본값으로 먼저 그려지는 첫
@@ -791,6 +793,7 @@ function QuoteFlowInner({ closures, busy, firstDate, hero, info, saved }: Props 
     minutes: quote.minutes,
     optionsTotal: quote.optionsTotal,
     partyOk: date && time ? canAfterParty(date, time) : true,
+    partyTime: date && weekend ? afterPartyWeekendTimeOf(date) : null,
     openTimeRow: () => {
       if (!window.matchMedia(LG_QUERY).matches) openSheet();
       setOpenRow("time");
@@ -1390,9 +1393,9 @@ function TimePicker({
   }
   return (
     <div role="radiogroup" aria-label="시작 시간" className="flex flex-col gap-1.5">
-      {WEEKEND_TIMES.map((t) => {
+      {weekendTimesOf(date).map((t) => {
         const closed = closedSlot(date, t);
-        const party = t === AFTER_PARTY_WEEKEND_TIME;
+        const party = t === afterPartyWeekendTimeOf(date);
         return (
           <PickButton key={t} on={weekendTime === t} disabled={closed} onClick={() => onWeekend(t)}>
             <span className={`text-body font-semibold ${closed ? "line-through" : ""}`}>{t} 시작</span>
@@ -1702,7 +1705,7 @@ function OptionsPicker({
         )}
         {!partyOk && (
           <div className="mt-2 flex items-center justify-between gap-3 border-t border-line-subtle pt-2">
-            <span className="text-body-sm text-muted">주말은 {AFTER_PARTY_WEEKEND_TIME} 회차만 가능해요</span>
+            <span className="text-body-sm text-muted">주말은 {date ? afterPartyWeekendTimeOf(date) : "마지막"} 회차만 가능해요</span>
             <button
               type="button"
               onClick={openTime}

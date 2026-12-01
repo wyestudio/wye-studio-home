@@ -78,11 +78,21 @@ export const QUOTE_LAST_DATE = RATE_PERIODS[RATE_PERIODS.length - 1].until;
 /** 주말 **요금** = 금·토·일. */
 const WEEKEND_DAYS = [5, 6, 0];
 /**
- * 정해진 회차(11:30 · 15:30 · 19:30)만 여는 날 = 토·일.
+ * 정해진 회차만 여는 날 = 토·일.
  * 금요일은 요금은 주말이지만 시작 시간은 평일처럼 직접 고른다(2026-11-30 대표님 — 「금요일 회차만 평일처럼」).
  */
 const FIXED_SLOT_DAYS = [6, 0];
-export const WEEKEND_TIMES = ["11:30", "15:30", "19:30"] as const;
+
+/**
+ * 토·일 회차 — 2027-01-01 부터 13:30 · 17:30 두 개, 그 전은 11:30 · 15:30 · 19:30(2026-12-01 대표님).
+ * 화면 · 모임장 신청서 · 접수 API 가 모두 weekendTimesOf(날짜) 로 본다.
+ */
+export const WEEKEND_TIMES_CHANGE_DATE = "2027-01-01";
+const WEEKEND_TIMES_BEFORE = ["11:30", "15:30", "19:30"] as const;
+const WEEKEND_TIMES_FROM_2027 = ["13:30", "17:30"] as const;
+export function weekendTimesOf(date: string): readonly string[] {
+  return date >= WEEKEND_TIMES_CHANGE_DATE ? WEEKEND_TIMES_FROM_2027 : WEEKEND_TIMES_BEFORE;
+}
 
 /**
  * 평일 시작 시간 — 09:30 ~ 21:30 사이면 몇 분이든 된다(2026-10-26 대표님. 30분 단위로 묶지 않는다).
@@ -94,8 +104,11 @@ export function isWeekdayTime(t: string): boolean {
   // 'HH:MM' 은 글자 순서가 곧 시간 순서라 문자열로 비교해도 된다.
   return HHMM.test(t) && t >= WEEKDAY_TIME_FIRST && t <= WEEKDAY_TIME_LAST;
 }
-/** 주말에 애프터파티를 이어갈 수 있는 회차(뒤에 다른 회차가 없다). */
-export const AFTER_PARTY_WEEKEND_TIME = "19:30";
+/** 그 토·일에 애프터파티를 이어갈 수 있는 회차 = 그날 마지막 회차(뒤에 다른 회차가 없다). */
+export function afterPartyWeekendTimeOf(date: string): string {
+  const times = weekendTimesOf(date);
+  return times[times.length - 1];
+}
 
 export const BASE_MINUTES = 180;
 
@@ -137,7 +150,7 @@ export function isWeekend(date: string): boolean {
   return WEEKEND_DAYS.includes(weekdayOf(date));
 }
 
-/** 정해진 회차(WEEKEND_TIMES)에서만 고르는 날(토·일). 나머지(월~금)는 09:30~21:30 사이 직접 고른다. */
+/** 정해진 회차(weekendTimesOf)에서만 고르는 날(토·일). 나머지(월~금)는 09:30~21:30 사이 직접 고른다. */
 export function hasFixedSlots(date: string): boolean {
   return FIXED_SLOT_DAYS.includes(weekdayOf(date));
 }
@@ -214,7 +227,7 @@ export function dayTypeRates(date: string, headcount: number): { weekday: number
 
 /** 이 날짜·회차에 애프터파티를 이어갈 수 있나. 시간을 직접 고르는 날(월~금)은 시작 시간과 상관없이 된다. */
 export function canAfterParty(date: string, time: string): boolean {
-  return !hasFixedSlots(date) || time === AFTER_PARTY_WEEKEND_TIME;
+  return !hasFixedSlots(date) || time === afterPartyWeekendTimeOf(date);
 }
 
 /** 옵션을 날짜·회차 규칙에 맞게 고친다. 화면에서 회차를 바꾸면 애프터파티가 풀릴 수 있다. */

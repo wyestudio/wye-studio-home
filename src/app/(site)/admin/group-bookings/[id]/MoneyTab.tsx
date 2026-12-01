@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { AdminBadge, AdminCard, AdminField, AdminNotice, adminButtonClass, adminInputClass } from "@/components/admin/ui";
-import { OPTION } from "@/lib/groupPricing";
+import { OPTION, afterPartyWeekendTimeOf, canAfterParty } from "@/lib/groupPricing";
 import {
   ADJUST_REASONS,
   DISCOUNT_REASONS,
@@ -244,7 +244,7 @@ function StudentBlock({ p }: { p: MoneyTabProps }) {
   );
 }
 
-/** 옵션. 주말 19:30 이 아닌 회차의 애프터파티는 뒤 타임이 비어 있을 때만 — 운영자가 확인하고 넣는다. */
+/** 옵션. 주말 마지막 회차(12월까지 19:30 · 1월부터 17:30)가 아닌 회차의 애프터파티는 뒤 타임이 비어 있을 때만 — 운영자가 확인하고 넣는다. */
 function OptionsBlock({ p }: { p: MoneyTabProps }) {
   const { pending, note, run } = useGroupAction();
   const [o, setO] = useState(p.options);
@@ -254,11 +254,16 @@ function OptionsBlock({ p }: { p: MoneyTabProps }) {
     o.afterPartyHours !== p.options.afterPartyHours ||
     (o.afterPartyHours > 0 && o.cleanup !== p.options.cleanup);
   const s = p.settlement;
-  // 평일은 언제든, 주말은 19:30 회차만 자동 견적에서 열린다(groupPricing.ts canAfterParty). 그 밖은 운영자 판단.
-  const needsCheck = s.weekend && p.schedule.time !== "19:30" && o.afterPartyHours > 0 && o.afterPartyHours !== p.options.afterPartyHours;
+  // 평일은 언제든, 주말은 그날 마지막 회차만 자동 견적에서 열린다(groupPricing.ts canAfterParty). 그 밖은 운영자 판단.
+  const lastSlot = p.schedule.date ? afterPartyWeekendTimeOf(p.schedule.date) : "19:30";
+  const needsCheck =
+    s.weekend &&
+    !(p.schedule.date && p.schedule.time && canAfterParty(p.schedule.date, p.schedule.time)) &&
+    o.afterPartyHours > 0 &&
+    o.afterPartyHours !== p.options.afterPartyHours;
 
   const save = () => {
-    if (needsCheck && !window.confirm("주말 19:30 이 아닌 회차입니다. 애프터파티는 뒤 타임이 비어 있을 때만 가능합니다. 넣을까요?")) return;
+    if (needsCheck && !window.confirm(`주말 ${lastSlot} 이 아닌 회차입니다. 애프터파티는 뒤 타임이 비어 있을 때만 가능합니다. 넣을까요?`)) return;
     run(() => saveOptions({ id: p.id, ...o }));
   };
 
