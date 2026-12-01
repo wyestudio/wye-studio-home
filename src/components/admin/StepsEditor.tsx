@@ -26,7 +26,7 @@ export function StepsEditor({ steps, onChange, disabled }: { steps: Step[]; onCh
   };
   return (
     <div className="flex flex-col gap-2">
-      {steps.length === 0 && <p className="text-body-sm text-muted">줄이 없어요. 「줄 등록」 으로 멘트나 진행 큐를 넣어주세요.</p>}
+      {steps.length === 0 && <p className="text-body-sm text-muted">줄이 없어요. 「줄 추가」 로 멘트나 진행 큐를 넣어주세요.</p>}
       {steps.map((s, i) => (
         <div key={i} className={`rounded-lg p-2 ${STEP_STYLE[s.kind].bar}`}>
           <div className="flex flex-wrap items-center gap-2">
@@ -51,7 +51,7 @@ export function StepsEditor({ steps, onChange, disabled }: { steps: Step[]; onCh
                 <button type="button" onClick={() => move(i, 1)} disabled={i === steps.length - 1} aria-label="아래로" className="min-h-9 rounded-lg px-2 text-body-sm text-muted hover:text-foreground">
                   ↓
                 </button>
-                <button type="button" onClick={() => onChange([...steps.slice(0, i + 1), { kind: "speech", text: "" }, ...steps.slice(i + 1)])} aria-label="아래에 줄 등록" className="min-h-9 rounded-lg px-2 text-body-sm text-muted hover:text-foreground">
+                <button type="button" onClick={() => onChange([...steps.slice(0, i + 1), { kind: "speech", text: "" }, ...steps.slice(i + 1)])} aria-label="아래에 줄 추가" className="min-h-9 rounded-lg px-2 text-body-sm text-muted hover:text-foreground">
                   ＋
                 </button>
                 <button type="button" onClick={() => onChange(steps.filter((_, k) => k !== i))} aria-label="줄 삭제" className="min-h-9 rounded-lg px-2 text-body-sm text-muted hover:text-danger">
@@ -73,7 +73,7 @@ export function StepsEditor({ steps, onChange, disabled }: { steps: Step[]; onCh
       ))}
       {!disabled && (
         <button type="button" onClick={() => onChange([...steps, { kind: "speech", text: "" }])} className={`${adminButtonClass("secondary")} self-start`}>
-          줄 등록
+          줄 추가
         </button>
       )}
     </div>

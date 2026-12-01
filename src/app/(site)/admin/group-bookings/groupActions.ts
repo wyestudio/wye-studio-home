@@ -1375,7 +1375,7 @@ export type NametagOpen = {
 };
 
 /**
- * 「명찰 만들기」 — 제작기 파일의 임시 주소와 넘길 명단(닉네임 · 방수)을 돌려준다. 이름 · 연락처는 싣지 않는다.
+ * 「명찰 생성」 — 제작기 파일의 임시 주소와 넘길 명단(닉네임 · 방수)을 돌려준다. 이름 · 연락처는 싣지 않는다.
  * 파일은 비공개 버킷에 있어 이 주소 없이는 받을 수 없고, 주소는 5분 뒤에 죽는다.
  */
 export async function openNametagMaker(input: { id: string; fresh?: boolean }): Promise<NametagOpen | { error: string }> {
@@ -1578,7 +1578,7 @@ export async function saveActivities(input: { id: string; activities: unknown })
 
 // ── 대본(2026-11-30 대표님) ─────────────────────────────────────
 
-/** 단체 대본 저장 — 블록 순서 · 포함 여부 · 고친 줄과 설정. 한 번 저장하면 자동 조립은 「다시 만들기」 를 누를 때만. */
+/** 단체 대본 저장 — 블록 순서 · 포함 여부 · 고친 줄과 설정. 한 번 저장하면 자동 조립은 「대본 재생성」 을 누를 때만. */
 export async function saveGroupScript(input: { id: string; entries: unknown; settings: unknown }): Promise<ActionResult> {
   try {
     const { supabase } = await open(input.id);

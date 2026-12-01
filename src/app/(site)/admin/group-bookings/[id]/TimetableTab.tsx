@@ -192,7 +192,7 @@ function TimetableCard({
                   <button type="button" onClick={() => move(i, 1)} disabled={i === rows.length - 1 || rows[i + 1].phase !== s.phase} aria-label="아래로" className={adminButtonClass("secondary")}>
                     ↓
                   </button>
-                  <button type="button" onClick={() => add(i)} aria-label="아래에 구간 등록" className={adminButtonClass("secondary")}>
+                  <button type="button" onClick={() => add(i)} aria-label="아래에 구간 추가" className={adminButtonClass("secondary")}>
                     ＋
                   </button>
                   <button type="button" onClick={() => setRows((cur) => cur.filter((x) => x.key !== s.key))} aria-label="구간 삭제" className={adminButtonClass("danger")}>
@@ -304,7 +304,7 @@ function ActivitiesCard({ id, cancelled, activities, catalog, teamNames, teamsSa
               </span>
               {!cancelled && (
                 <button type="button" onClick={() => add(kind.key)} className={adminButtonClass("secondary")}>
-                  칸 등록
+                  칸 추가
                 </button>
               )}
             </h3>

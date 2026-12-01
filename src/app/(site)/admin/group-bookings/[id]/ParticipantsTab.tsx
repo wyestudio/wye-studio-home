@@ -121,7 +121,7 @@ export function ParticipantsTab({
               닉네임 · 방수 복사
             </button>
             <button type="button" onClick={saveCsv} disabled={busy === "csv"} className={adminButtonClass("secondary")}>
-              {busy === "csv" ? "만드는 중…" : "CSV 저장"}
+              {busy === "csv" ? "저장 중…" : "CSV 저장"}
             </button>
             <Link href={teamsHref} className={adminButtonClass("secondary")}>
               팀 편성

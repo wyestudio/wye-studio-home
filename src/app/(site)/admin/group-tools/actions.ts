@@ -189,7 +189,7 @@ export async function saveScriptBlock(input: { id?: string | null; value: unknow
     }
     await writeAuditLog({ action: "group_booking.updated", targetType: "group_booking_inquiry", targetId: "script-library", summary: `대본 라이브러리 ${input.id ? "수정" : "등록"} — ${res.value.code}${res.value.variant ? `.${res.value.variant}` : ""}` });
     revalidatePath("/admin/group-tools/scripts");
-    return { success: true, message: "저장했습니다. 이미 저장된 단체 대본은 바뀌지 않아요(그 단체에서 「다시 만들기」 하면 반영)." };
+    return { success: true, message: "저장했습니다. 이미 저장된 단체 대본은 바뀌지 않아요(그 단체에서 「대본 재생성」 하면 반영)." };
   } catch (err) {
     return toActionError(err, "저장에 실패했습니다.");
   }

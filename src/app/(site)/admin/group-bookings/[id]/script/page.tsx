@@ -38,7 +38,7 @@ export default async function ScriptLivePage({ params }: { params: Promise<{ id:
           </h1>
         </div>
         <Link href={`/group-bookings/${id}?tab=script`} className="text-body-sm text-glow underline">
-          대본 수정으로
+          대본 편집으로
         </Link>
       </div>
       <ScriptLive id={id} blocks={blocks} runCount={view.runs.length} />

@@ -34,7 +34,7 @@ export default async function SessionScriptLivePage({ params }: { params: Promis
           </h1>
         </div>
         <Link href={`/sessions/${id}?tab=script`} className="text-body-sm text-glow underline">
-          대본 수정으로
+          대본 편집으로
         </Link>
       </div>
       <ScriptLive id={id} blocks={blocks} runCount={view.runs.length} kind="session" />

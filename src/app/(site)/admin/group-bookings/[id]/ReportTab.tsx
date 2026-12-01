@@ -157,7 +157,7 @@ export function ReportTab({ id, cancelled, savedAt }: { id: string; cancelled: b
         </ul>
         <p className="mt-2 text-body-sm text-muted">{savedAt ? `마지막 저장 ${savedAt} — 이어서 엽니다.` : "아직 저장한 내용이 없습니다. 단체 정보로 새로 채웁니다."}</p>
         <button type="button" onClick={() => void start()} disabled={cancelled} className={`${adminButtonClass("primary")} mt-3`}>
-          {savedAt ? "리포트 이어서 열기" : "리포트 열기"}
+          {savedAt ? "리포트 이어서 열기" : "리포트 생성"}
         </button>
       </AdminCard>
 

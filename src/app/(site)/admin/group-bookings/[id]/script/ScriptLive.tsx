@@ -282,7 +282,7 @@ export function ScriptLive({ id, blocks, runCount, kind = "group" }: { id: strin
           </p>
         )}
         <p className="basis-full text-micro text-muted">
-          「다음」 을 누를 때마다 블록의 실제 시간이 저장돼요{runCount > 0 ? ` (지금까지 ${runCount}건)` : ""}. 처음부터 다시 재려면 대본 탭의 「기록 삭제」.
+          「다음」 을 누를 때마다 블록의 실제 시간이 저장돼요{runCount > 0 ? ` (지금까지 ${runCount}건)` : ""}. 처음부터 다시 재려면 대본 탭의 「기록 초기화」.
           <button
             type="button"
             onClick={() => {
