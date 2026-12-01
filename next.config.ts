@@ -10,6 +10,11 @@ const nextConfig: NextConfig = {
     serverFunctions: false,
   },
 
+  // BAR-O 용 QR 그림 API 가 로고를 디스크에서 읽는다. public/ 파일은 서버 함수에 저절로 실리지 않는다(src/lib/qrPng.ts).
+  outputFileTracingIncludes: {
+    "/api/baro-sessions/qr": ["./public/logo-black.png", "./public/season/christmas/qr-logo-santa.png"],
+  },
+
   experimental: {
     serverActions: {
       // 포스터 업로드가 서버 액션으로 간다. 기본 1MB 라 2~3MB 짜리 포스터가

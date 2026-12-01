@@ -1,6 +1,6 @@
-import { timingSafeEqual } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { baroSessionsAuth } from "@/lib/baroAuth";
 import { baroMinigames, baroTeams, isBaroTeamMode } from "@/lib/baroGroup";
 import { formUrl, readFormLinks } from "@/lib/groupFormLinks";
 import { cleanNametagState } from "@/lib/groupNametag";
@@ -42,13 +42,6 @@ const HM = /^([01]\d|2[0-3]):[0-5]\d$/;
 const KST_MS = 9 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const NO_STORE = { "Cache-Control": "no-store" };
-
-function sameSecret(got: string | null, expected: string) {
-  if (!got) return false;
-  const a = Buffer.from(got);
-  const b = Buffer.from(expected);
-  return a.length === b.length && timingSafeEqual(a, b);
-}
 
 /** UTC 시각 → KST "YYYY-MM-DDTHH:MM" */
 function kstIso(d: Date) {
@@ -123,7 +116,7 @@ function groupSummary(g: GroupRow, date: string) {
 }
 
 /** 단체 대관 상세 — 팀 · 명단 · 명찰 기준 · 미니게임 · 설정. ⚠️ 실패를 빈 값으로 넘기지 않는다(현장에서 "0명" 으로 읽힌다). */
-async function groupDetail(g: GroupRow, date: string) {
+async function groupDetail(g: GroupRow, date: string, origin: string) {
   const supabase = createAdminClient();
   const [people, saved, nametag, acts, links] = await Promise.all([
     loadTeamPeople(g.id),
@@ -169,6 +162,8 @@ async function groupDetail(g: GroupRow, date: string) {
     characterEdit: !!g.options?.character,
     // 단체 후기 설문 주소(공개 · 로그인 없음). QR 그림이 아니라 주소다 — BAR-O 가 QR 로 그린다. 링크를 아직 안 만들었으면 null.
     surveyUrl: links.review ? formUrl(links.review) : null,
+    // 그 설문 주소의 QR 그림(PNG 1024px). 받을 때도 같은 열쇠 헤더가 필요하다. 산타 로고는 BAR-O 가 santa=1 로 고른다.
+    surveyQrImageUrl: links.review ? `${origin}/api/baro-sessions/qr?id=${g.id}&santa=0` : null,
     timerDurationSec: g.baro_timer_minutes ? g.baro_timer_minutes * 60 : null,
     // 옛 BAR-O(bookingType 을 모르는 판)가 이 응답을 파티 회차로 읽어도 깨지지 않게 빈 명단을 둔다.
     attendees: [],
@@ -176,9 +171,8 @@ async function groupDetail(g: GroupRow, date: string) {
 }
 
 export async function GET(request: NextRequest) {
-  const expected = process.env.BARO_SESSIONS_SECRET;
-  if (!expected) return fail(500, "BARO_SESSIONS_SECRET 환경변수가 설정되지 않았습니다.");
-  if (!sameSecret(request.headers.get("x-baro-sessions-secret"), expected)) return fail(401, "인증 실패");
+  const auth = baroSessionsAuth(request);
+  if (!auth.ok) return fail(auth.status, auth.error);
 
   const sp = request.nextUrl.searchParams;
   const date = sp.get("date") ?? "";
@@ -282,7 +276,7 @@ export async function GET(request: NextRequest) {
   }
   if (pickedGroups.length) {
     try {
-      return NextResponse.json({ session: await groupDetail(pickedGroups[0], date) }, { headers: NO_STORE });
+      return NextResponse.json({ session: await groupDetail(pickedGroups[0], date, request.nextUrl.origin) }, { headers: NO_STORE });
     } catch (err) {
       console.error("[baro-sessions] 단체 상세 조회 실패", err);
       return fail(500, "단체 상세 조회 실패");
