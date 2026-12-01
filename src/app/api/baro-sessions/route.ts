@@ -1,6 +1,11 @@
 import { timingSafeEqual } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { baroMinigames, baroTeams, isBaroTeamMode } from "@/lib/baroGroup";
+import { formUrl, readFormLinks } from "@/lib/groupFormLinks";
+import { cleanNametagState } from "@/lib/groupNametag";
+import { loadSavedTeams, loadTeamPeople } from "@/lib/groupPeople";
+import { isNametagMode } from "@/lib/groupTeams";
 
 export const dynamic = "force-dynamic";
 
@@ -11,6 +16,10 @@ export const dynamic = "force-dynamic";
  *
  *   ?date=2026-11-07              그날 회차 목록(시각 · 인원수만, 명단 없음) — 시각 고르기용
  *   ?date=2026-11-07&time=13:30   그 회차 하나 + 명단
+ *   &type=open|group              같은 시각에 오픈룸 회차와 단체 대관이 함께 있을 때 고른다(목록의 bookingType)
+ *
+ * 단체 대관(group_booking_inquiries, 예약 확정 · 취소 안 됨 · 일시 있음)도 같은 목록에 bookingType "group" 으로 싣는다.
+ * 받는 쪽 명세: wye-studio-webapp docs/baro-group-import.md. 단체 상세의 모양은 src/lib/baroGroup.ts.
  *
  * ⚠️ 회차는 몇 달 치가 미리 만들어져 있다. 기간으로 한꺼번에 내보내지 않는다 — 명단은
  *    고른 회차 하나만 나간다(2026-11-04 대표님).
@@ -19,6 +28,7 @@ export const dynamic = "force-dynamic";
  *    헤더 이름도 baro-result 의 x-baro-secret 과 다르게 둬서 잘못 보낸 키를 걸러낸다.
  * ⚠️ 전화번호 · 출생년도 · 성별 · 환불계좌 · 금액은 내보내지 않는다. 매장 태블릿까지
  *    흘러갈 수 있는 값이다. 이름 · 닉네임 · 방탈출 경험 · 입금 여부만 보낸다.
+ *    단체는 실명도 보내지 않는다 — 설문 닉네임 · 방수만(group_participants 표를 직접 읽고, 복호화 뷰는 쓰지 않는다).
  * ⚠️ 노말모드는 명단을 보내지 않는다(인원수만). 참가자가 당일 팀원 이름을 직접 적는다.
  */
 
@@ -75,12 +85,93 @@ function summary(s: SessionRow) {
   const kst = kstIso(new Date(s.start_at));
   return {
     id: s.id,
+    bookingType: "open" as const,
     themeSlug: s.themes.slug,
     playMode: THEME_MODE[s.themes.slug],
     title: [s.themes.name, s.themes.variant_label].filter(Boolean).join(" "), // "바-ㅇ탈출 파티모드"
     date: kst.slice(0, 10),
     startTime: kst.slice(11, 16),
     status: s.status,
+  };
+}
+
+type GroupRow = {
+  id: string;
+  group_name: string | null;
+  display_name: string | null;
+  headcount: number;
+  event_time: string;
+  options: { character?: boolean } | null;
+  nametag_mode: string | null;
+  baro_team_mode: string | null;
+  baro_timer_minutes: number | null;
+};
+
+function groupSummary(g: GroupRow, date: string) {
+  return {
+    id: g.id,
+    bookingType: "group" as const,
+    themeSlug: "baotalchul",
+    playMode: "party" as const,
+    title: g.display_name?.trim() || g.group_name?.trim() || "단체 모임",
+    date,
+    startTime: g.event_time,
+    status: "confirmed",
+    // 단체는 사람마다 입금하지 않는다(모임장이 한꺼번에 낸다) — 예약이 확정됐으면 전원 입금으로 센다.
+    counts: { confirmed: g.headcount, paid: g.headcount, waiting: 0 },
+  };
+}
+
+/** 단체 대관 상세 — 팀 · 명단 · 명찰 기준 · 미니게임 · 설정. ⚠️ 실패를 빈 값으로 넘기지 않는다(현장에서 "0명" 으로 읽힌다). */
+async function groupDetail(g: GroupRow, date: string) {
+  const supabase = createAdminClient();
+  const [people, saved, nametag, acts, links] = await Promise.all([
+    loadTeamPeople(g.id),
+    loadSavedTeams(g.id),
+    supabase.from("group_nametag_states").select("state").eq("inquiry_id", g.id).maybeSingle(),
+    supabase
+      .from("group_activities")
+      .select("idx, variant, group_activity_catalog(name)")
+      .eq("inquiry_id", g.id)
+      .eq("kind", "minigame")
+      .order("idx"),
+    readFormLinks(g.id),
+  ]);
+  if (nametag.error) throw new Error(nametag.error.message);
+  if (acts.error) throw new Error(acts.error.message);
+
+  // 명찰 기준: 명찰 제작기에 저장한 기준이 있으면 그것, 없으면 참가자 탭에서 고른 기준(명찰 제작기와 같은 순서).
+  const savedTag = cleanNametagState((nametag.data as { state?: unknown } | null)?.state);
+  const nametagMode = savedTag ? savedTag.experience : g.nametag_mode && isNametagMode(g.nametag_mode) ? g.nametag_mode : "experienced";
+  const teamMode = isBaroTeamMode(g.baro_team_mode) ? g.baro_team_mode : "draw";
+  const preset = teamMode === "preset" ? baroTeams(people, saved) : null;
+
+  type ActRow = { variant: string | null; group_activity_catalog: { name: string } | { name: string }[] | null };
+  const minigames = baroMinigames(
+    ((acts.data ?? []) as unknown as ActRow[]).map((a) => {
+      const c = Array.isArray(a.group_activity_catalog) ? a.group_activity_catalog[0] : a.group_activity_catalog;
+      return { name: c?.name ?? null, variant: a.variant };
+    })
+  );
+
+  return {
+    ...groupSummary(g, date),
+    groupName: g.display_name?.trim() || g.group_name?.trim() || "단체 모임",
+    headcount: g.headcount,
+    participantCount: people.length,
+    teamMode,
+    teams: preset ? preset.teams : [],
+    // 편성을 저장한 뒤 설문에 들어와 BAR-O 로 보낼 때 자동으로 팀에 넣은 인원. 0 이 아니면 진행자에게 알려 주세요.
+    autoPlaced: preset ? preset.autoPlaced : 0,
+    participants: preset ? [] : people.map((p) => ({ name: p.nick, rooms: p.count, applicationNo: null })),
+    nametagMode,
+    minigames,
+    characterEdit: !!g.options?.character,
+    // 단체 후기 설문 주소(공개 · 로그인 없음). QR 그림이 아니라 주소다 — BAR-O 가 QR 로 그린다. 링크를 아직 안 만들었으면 null.
+    surveyUrl: links.review ? formUrl(links.review) : null,
+    timerDurationSec: g.baro_timer_minutes ? g.baro_timer_minutes * 60 : null,
+    // 옛 BAR-O(bookingType 을 모르는 판)가 이 응답을 파티 회차로 읽어도 깨지지 않게 빈 명단을 둔다.
+    attendees: [],
   };
 }
 
@@ -96,6 +187,8 @@ export async function GET(request: NextRequest) {
   const dayStart = kstMidnight(date);
   if (!dayStart) return fail(400, "date 가 없는 날짜입니다.");
   if (time != null && !HM.test(time)) return fail(400, "time 은 HH:MM 형식이어야 합니다 (예: 13:30).");
+  const type = sp.get("type");
+  if (type != null && type !== "open" && type !== "group") return fail(400, "type 은 open 또는 group 이어야 합니다.");
 
   const supabase = createAdminClient();
   const { data, error: sErr } = await supabase
@@ -111,6 +204,20 @@ export async function GET(request: NextRequest) {
     return fail(500, "회차 조회 실패");
   }
   const day = (data ?? []) as unknown as SessionRow[];
+
+  const { data: gData, error: gErr } = await supabase
+    .from("group_booking_inquiries")
+    .select("id, group_name, display_name, headcount, event_time, options, nametag_mode, baro_team_mode, baro_timer_minutes")
+    .eq("event_date", date)
+    .eq("status", "booked")
+    .is("cancelled_at", null)
+    .not("event_time", "is", null)
+    .order("event_time");
+  if (gErr) {
+    console.error("[baro-sessions] 단체 조회 실패", gErr);
+    return fail(500, "단체 조회 실패");
+  }
+  const groups = (gData ?? []) as unknown as GroupRow[];
   const ids = day.map((s) => s.id);
 
   const { data: apps, error: aErr } = ids.length
@@ -156,17 +263,31 @@ export async function GET(request: NextRequest) {
 
   // ── 시각을 안 줬으면 그날 회차 목록만(명단 없음) ──
   if (time == null) {
-    return NextResponse.json(
-      { sessions: day.map((s) => ({ ...summary(s), counts: countsOf(s.id) })) },
-      { headers: NO_STORE },
-    );
+    const sessions = [
+      ...day.map((s) => ({ ...summary(s), counts: countsOf(s.id) })),
+      ...groups.map((g) => groupSummary(g, date)),
+    ].sort((a, b) => a.startTime.localeCompare(b.startTime));
+    return NextResponse.json({ sessions }, { headers: NO_STORE });
   }
 
   // ── 고른 회차 하나 + 명단 ──
-  const picked = day.filter((s) => summary(s).startTime === time);
-  if (picked.length === 0) return fail(404, `${date} ${time} 에 바-ㅇ탈출 회차가 없습니다.`);
+  const picked = type === "group" ? [] : day.filter((s) => summary(s).startTime === time);
+  const pickedGroups = type === "open" ? [] : groups.filter((g) => g.event_time === time);
+  const found = picked.length + pickedGroups.length;
+  if (found === 0) return fail(404, `${date} ${time} 에 ${type === "group" ? "단체 대관이" : "바-ㅇ탈출 회차가"} 없습니다.`);
   // 파티 · 노말 회차는 같은 시각에 겹치지 않는다. 겹치면 어느 쪽인지 고를 수 없으니 알린다.
-  if (picked.length > 1) return fail(409, `${date} ${time} 에 회차가 ${picked.length}개 있습니다. 어드민에서 확인해 주세요.`);
+  if (found > 1) {
+    const hint = picked.length && pickedGroups.length && type == null ? " 오픈룸 회차와 단체 대관이 겹칩니다 — type=open 또는 type=group 으로 골라 주세요." : " 어드민에서 확인해 주세요.";
+    return fail(409, `${date} ${time} 에 회차가 ${found}개 있습니다.${hint}`);
+  }
+  if (pickedGroups.length) {
+    try {
+      return NextResponse.json({ session: await groupDetail(pickedGroups[0], date) }, { headers: NO_STORE });
+    } catch (err) {
+      console.error("[baro-sessions] 단체 상세 조회 실패", err);
+      return fail(500, "단체 상세 조회 실패");
+    }
+  }
   const s = picked[0];
   const base = { ...summary(s), counts: countsOf(s.id) };
 

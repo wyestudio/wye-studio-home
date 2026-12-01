@@ -1,6 +1,7 @@
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { maskContact } from "@/lib/groupStage";
+import { isBaroTeamMode, type BaroTeamMode } from "@/lib/baroGroup";
 import { isNametagMode, type NametagMode, type Team } from "@/lib/groupTeams";
 
 /**
@@ -108,4 +109,16 @@ export async function loadNametagMode(inquiryId: string): Promise<NametagMode> {
   if (error) throw new Error(error.message);
   const mode = String((data as { nametag_mode?: string } | null)?.nametag_mode ?? "");
   return isNametagMode(mode) ? mode : "experienced";
+}
+
+/** BAR-O(현장 앱) 설정 — 팀 방식 · 방탈출 제한 시간(분). 단체 대관을 BAR-O 가 불러갈 때 쓴다(/api/baro-sessions). */
+export async function loadBaroSettings(inquiryId: string): Promise<{ teamMode: BaroTeamMode; timerMinutes: number | null }> {
+  const { data, error } = await createAdminClient()
+    .from("group_booking_inquiries")
+    .select("baro_team_mode, baro_timer_minutes")
+    .eq("id", inquiryId)
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  const row = (data ?? {}) as { baro_team_mode?: string; baro_timer_minutes?: number | null };
+  return { teamMode: isBaroTeamMode(row.baro_team_mode) ? row.baro_team_mode : "draw", timerMinutes: row.baro_timer_minutes ?? null };
 }

@@ -52,6 +52,7 @@ import { reconcileTeams, suggestTeams } from "@/lib/groupTeams";
 import { REPORT_DEFAULTS_KEY, cleanReportDefaults } from "@/lib/groupToolRules";
 import { NAMETAG_BUCKET, NAMETAG_FILE, cleanNametagState, nametagRoster, type NametagPerson, type NametagState } from "@/lib/groupNametag";
 import { charCount, cleanLine } from "@/lib/textClean";
+import { BARO_TIMER_MAX, isBaroTeamMode } from "@/lib/baroGroup";
 
 /**
  * 단체 예약 운영 — 등록 · 입금 확인 · 일정 변경 · 취소 · 금액(관리자 개편 4단계).
@@ -1319,6 +1320,25 @@ export async function setNametagMode(input: { id: string; mode: string }): Promi
     if (error) return { error: error.message };
     refresh(input.id);
     return { success: true, message: `명찰 색 기준을 ${input.mode === "beginner" ? "초심자" : "숙련자"}로 바꿨습니다.` };
+  } catch (err) {
+    return toActionError(err, "저장에 실패했습니다.");
+  }
+}
+
+/** BAR-O(현장 앱) 설정 — 팀 방식(미리 배정 / 현장 추첨) · 방탈출 제한 시간(분, 비우면 BAR-O 기본값). */
+export async function saveBaroSettings(input: { id: string; teamMode: string; timerMinutes: number | null }): Promise<ActionResult> {
+  try {
+    const { supabase } = await open(input.id);
+    if (!isBaroTeamMode(input.teamMode)) return { error: "팀 방식을 다시 골라주세요." };
+    const t = input.timerMinutes;
+    if (t != null && (!Number.isInteger(t) || t < 1 || t > BARO_TIMER_MAX)) return { error: `제한 시간은 1~${BARO_TIMER_MAX}분으로 적어주세요.` };
+    const { error } = await supabase
+      .from("group_booking_inquiries")
+      .update({ baro_team_mode: input.teamMode, baro_timer_minutes: t })
+      .eq("id", input.id);
+    if (error) return { error: error.message };
+    refresh(input.id);
+    return { success: true, message: "저장했습니다." };
   } catch (err) {
     return toActionError(err, "저장에 실패했습니다.");
   }

@@ -47,9 +47,10 @@ import { Checklist, OrganizerNameEditor, StageBackButton } from "./OverviewClien
 import { ContactEditor, LeaderCard } from "./LeaderCard";
 import { consultItems } from "@/lib/groupForms/leaderForm";
 import { loadLeaderAnswers, loadLeaderResponse } from "@/lib/groupLeader";
-import { loadNametagMode, loadParticipants, loadSavedTeams, loadTeamPeople } from "@/lib/groupPeople";
+import { loadBaroSettings, loadNametagMode, loadParticipants, loadSavedTeams, loadTeamPeople } from "@/lib/groupPeople";
 import { ParticipantsTab } from "./ParticipantsTab";
 import { TeamsTab } from "./TeamsTab";
+import { BaroCard } from "./BaroCard";
 import { ReportTab } from "./ReportTab";
 import { ReviewsTab } from "./ReviewsTab";
 import { countReviews, loadReviewQuestions, loadReviews } from "@/lib/groupReviews";
@@ -147,7 +148,7 @@ export default async function AdminGroupBookingDetailPage({
   const peopleData = tab === "people" ? await Promise.all([loadParticipants(id), loadNametagMode(id), loadTemplate("participant")]) : null;
   // 양식에 더한 질문(전용 칸이 없는 질문) — 참가자 줄에 답을 같이 보여준다.
   const extraQuestions = peopleData ? flattenTemplate(peopleData[2].template).filter((q) => !PARTICIPANT_FIXED_IDS.includes(q.id)) : [];
-  const teamsData = tab === "teams" ? await Promise.all([loadTeamPeople(id), loadSavedTeams(id), loadLeaderAnswers(id)]) : null;
+  const teamsData = tab === "teams" ? await Promise.all([loadTeamPeople(id), loadSavedTeams(id), loadLeaderAnswers(id), loadBaroSettings(id)]) : null;
   // 타임테이블 탭 — 옵션으로 자동 생성한 구간에 저장된 수정을 합치고, 레크 · 미니게임 기록과 팀 이름을 같이 넘긴다.
   const runData =
     tab === "timetable"
@@ -390,20 +391,23 @@ export default async function AdminGroupBookingDetailPage({
           }))}
         />
       ) : tab === "teams" && teamsData ? (
-        <TeamsTab
-          id={id}
-          cancelled={cancelled}
-          people={teamsData[0]}
-          saved={teamsData[1]}
-          leaderRequest={
-            teamsData[2]?.answers.team
-              ? {
-                  text: [teamsData[2].answers.team, teamsData[2].answers.teamHow].filter((v) => typeof v === "string" && v).join(" · "),
-                  custom: teamsData[2].answers.team === "직접 구성해서 전달",
-                }
-              : null
-          }
-        />
+        <div className="flex flex-col gap-4">
+          <BaroCard id={id} cancelled={cancelled} teamMode={teamsData[3].teamMode} timerMinutes={teamsData[3].timerMinutes} />
+          <TeamsTab
+            id={id}
+            cancelled={cancelled}
+            people={teamsData[0]}
+            saved={teamsData[1]}
+            leaderRequest={
+              teamsData[2]?.answers.team
+                ? {
+                    text: [teamsData[2].answers.team, teamsData[2].answers.teamHow].filter((v) => typeof v === "string" && v).join(" · "),
+                    custom: teamsData[2].answers.team === "직접 구성해서 전달",
+                  }
+                : null
+            }
+          />
+        </div>
       ) : tab === "reviews" && reviewList && reviewQuestions ? (
         <ReviewsTab
           formsHref={self("forms")}
