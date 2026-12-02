@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { estimateSeconds, renderStep, resolveEntry } from "@/lib/groupScript";
 import { loadSessionScriptView } from "@/lib/sessionScriptView";
@@ -24,20 +23,7 @@ export default async function SessionScriptLivePage({ params }: { params: Promis
         steps: r.steps.map((s) => ({ kind: s.kind, text: renderStep(s.text, view.vars), seconds: s.seconds ?? null })),
       };
     });
-  return (
-    <div className="mx-auto w-full max-w-3xl p-3 md:p-6">
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <p className="text-micro text-muted">진행 모드</p>
-          <h1 className="text-h3 font-extrabold text-foreground">
-            {view.session.title} <span className="font-normal text-muted">· {view.session.whenText} · {view.session.headcount}명</span>
-          </h1>
-        </div>
-        <Link href={`/sessions/${id}?tab=script`} className="text-body-sm text-glow underline">
-          대본 편집으로
-        </Link>
-      </div>
-      <ScriptLive id={id} blocks={blocks} runCount={view.runs.length} kind="session" />
-    </div>
-  );
+  // 화면 전체를 대본이 쓴다 — 이름 · 일시 · 「대본 편집으로」 는 ScriptLive 아래 진행 정보 줄로 내려갔다(2026-12-03 대표님).
+  const title = `${view.session.title} · ${view.session.whenText} · ${view.session.headcount}명`;
+  return <ScriptLive id={id} blocks={blocks} runCount={view.runs.length} kind="session" title={title} backHref={`/sessions/${id}?tab=script`} />;
 }
