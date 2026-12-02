@@ -2137,7 +2137,7 @@ function PreQuotePdf({ input, className = "" }: { input: QuoteDocInput; classNam
           신청 전에 받아 결재에 첨부할 수 있어요. 담당자와 모임 이름을 적으면 함께 들어가요.
         </p>
       </div>
-      <QuotePdfButtons input={input} />
+      <QuotePdfButtons input={input} place="신청 전" />
     </div>
   );
 }
@@ -2268,7 +2268,7 @@ function QuoteDone({ done }: { done: Done }) {
             <p className="text-body font-semibold">회사 결재용 견적서</p>
             <p className="mt-1 text-body-sm text-muted">결재 서류에 첨부할 수 있는 예상 견적서(PDF)예요.</p>
           </div>
-          <QuotePdfButtons input={done.pdf} />
+          <QuotePdfButtons input={done.pdf} place="신청 완료" />
         </div>
       )}
 
