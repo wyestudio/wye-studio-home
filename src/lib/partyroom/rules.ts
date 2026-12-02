@@ -13,6 +13,8 @@
  *   · 가예약(점선) = 예약금 전 "이 시간 잡아 둠", 확정(실선) = 예약금 확인 뒤. 양쪽 다 쓴다.
  *   · 겹침: **준비 · 세팅 · 청소끼리는 겹쳐도 된다**(확인용 표시만). 이용(애프터파티 포함) 시간이 다른 일정의 어떤
  *     구간과 겹치면 — 그 일정이 확정이면 막고, 가예약이면 경고 + "먼저 잡은 쪽 우선".
+ *     **우리 일정끼리는 이용 사이 1시간만 비우면 된다**(2026-12-02 대표님) — 뒷 타임 단체는 세팅이 이미 돼 있고
+ *     앞 단체를 치울 필요가 없어서. 세팅 1시간 · 정리 1시간 반은 사장님 일정과 견줄 때만 쓴다.
  *   · 알림은 상대 쪽에. 번호마다 받는 범위(가예약부터 / 확정만 / 안 받음)와 안 받는 시간을 고른다.
  *     "확정만" 은 확정이 걸린 변화(가예약 → 확정 · 확정 건의 변경 · 취소)만 받는다.
  *   · 30분 단위. 자정을 넘기는 일정은 이용 시작 날짜 칸에 둔다(다음 날 칸에는 "전날부터" 로 보인다).
@@ -96,6 +98,16 @@ export function coreOf(e: Shape): { start: number; end: number } {
 
 const overlaps = (a: { start: number; end: number }, b: { start: number; end: number }) => a.start < b.end && b.start < a.end;
 
+/**
+ * 우리 일정끼리 비워 둘 간격(2026-12-02 대표님). 이용(애프터파티 포함) 끝에서 다음 우리 이용 시작까지 이만큼.
+ * 뒷 타임 단체는 세팅이 이미 끝나 있고 앞 단체를 치울 필요가 없어서 — 적어 둔 세팅 · 정리 대신 이 간격만 본다.
+ * 사장님 일정과 견줄 때는 적어 둔 세팅 · 정리(기본 1시간 · 1시간 반)를 그대로 쓴다.
+ */
+export const US_PAIR_GAP_MINUTES = 60;
+
+/** 우리 일정끼리 견줄 때의 모양 — 세팅 0, 정리 = 간격. 어느 쪽이 앞이든 앞 일정의 정리가 간격이 된다. */
+const usPairShape = <T extends Shape>(e: T): T => ({ ...e, prepMinutes: 0, cleanupMinutes: US_PAIR_GAP_MINUTES });
+
 // ── 겹침 ──────────────────────────────────────────────────────────
 
 export type OverlapLevel = "block" | "warn" | "info";
@@ -107,16 +119,19 @@ export type Overlap = { level: OverlapLevel; other: PartyroomEvent };
  *   warn  — 이용 시간이 **가예약** 일정과 겹친다 → 확인하면 저장(먼저 잡은 쪽 우선)
  *   info  — 준비 · 세팅 · 청소끼리만 겹친다 → 저장, 「겹침 확인」 표시만
  * 같은 일정(id 가 같다)은 비교하지 않는다. 삭제된 일정은 부르는 쪽이 빼고 넘긴다.
+ * 우리 일정끼리는 세팅 · 정리 대신 이용 사이 간격(US_PAIR_GAP_MINUTES, 1시간)만 본다 — 그래서 info 는 없다.
  */
-export function findOverlaps(candidate: Shape & { id?: string }, others: PartyroomEvent[]): Overlap[] {
-  const cBlock = blockOf(candidate);
-  const cCore = coreOf(candidate);
+export function findOverlaps(candidate: Shape & { id?: string; side: PartyroomSide }, others: PartyroomEvent[]): Overlap[] {
   const out: Overlap[] = [];
   for (const o of others) {
     if (candidate.id && o.id === candidate.id) continue;
-    const oBlock = blockOf(o);
+    const usPair = candidate.side === "us" && o.side === "us";
+    const c = usPair ? usPairShape(candidate) : candidate;
+    const other = usPair ? usPairShape(o) : o;
+    const cBlock = blockOf(c);
+    const oBlock = blockOf(other);
     if (!overlaps(cBlock, oBlock)) continue;
-    const coreHit = overlaps(cCore, oBlock) || overlaps(coreOf(o), cBlock);
+    const coreHit = overlaps(coreOf(c), oBlock) || overlaps(coreOf(other), cBlock);
     if (coreHit) out.push({ level: o.status === "confirmed" ? "block" : "warn", other: o });
     else out.push({ level: "info", other: o });
   }

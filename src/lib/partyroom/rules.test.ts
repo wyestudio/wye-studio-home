@@ -93,6 +93,36 @@ test("겹침 — 준비 · 청소끼리는 info, 이용이 확정과 겹치면 b
   assert.deepEqual(findOverlaps(theirs, [theirs]), []);
 });
 
+test("겹침 — 우리 일정끼리는 이용 사이 1시간이면 되고, 사장님 일정과는 정리 1시간 반을 그대로 본다", () => {
+  // 우리 15:30~18:30 (정리 ~20:00) 뒤에 우리 19:30 단체 — 간격 1시간이면 겹치지 않는다(2026-12-02 대표님).
+  const first = ev({ start: "15:30" });
+  const second = ev({ start: "19:30" });
+  assert.deepEqual(findOverlaps(second, [first]), []);
+  assert.deepEqual(findOverlaps(first, [second]), []);
+
+  // 간격이 1시간보다 짧으면 여전히 이용과 겹친다.
+  const tooClose = ev({ start: "19:00" });
+  assert.deepEqual(findOverlaps(tooClose, [first]).map((o) => o.level), ["block"]);
+  assert.deepEqual(findOverlaps(first, [tooClose]).map((o) => o.level), ["block"]);
+  assert.deepEqual(findOverlaps(tooClose, [{ ...first, status: "tentative" }]).map((o) => o.level), ["warn"]);
+
+  // 애프터파티가 있으면 애프터파티 끝에서 1시간.
+  const withAp = ev({ start: "15:30", afterpartyMinutes: 60 }); // 손님 ~19:30
+  assert.deepEqual(findOverlaps(ev({ start: "20:30" }), [withAp]), []);
+  assert.deepEqual(findOverlaps(ev({ start: "20:00" }), [withAp]).map((o) => o.level), ["block"]);
+
+  // 우리끼리는 적어 둔 세팅 · 정리와 상관없이 이용 사이 1시간.
+  const noClean = ev({ start: "15:30", cleanupMinutes: 0 });
+  assert.deepEqual(findOverlaps(ev({ start: "18:30", prepMinutes: 0 }), [noClean]).map((o) => o.level), ["block"]);
+  assert.deepEqual(findOverlaps(ev({ start: "19:30", prepMinutes: 120 }), [ev({ start: "15:30", cleanupMinutes: 180 })]), []);
+
+  // 사장님 손님 19:30 시작이면 우리 18:30 끝 + 정리 1시간 반(~20:00)과 겹친다 — 사장님 일정과는 1시간 반 그대로.
+  const theirs = owner({ start: "19:30", minutes: 180 });
+  assert.deepEqual(findOverlaps(theirs, [first]).map((o) => o.level), ["block"]);
+  assert.deepEqual(findOverlaps(first, [theirs]).map((o) => o.level), ["block"]);
+  assert.deepEqual(findOverlaps(owner({ start: "20:00", minutes: 180 }), [first]), []);
+});
+
 test("겹침 — 애프터파티도 이용 시간으로 본다", () => {
   const ours = ev({ start: "19:30", afterpartyMinutes: 120, cleanupMinutes: 0 }); // 손님 ~24:30
   const nextMorning = owner({ date: "2026-12-06", start: "00:00", minutes: 120 });
