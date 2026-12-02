@@ -6,7 +6,7 @@ import { cleanFlags, readSegments, type Segment, type TimetableFlags } from "@/l
 /** 타임테이블 · 레크/미니게임 — 어드민 서버가 읽는 길. 쓰기는 groupActions.ts. */
 
 export async function loadActivityCatalog(includeHidden = false): Promise<CatalogItem[]> {
-  let q = createAdminClient().from("group_activity_catalog").select("id, kind, name, variants, default_minutes, score_mode, points, idx, hidden").order("idx").order("created_at");
+  let q = createAdminClient().from("group_activity_catalog").select("id, kind, name, variants, default_minutes, score_mode, points, idx, hidden, baro_number").order("idx").order("created_at");
   if (!includeHidden) q = q.eq("hidden", false);
   const { data, error } = await q;
   if (error) throw new Error(error.message);

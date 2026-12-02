@@ -15,31 +15,20 @@ export const BARO_TEAM_MODES: { code: BaroTeamMode; label: string; desc: string 
 export const isBaroTeamMode = (v: unknown): v is BaroTeamMode => v === "preset" || v === "draw";
 export const BARO_TIMER_MAX = 180;
 
-/**
- * 홈페이지 미니게임(카탈로그 이름 + 버전) → BAR-O 미니게임 번호. BAR-O 라이브러리 2026-12-01 기준.
- * ⚠️ BAR-O 가 번호를 바꾸거나 어드민에서 게임 이름을 바꾸면 여기를 같이 고친다 — 못 찾으면 이름으로 보내고 BAR-O 가 진행자에게 알린다.
- */
-const BARO_MINIGAME_NUMBERS: Record<string, number> = {
-  "캐릭터퀴즈": 1,
-  "상식퀴즈": 2,
-  "소리퀴즈": 3,
-  "초성퀴즈|한국영화": 4,
-  "초성퀴즈|라면명": 5,
-  "브랜드로고맞추기": 6,
-  "초성퀴즈|방탈출테마명": 7,
-};
-const key = (s: string) => s.normalize("NFC").replace(/\s+/g, "");
-
 export type BaroMinigame = { slot: number; number: number } | { slot: number; name: string };
 
-/** 단체가 고른 미니게임(진행 순서대로) → BAR-O 칸. 게임을 안 고른 칸은 뺀다. */
-export function baroMinigames(picked: readonly { name: string | null; variant: string | null }[]): BaroMinigame[] {
+/**
+ * 단체가 고른 미니게임(진행 순서대로) → BAR-O 칸. 게임을 안 고른 칸은 뺀다.
+ * 번호는 카탈로그의 BAR-O 번호 칸(어드민 › 단체 도구 › 레크 · 미니게임)에서 온다. 비어 있으면 이름으로 보내고,
+ * BAR-O 가 이름으로 찾아보고 못 찾으면 진행자에게 알린다(받는 쪽 명세 3-4).
+ */
+export function baroMinigames(picked: readonly { name: string | null; variant: string | null; baroNumber: number | null }[]): BaroMinigame[] {
   return picked
-    .filter((p): p is { name: string; variant: string | null } => !!p.name?.trim())
+    .filter((p): p is { name: string; variant: string | null; baroNumber: number | null } => !!p.name?.trim())
     .map((p, i) => {
       const slot = i + 1;
-      const number = BARO_MINIGAME_NUMBERS[p.variant ? `${key(p.name)}|${key(p.variant)}` : key(p.name)];
-      return number ? { slot, number } : { slot, name: p.variant ? `${p.name.trim()} (${p.variant.trim()})` : p.name.trim() };
+      if (p.baroNumber != null && Number.isInteger(p.baroNumber) && p.baroNumber > 0) return { slot, number: p.baroNumber };
+      return { slot, name: p.variant?.trim() ? `${p.name.trim()} (${p.variant.trim()})` : p.name.trim() };
     });
 }
 

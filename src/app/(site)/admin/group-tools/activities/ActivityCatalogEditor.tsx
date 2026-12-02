@@ -7,7 +7,7 @@ import { ACTIVITY_KINDS, CATALOG_MAX, SCORE_MODES, cleanCatalog, type ActivityKi
 import { saveActivityCatalog } from "../actions";
 
 /** 레크 · 미니게임 목록 편집 — 종류 탭마다 등록 · 수정 · 삭제(숨김) · 순서. 「저장」 을 눌러야 반영된다. */
-export type CatalogRow = { id: string | null; kind: ActivityKind; name: string; variants: string; default_minutes: string; score_mode: ScoreMode; points: string };
+export type CatalogRow = { id: string | null; kind: ActivityKind; name: string; variants: string; default_minutes: string; score_mode: ScoreMode; points: string; baro_number: string };
 type Row = CatalogRow & { key: number };
 
 export function ActivityCatalogEditor({ initial }: { initial: CatalogRow[] }) {
@@ -18,7 +18,7 @@ export function ActivityCatalogEditor({ initial }: { initial: CatalogRow[] }) {
   const [kind, setKind] = useState<ActivityKind>("recreation");
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
   const [pending, startTransition] = useTransition();
-  const plain = rows.map((r) => ({ id: r.id, kind: r.kind, name: r.name, variants: r.variants, default_minutes: r.default_minutes, score_mode: r.score_mode, points: r.points }));
+  const plain = rows.map((r) => ({ id: r.id, kind: r.kind, name: r.name, variants: r.variants, default_minutes: r.default_minutes, score_mode: r.score_mode, points: r.points, baro_number: r.kind === "minigame" ? r.baro_number : "" }));
   const dirty = JSON.stringify(plain) !== saved;
   const inKind = rows.filter((r) => r.kind === kind);
 
@@ -38,7 +38,7 @@ export function ActivityCatalogEditor({ initial }: { initial: CatalogRow[] }) {
     if (rows.length >= CATALOG_MAX) return setNote({ ok: false, text: `게임은 ${CATALOG_MAX}개까지 둘 수 있어요.` });
     setRows((cur) => {
       const last = cur.map((r, i) => (r.kind === kind ? i : -1)).reduce((m, i) => Math.max(m, i), -1);
-      const row: Row = { key: nextKey, id: null, kind, name: "", variants: "", default_minutes: "", score_mode: kind === "minigame" ? "points" : "winner", points: kind === "minigame" ? "15" : "5" };
+      const row: Row = { key: nextKey, id: null, kind, name: "", variants: "", default_minutes: "", score_mode: kind === "minigame" ? "points" : "winner", points: kind === "minigame" ? "15" : "5", baro_number: "" };
       return [...cur.slice(0, last + 1), row, ...cur.slice(last + 1)];
     });
     setNextKey(nextKey + 1);
@@ -58,7 +58,10 @@ export function ActivityCatalogEditor({ initial }: { initial: CatalogRow[] }) {
   return (
     <AdminCard title={`게임 ${rows.length}개`}>
       <AdminTabButtons label="종류" current={kind} onSelect={setKind} tabs={ACTIVITY_KINDS.map((k) => ({ key: k.key, label: k.label, count: rows.filter((r) => r.kind === k.key).length }))} />
-      <p className="mb-3 text-body-sm text-muted">{ACTIVITY_KINDS.find((k) => k.key === kind)?.hint}. 버전은 쉼표로 나눠 적어요(예: 한국영화, 방탈출 테마명, 라면명).</p>
+      <p className="mb-3 text-body-sm text-muted">
+        {ACTIVITY_KINDS.find((k) => k.key === kind)?.hint}. 버전은 쉼표로 나눠 적어요.
+        {kind === "minigame" && " 미니게임은 BAR-O 관리자 화면의 이름 · 번호와 똑같이 맞춰요 — BAR-O 로 불러갈 때 번호로 찾아요. 번호를 비우면 이름으로 찾아요."}
+      </p>
       <ol className="flex flex-col gap-3">
         {inKind.map((r, i) => (
           <li key={r.key} className="rounded-lg border border-border p-3">
@@ -67,10 +70,16 @@ export function ActivityCatalogEditor({ initial }: { initial: CatalogRow[] }) {
                 이름
                 <input value={r.name} onChange={(e) => patch(r.key, { name: e.target.value })} maxLength={40} className={`${adminInputClass} mt-1`} />
               </label>
-              <label className="text-body-sm text-muted md:col-span-2">
+              <label className={`text-body-sm text-muted ${r.kind === "minigame" ? "" : "md:col-span-2"}`}>
                 버전(선택)
                 <input value={r.variants} onChange={(e) => patch(r.key, { variants: e.target.value })} placeholder="쉼표로 나눠서" className={`${adminInputClass} mt-1`} />
               </label>
+              {r.kind === "minigame" && (
+                <label className="text-body-sm text-muted">
+                  BAR-O 번호
+                  <input value={r.baro_number} onChange={(e) => patch(r.key, { baro_number: e.target.value })} inputMode="numeric" className={`${adminInputClass} mt-1`} />
+                </label>
+              )}
               <label className="text-body-sm text-muted">
                 소요(분)
                 <input value={r.default_minutes} onChange={(e) => patch(r.key, { default_minutes: e.target.value })} inputMode="numeric" className={`${adminInputClass} mt-1`} />
@@ -93,7 +102,7 @@ export function ActivityCatalogEditor({ initial }: { initial: CatalogRow[] }) {
                   <input value={r.points} onChange={(e) => patch(r.key, { points: e.target.value })} inputMode="numeric" className={`${adminInputClass} mt-1 w-24`} />
                 </label>
               )}
-              <span className="flex-1 text-micro text-muted">{SCORE_MODES.find((m) => m.key === r.score_mode)?.hint}</span>
+              <span className="flex-1 text-micro text-muted">{r.score_mode === "points" ? `${r.points || "15"}문제 중 맞힌 수` : SCORE_MODES.find((m) => m.key === r.score_mode)?.hint}</span>
               <div className="flex gap-1">
                 <button type="button" onClick={() => move(r.key, -1)} disabled={i === 0} aria-label="위로" className={adminButtonClass("secondary")}>
                   ↑

@@ -128,6 +128,7 @@ const C = (over: Partial<CatalogItem>): CatalogItem => ({
   points: 5,
   idx: 0,
   hidden: false,
+  baro_number: null,
   ...over,
 });
 const stopGo = C({ id: "00000000-0000-4000-8000-000000000002", name: "스톱! 앤 고!", score_mode: "ranking", points: 0 });
@@ -183,14 +184,27 @@ test("단체 기록 정리 — 팀 수 밖 · 점수 범위 밖은 거르고, �
 test("목록 정리 · 기본 목록이 마이그레이션과 같다", () => {
   const ok = cleanCatalog([{ kind: "minigame", name: " 초성퀴즈 ", variants: "한국영화, 방탈출 테마명 / 라면명", default_minutes: "10", score_mode: "points", points: "" }]);
   assert.ok("items" in ok);
-  assert.deepEqual(ok.items[0], { kind: "minigame", name: "초성퀴즈", variants: ["한국영화", "방탈출 테마명", "라면명"], default_minutes: 10, score_mode: "points", points: 15 });
+  assert.deepEqual(ok.items[0], { kind: "minigame", name: "초성퀴즈", variants: ["한국영화", "방탈출 테마명", "라면명"], default_minutes: 10, score_mode: "points", points: 15, baro_number: null });
   assert.ok("error" in cleanCatalog([{ name: "a" }, { name: "A" }]));
   assert.ok("error" in cleanCatalog([{ name: "" }]));
+  // BAR-O 번호 — 미니게임만 받고, 두 줄에 같은 번호는 안 된다
+  const nb = cleanCatalog([
+    { kind: "minigame", name: "소리 퀴즈", baro_number: "3" },
+    { kind: "minigame", name: "새 게임", baro_number: "" },
+    { kind: "recreation", name: "목격! 기억!", baro_number: "9" },
+  ]);
+  assert.ok("items" in nb);
+  assert.deepEqual(nb.items.map((c) => c.baro_number), [3, null, null]);
+  assert.ok("error" in cleanCatalog([{ kind: "minigame", name: "a", baro_number: "3" }, { kind: "minigame", name: "b", baro_number: 3 }]));
+  assert.ok("error" in cleanCatalog([{ kind: "minigame", name: "a", baro_number: "0" }]));
+  assert.ok("error" in cleanCatalog([{ kind: "minigame", name: "a", baro_number: "1.5" }]));
 
   const res = cleanCatalog(DEFAULT_CATALOG);
   assert.ok("items" in res);
   assert.deepEqual(res.items, DEFAULT_CATALOG);
   const sql = migration("_group_timetable.sql");
-  for (const c of DEFAULT_CATALOG) assert.ok(sql.includes(`'${c.kind}', '${c.name}'`), c.name);
-  assert.ok(sql.includes(`'{"한국영화","방탈출 테마명","라면명"}'`));
+  for (const c of DEFAULT_CATALOG.filter((c) => c.kind === "recreation")) assert.ok(sql.includes(`'${c.kind}', '${c.name}'`), c.name);
+  // 미니게임은 BAR-O 맞추기 마이그레이션이 번호 · 채점 문제 수까지 정한다
+  const sync = migration("_minigame_baro_sync.sql");
+  for (const c of DEFAULT_CATALOG.filter((c) => c.kind === "minigame")) assert.ok(sync.includes(`('${c.name}', ${c.baro_number}, ${c.points})`), c.name);
 });
