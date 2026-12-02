@@ -104,6 +104,22 @@ export function isWeekdayTime(t: string): boolean {
   // 'HH:MM' 은 글자 순서가 곧 시간 순서라 문자열로 비교해도 된다.
   return HHMM.test(t) && t >= WEEKDAY_TIME_FIRST && t <= WEEKDAY_TIME_LAST;
 }
+/** 월~금에 고를 수 있는 시작 시간 전부 — 분을 자유롭게 넣으므로 09:30 부터 21:30 까지 1분마다. */
+const WEEKDAY_START_TIMES: readonly string[] = (() => {
+  const toMin = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+  const out: string[] = [];
+  for (let m = toMin(WEEKDAY_TIME_FIRST); m <= toMin(WEEKDAY_TIME_LAST); m++) {
+    out.push(`${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`);
+  }
+  return out;
+})();
+/**
+ * 그날 고를 수 있는 시작 시간 전부 — 토·일은 정해진 회차, 월~금은 09:30~21:30 의 1분마다.
+ * 이 중 하나도 고를 수 없으면 그날이 마감이다(견적 달력, 2026-12-02 대표님).
+ */
+export function startTimesOf(date: string): readonly string[] {
+  return hasFixedSlots(date) ? weekendTimesOf(date) : WEEKDAY_START_TIMES;
+}
 /** 그 토·일에 애프터파티를 이어갈 수 있는 회차 = 그날 마지막 회차(뒤에 다른 회차가 없다). */
 export function afterPartyWeekendTimeOf(date: string): string {
   const times = weekendTimesOf(date);

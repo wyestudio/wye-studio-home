@@ -41,6 +41,7 @@ import {
   isWeekdayTime,
   hasFixedSlots,
   normalizeOptions,
+  startTimesOf,
   unitPriceRange,
   won,
   overlapsBusy,
@@ -249,10 +250,10 @@ function QuoteFlowInner({ closures, busy, firstDate, hero, info, saved }: Props 
   // 종일 마감이거나, 막아 둔 구간 · 신청자가 있는 노말모드 회차와 겹치면 마감이다.
   const closedSlot = (d: string, t: string | null) =>
     closures.some((c) => c.date === d) || (t != null && overlapsBusy(busy, d, t, slotMinutes(d, t)));
-  // 토·일은 세 회차가 다 막히면 그날이 마감이다. 월~금은 시간을 자유롭게 고르므로 종일 마감만 본다.
+  // 그날 고를 수 있는 시작 시간이 하나도 없으면 마감이다 — 토·일은 회차가 다 막혔을 때,
+  // 월~금은 09:30~21:30 어느 분에 시작해도 다른 일정과 겹칠 때(2026-12-02 대표님).
   const dayClosed = (d: string) =>
-    closures.some((c) => c.date === d) ||
-    (hasFixedSlots(d) && weekendTimesOf(d).every((t) => closedSlot(d, t)));
+    closures.some((c) => c.date === d) || startTimesOf(d).every((t) => closedSlot(d, t));
 
   // ── 새로고침에도 견적 선택값 유지 ──
   // ⚠️ 이 화면이 열린 뒤 **바뀐 것이 있을 때만** 저장한다. 기본값으로 먼저 그려지는 첫
