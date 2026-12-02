@@ -3,7 +3,7 @@
 import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
 import { GROUP_KINDS } from "@/lib/groupBooking";
-import { leaderFormDef } from "@/lib/groupForms/leaderSchema";
+import { DISPLAY_NAME_MAX, leaderFormDef } from "@/lib/groupForms/leaderSchema";
 import { OTHER, otherKey, type Question } from "@/lib/groupForms/schema";
 import { cleanText, cleanValue, otherError, pickedOther, questionError, type Answers } from "@/lib/groupForms/validate";
 import type { LeaderPrefill } from "@/lib/groupLeader";
@@ -114,8 +114,8 @@ export function LeaderForm({
     const a: Answers = { headcount: String(prefill.headcount) };
     if (prefill.groupName) {
       a.groupName = prefill.groupName;
-      // 화면 표시 모임명 — 모임 이름이 24자 이하면 미리 채운다.
-      if (Array.from(prefill.groupName).length <= 24) a.display = prefill.groupName;
+      // 화면 표시 모임명 — 모임 이름이 한도(DISPLAY_NAME_MAX) 이하면 미리 채운다.
+      if (Array.from(prefill.groupName).length <= DISPLAY_NAME_MAX) a.display = prefill.groupName;
     }
     const kind = kindLabel(prefill.groupKind);
     if (kind) {
@@ -138,10 +138,10 @@ export function LeaderForm({
   /** 미리 채운 값 + 확인 화면에서 고친 값. */
   const merged = (): Answers => {
     const a = { ...initial(), ...draft };
-    // 모임 이름을 고쳤으면 화면 표시 모임명도 새 이름으로 미리 채운다(24자 이하일 때).
+    // 모임 이름을 고쳤으면 화면 표시 모임명도 새 이름으로 미리 채운다(한도 이하일 때).
     if (!previous && typeof draft.groupName === "string") {
       const name = draft.groupName.trim();
-      if (Array.from(name).length <= 24) a.display = name;
+      if (Array.from(name).length <= DISPLAY_NAME_MAX) a.display = name;
       else delete a.display;
     }
     return a;

@@ -17,6 +17,9 @@ import type { FormDef, Question } from "@/lib/groupForms/schema";
 
 export const LEADER_VERSION = 1;
 
+/** 화면 표시 모임명 최대 글자 수. DB 제약(group_booking_inquiries.display_name) · submit_group_leader_form() 과 같은 값이다. */
+export const DISPLAY_NAME_MAX = 25;
+
 /** 견적에서 받은 값. 모임 성격의 선택지는 견적 화면과 같은 목록(GROUP_KINDS)을 쓴다 — 기존 값과 어긋나지 않게. */
 export const LEADER_BASE: readonly Question[] = [
   {
@@ -314,7 +317,7 @@ export const LEADER_QUESTIONS: readonly Question[] = [
     ph: "예) 방사모 10월 정모",
     type: "text",
     required: true,
-    max: 24,
+    max: DISPLAY_NAME_MAX,
     free: true,
     section: "커스터마이징",
   },
