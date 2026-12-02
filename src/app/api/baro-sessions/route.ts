@@ -124,7 +124,7 @@ async function groupDetail(g: GroupRow, date: string, origin: string) {
     supabase.from("group_nametag_states").select("state").eq("inquiry_id", g.id).maybeSingle(),
     supabase
       .from("group_activities")
-      .select("idx, variant, group_activity_catalog(name)")
+      .select("idx, variant, group_activity_catalog(name, baro_number)")
       .eq("inquiry_id", g.id)
       .eq("kind", "minigame")
       .order("idx"),
@@ -139,11 +139,12 @@ async function groupDetail(g: GroupRow, date: string, origin: string) {
   const teamMode = isBaroTeamMode(g.baro_team_mode) ? g.baro_team_mode : "draw";
   const preset = teamMode === "preset" ? baroTeams(people, saved) : null;
 
-  type ActRow = { variant: string | null; group_activity_catalog: { name: string } | { name: string }[] | null };
+  type CatRef = { name: string; baro_number: number | null };
+  type ActRow = { variant: string | null; group_activity_catalog: CatRef | CatRef[] | null };
   const minigames = baroMinigames(
     ((acts.data ?? []) as unknown as ActRow[]).map((a) => {
       const c = Array.isArray(a.group_activity_catalog) ? a.group_activity_catalog[0] : a.group_activity_catalog;
-      return { name: c?.name ?? null, variant: a.variant };
+      return { name: c?.name ?? null, variant: a.variant, baroNumber: c?.baro_number ?? null };
     })
   );
 

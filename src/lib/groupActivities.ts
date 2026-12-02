@@ -1,7 +1,7 @@
 /**
  * 레크리에이션 · 미니게임 목록과 단체별 기록(2026-11-30 대표님).
  *
- *   목록(group_activity_catalog)   종류(레크 / 미니게임) · 이름 · 버전(초성퀴즈의 한국영화 · 방탈출 테마명 · 라면명) · 기본 소요 · 점수 방식
+ *   목록(group_activity_catalog)   종류(레크 / 미니게임) · 이름 · 버전 · 기본 소요 · 점수 방식 · BAR-O 번호(미니게임)
  *   기록(group_activities)         단체마다 고른 게임과 결과. 레크 2칸(레크 옵션 단체) · 미니게임 2칸이 기본이고 자유롭게 늘리고 뺀다
  *
  * 점수 방식(대표님):
@@ -11,6 +11,9 @@
  *   custom   자유 점수 — 팀별로 적는다(너도?! 나도?! 최속 3 + 최다 득표 5 같은 것)
  *
  * 결과는 리포트의 게임 열 · 점수표로 간다(groupReport). 팀은 팀 편성 탭의 순서(0 부터)로 가리킨다.
+ *
+ * 미니게임은 BAR-O(현장 앱) 라이브러리와 **한 줄씩 같은 이름**으로 둔다(2026-12-02 대표님). BAR-O 에 게임이 생기거나
+ * 이름이 바뀌면 어드민 목록 화면에서 이름 · BAR-O 번호를 맞춘다 — BAR-O 로 보낼 때 그 번호를 쓴다(baroGroup.ts).
  *
  * ⚠️ 이 파일은 "use client" 화면도 import 한다 — 감출 값을 적지 않는다. 순수 함수 · 상수만 둔다.
  */
@@ -51,6 +54,8 @@ export type CatalogItem = {
   points: number;
   idx: number;
   hidden: boolean;
+  /** BAR-O 미니게임 번호(BAR-O 관리자 화면의 번호). 미니게임만, 모르면 null — 그때는 이름으로 보낸다. */
+  baro_number: number | null;
 };
 export type CatalogInput = Omit<CatalogItem, "id" | "idx" | "hidden">;
 
@@ -171,12 +176,14 @@ const chars = (s: string) => Array.from(s).length;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 export const CATALOG_MAX = 40;
+export const BARO_NUMBER_MAX = 999;
 
 export function cleanCatalog(raw: unknown): { items: CatalogInput[] } | { error: string } {
   if (!Array.isArray(raw)) return { error: "목록을 읽지 못했습니다." };
   if (raw.length > CATALOG_MAX) return { error: `게임은 ${CATALOG_MAX}개까지 둘 수 있어요.` };
   const items: CatalogInput[] = [];
   const names = new Set<string>();
+  const baroNumbers = new Map<number, string>();
   for (const [i, r] of raw.entries()) {
     const o = (r ?? {}) as Record<string, unknown>;
     const name = line(o.name);
@@ -196,7 +203,11 @@ export function cleanCatalog(raw: unknown): { items: CatalogInput[] } | { error:
     const pRaw = o.points === "" || o.points == null ? null : Number(o.points);
     const points = pRaw == null ? (score_mode === "points" ? QUESTION_COUNT_DEFAULT : WINNER_POINTS_DEFAULT) : pRaw;
     if (!(Number.isInteger(points) && points >= 0 && points <= CUSTOM_POINTS_MAX)) return { error: `「${name}」 점수는 0~${CUSTOM_POINTS_MAX} 정수로 적어주세요.` };
-    items.push({ kind, name, variants, default_minutes: dm, score_mode, points });
+    const bRaw = kind !== "minigame" || o.baro_number === "" || o.baro_number == null ? null : Number(o.baro_number);
+    if (bRaw != null && !(Number.isInteger(bRaw) && bRaw >= 1 && bRaw <= BARO_NUMBER_MAX)) return { error: `「${name}」 BAR-O 번호는 1~${BARO_NUMBER_MAX} 정수로 적어주세요.` };
+    if (bRaw != null && baroNumbers.has(bRaw)) return { error: `BAR-O 번호 ${bRaw} 이 「${baroNumbers.get(bRaw)}」 · 「${name}」 두 곳에 있어요.` };
+    if (bRaw != null) baroNumbers.set(bRaw, name);
+    items.push({ kind, name, variants, default_minutes: dm, score_mode, points, baro_number: bRaw });
   }
   return { items };
 }
@@ -246,26 +257,32 @@ export function cleanActivities(raw: unknown, catalog: readonly CatalogItem[], t
 
 // ── 기본 목록(2026-11-30 대표님) ─────────────────────────────────
 
-const cat = (kind: ActivityKind, name: string, score_mode: ScoreMode, points: number, default_minutes: number | null = null, variants: string[] = []): CatalogInput => ({
+const cat = (kind: ActivityKind, name: string, score_mode: ScoreMode, points: number, default_minutes: number | null = null, baro_number: number | null = null): CatalogInput => ({
   kind,
   name,
-  variants,
+  variants: [],
   default_minutes,
   score_mode,
   points,
+  baro_number,
 });
 
-/** 마이그레이션(group_timetable)이 넣는 값과 **이름까지 같다**(테스트가 대조한다). */
+/**
+ * 마이그레이션(group_timetable → minigame_baro_sync)을 거친 뒤의 목록과 **이름까지 같다**(테스트가 대조한다).
+ * 미니게임은 BAR-O 운영 라이브러리 2026-12-02 그대로 — 번호 · 이름 · 채점 문제 수(상식 퀴즈만 16).
+ */
 export const DEFAULT_CATALOG: readonly CatalogInput[] = [
   cat("recreation", "목격! 기억!", "winner", 5, 12),
   cat("recreation", "너도?! 나도?!", "custom", 0, 10),
   cat("recreation", "스톱! 앤 고!", "ranking", 0, 15),
   cat("recreation", "첫인상 빙고", "winner", 0, 15),
-  cat("minigame", "캐릭터 퀴즈", "points", 15, 10),
-  cat("minigame", "상식 퀴즈", "points", 15, 10),
-  cat("minigame", "초성퀴즈", "points", 15, 10, ["한국영화", "방탈출 테마명", "라면명"]),
-  cat("minigame", "브랜드 로고 맞추기", "points", 15, 10),
-  cat("minigame", "소리퀴즈", "points", 15, 10),
+  cat("minigame", "캐릭터 퀴즈", "points", 15, 10, 1),
+  cat("minigame", "상식 퀴즈", "points", 16, 10, 2),
+  cat("minigame", "소리 퀴즈", "points", 15, 10, 3),
+  cat("minigame", "한국 영화 초성 퀴즈", "points", 15, 10, 4),
+  cat("minigame", "라면 초성 퀴즈", "points", 15, 10, 5),
+  cat("minigame", "브랜드 조각 퀴즈", "points", 15, 10, 6),
+  cat("minigame", "방탈출 테마 초성 퀴즈", "points", 15, 10, 7),
 ];
 
 /** 처음 보여줄 칸 — 레크 옵션이 있으면 레크 2칸, 미니게임은 항상 2칸. */

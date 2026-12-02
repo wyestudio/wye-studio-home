@@ -3,26 +3,22 @@ import { test } from "node:test";
 import { baroMinigames, baroTeams } from "@/lib/baroGroup";
 import { DEFAULT_CATALOG } from "@/lib/groupActivities";
 
-test("기본 카탈로그의 미니게임은 전부 BAR-O 번호로 간다", () => {
-  const picks = DEFAULT_CATALOG.filter((c) => c.kind === "minigame").flatMap((c): { name: string; variant: string | null }[] =>
-    c.variants.length ? c.variants.map((v) => ({ name: c.name, variant: v })) : [{ name: c.name, variant: null }]
-  );
-  const out = baroMinigames(picks);
-  assert.equal(out.length, 7);
-  assert.ok(out.every((m) => "number" in m), JSON.stringify(out));
+test("기본 카탈로그의 미니게임은 BAR-O 번호 1~7 을 하나씩 갖는다", () => {
+  const mini = DEFAULT_CATALOG.filter((c) => c.kind === "minigame");
+  const out = baroMinigames(mini.map((c) => ({ name: c.name, variant: null, baroNumber: c.baro_number })));
   assert.deepEqual(
-    out.map((m) => ("number" in m ? m.number : 0)).sort(),
+    out.map((m) => ("number" in m ? m.number : 0)),
     [1, 2, 3, 4, 5, 6, 7]
   );
 });
 
-test("고르지 않은 칸은 빼고 순서대로 slot 을 매긴다 · 모르는 게임은 이름으로", () => {
+test("고르지 않은 칸은 빼고 순서대로 slot 을 매긴다 · 번호가 없으면 이름으로", () => {
   assert.deepEqual(
     baroMinigames([
-      { name: null, variant: null },
-      { name: "상식 퀴즈", variant: null },
-      { name: "새 게임", variant: "버전A" },
-      { name: "초성퀴즈", variant: null },
+      { name: null, variant: null, baroNumber: 2 },
+      { name: "상식 퀴즈", variant: null, baroNumber: 2 },
+      { name: "새 게임", variant: "버전A", baroNumber: null },
+      { name: "초성퀴즈", variant: null, baroNumber: null },
     ]),
     [
       { slot: 1, number: 2 },
