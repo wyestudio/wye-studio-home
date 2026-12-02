@@ -9,14 +9,20 @@ import { recordSessionScriptRun } from "../../../sessions/[id]/scriptActions";
 
 /**
  * 진행 모드 화면 — 한 번에 한 블록. 큰 글자 세로 스크롤, 예상 소요에 맞춰 자동으로 내려가고 본문을 누르면 멈춘다(다시 누르면 재생).
- * 손으로 넘기면 자동 스크롤은 멈춘다. 「다음 ▶」 을 누르면 그 블록의 실제 소요가 저장된다(타임테이블 실제 시간의 재료).
+ * 손으로 넘기면 자동 스크롤은 멈춘다. 자동 스크롤 속도는 발의 − / + 로 예상 시간 기준 0.5×~3× (2026-12-03 대표님).
+ * 「다음 ▶」 을 누르면 그 블록의 실제 소요가 저장된다(타임테이블 실제 시간의 재료).
  * 타이머 줄은 버튼 — 누르면 큰 카운트다운. 스포일러는 흐리게, 누르면 보인다. 비어 있는 치환값은 노란 칸 — 누르면 채운다.
  * 화면이 꺼지지 않게(Wake Lock) · 새로고침해도 자리가 남게(localStorage).
  */
 type LiveStep = { kind: StepKind; text: string; seconds: number | null };
 type LiveBlock = { code: string; variant: string | null; title: string; stage: StageKey; seconds: number; steps: LiveStep[] };
 
-type Persist = { index: number; blockStart: number; scriptStart: number | null; liveVars: Record<string, string>; font: number };
+// speed 는 나중에 더한 값이라 옛 저장분에는 없다 — 없으면 1×.
+type Persist = { index: number; blockStart: number; scriptStart: number | null; liveVars: Record<string, string>; font: number; speed?: number };
+
+/** 자동 스크롤 배속 — 1× 가 「블록 예상 시간에 본문 끝까지」. − / + 로 한 칸씩 옮긴다. */
+const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3] as const;
+const speedLabel = (s: number) => `${s}×`;
 const key = (id: string) => `wye-script-live:${id}`; // 단체 · 회차 id 는 서로 겹치지 않는다(uuid)
 const load = (id: string): Persist | null => {
   try {
@@ -47,6 +53,7 @@ export function ScriptLive({ id, blocks, runCount, kind = "group" }: { id: strin
   const [scriptStart, setScriptStart] = useState<number | null>(null);
   const [liveVars, setLiveVars] = useState<Record<string, string>>({});
   const [font, setFont] = useState(1.25);
+  const [speed, setSpeed] = useState(1);
   const [playing, setPlaying] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const [revealed, setRevealed] = useState<Set<string>>(new Set());
@@ -65,14 +72,15 @@ export function ScriptLive({ id, blocks, runCount, kind = "group" }: { id: strin
         setScriptStart(p.scriptStart);
         setLiveVars(p.liveVars ?? {});
         setFont(p.font || 1.25);
+        setSpeed(SPEEDS.find((s) => s === p.speed) ?? 1);
       }
       setHydrated(true);
     }, 0);
     return () => clearTimeout(t);
   }, [id, blocks.length]);
   useEffect(() => {
-    if (hydrated) save(id, { index, blockStart, scriptStart, liveVars, font });
-  }, [id, index, blockStart, scriptStart, liveVars, font, hydrated]);
+    if (hydrated) save(id, { index, blockStart, scriptStart, liveVars, font, speed });
+  }, [id, index, blockStart, scriptStart, liveVars, font, speed, hydrated]);
 
   // 시계 · 타이머
   useEffect(() => {
@@ -91,24 +99,33 @@ export function ScriptLive({ id, blocks, runCount, kind = "group" }: { id: strin
   }, [index]);
 
   const block = blocks[index];
-  // 자동 스크롤 — 블록 예상 시간에 맞춰 본문 끝까지. 손으로 스크롤하면 멈춘다(onWheel · onTouchMove).
+  // 자동 스크롤 — 블록 예상 시간에 맞춰 본문 끝까지(× 배속). 손으로 스크롤하면 멈춘다(onWheel · onTouchMove).
+  // 위치를 소수로 따로 쌓는다 — 느린 배속은 한 프레임에 1px 도 안 움직여서, scrollTop 에 바로 더하면
+  // 브라우저가 정수로 버려 멈춰 버린다. 실제 위치가 쌓은 값과 2px 넘게 어긋나면(글자 크기 변경 등) 실제 위치를 따른다.
   useEffect(() => {
     if (!playing || !block) return;
     let raf = 0;
     let last = 0;
+    let pos = bodyRef.current?.scrollTop ?? 0;
     const loop = (t: number) => {
       const el = bodyRef.current;
       if (el) {
         const dt = last ? (t - last) / 1000 : 0;
         last = t;
+        if (Math.abs(el.scrollTop - pos) > 2) pos = el.scrollTop;
         const range = el.scrollHeight - el.clientHeight;
-        if (range > 0 && block.seconds > 0) el.scrollTop += (range / block.seconds) * dt;
+        if (range > 0 && block.seconds > 0) {
+          pos = Math.min(range, pos + (range / block.seconds) * speed * dt);
+          el.scrollTop = pos;
+        }
       }
       raf = requestAnimationFrame(loop);
     };
     raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);
-  }, [playing, block]);
+  }, [playing, block, speed]);
+  const shiftSpeed = (dir: -1 | 1) =>
+    setSpeed((s) => SPEEDS[Math.min(SPEEDS.length - 1, Math.max(0, SPEEDS.findIndex((x) => x === s) + dir))] ?? 1);
 
   const go = (next: number, record: boolean) => {
     if (next < 0 || next >= blocks.length) return;
@@ -237,7 +254,13 @@ export function ScriptLive({ id, blocks, runCount, kind = "group" }: { id: strin
             </div>
           );
         })}
-        <p className="mt-4 text-center text-body-sm text-muted">{playing ? "자동으로 내려가는 중 — 화면을 누르면 멈춰요" : "화면을 누르면 예상 시간에 맞춰 자동으로 내려가요"}</p>
+        <p className="mt-4 text-center text-body-sm text-muted">
+          {playing
+            ? `자동으로 내려가는 중${speed === 1 ? "" : ` (${speedLabel(speed)})`} — 화면을 누르면 멈춰요`
+            : speed === 1
+              ? "화면을 누르면 예상 시간에 맞춰 자동으로 내려가요"
+              : `화면을 누르면 예상 시간의 ${speedLabel(speed)} 속도로 자동으로 내려가요`}
+        </p>
       </div>
 
       {/* 발 — 이전 · 다음 · 글자 크기 */}
@@ -248,6 +271,24 @@ export function ScriptLive({ id, blocks, runCount, kind = "group" }: { id: strin
         <button type="button" onClick={() => setPlaying((p) => !p)} className={adminButtonClass("secondary")} aria-pressed={playing}>
           {playing ? "⏸ 일시정지" : "▶ 자동 스크롤"}
         </button>
+        {/* 자동 스크롤 속도 — 멈춰 있을 때도 미리 고를 수 있다. 가운데 값을 누르면 1× 로 */}
+        <div className="flex items-center gap-1" role="group" aria-label="자동 스크롤 속도">
+          <button type="button" onClick={() => shiftSpeed(-1)} disabled={speed === SPEEDS[0]} className={adminButtonClass("secondary")} aria-label="자동 스크롤 느리게">
+            −
+          </button>
+          <button
+            type="button"
+            onClick={() => setSpeed(1)}
+            className="inline-flex min-h-11 min-w-16 items-center justify-center rounded-lg px-2 text-body-sm font-semibold tabular-nums text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+            aria-label={speed === 1 ? "자동 스크롤 속도 1×" : `자동 스크롤 속도 ${speedLabel(speed)} — 누르면 1× 로`}
+            data-speed={speed}
+          >
+            속도 {speedLabel(speed)}
+          </button>
+          <button type="button" onClick={() => shiftSpeed(1)} disabled={speed === SPEEDS[SPEEDS.length - 1]} className={adminButtonClass("secondary")} aria-label="자동 스크롤 빠르게">
+            +
+          </button>
+        </div>
         <span className="flex-1" />
         <button type="button" onClick={() => setFont((f) => Math.max(0.9, f - 0.15))} className={adminButtonClass("secondary")} aria-label="글자 작게">
           A−
