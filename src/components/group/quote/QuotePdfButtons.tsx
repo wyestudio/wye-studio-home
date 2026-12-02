@@ -31,7 +31,12 @@ const MM = 96 / 25.4;
 /** 위 12mm · 아래 10mm 여백 안에 들어가야 한다 */
 const CONTENT_H = A4_H - 22 * MM;
 
-export function QuotePdfButtons({ input }: { input: QuoteDocInput }) {
+/**
+ * place — 방문 기록에 남길 자리(2026-12-02 대표님). 신청서 · 완료 화면은 가려진 영역(data-clarity-mask)이라
+ * 버튼 글자가 기록에 안 남는다 — 그래서 data-track 으로 「견적서 받기 (기본) · 신청 전」 처럼 이름을 직접 단다.
+ * 개인정보가 들어가지 않는 고정 글자만 쓴다.
+ */
+export function QuotePdfButtons({ input, place }: { input: QuoteDocInput; place: "신청 전" | "신청 완료" }) {
   const [mode, setMode] = useState<QuoteDocMode | null>(null);
   const [error, setError] = useState("");
   const sheetRef = useRef<HTMLDivElement>(null);
@@ -93,6 +98,7 @@ export function QuotePdfButtons({ input }: { input: QuoteDocInput }) {
             key={b.m}
             type="button"
             disabled={busy}
+            data-track={`견적서 받기 (${b.label}) · ${place}`}
             onClick={() => {
               setError("");
               setMode(b.m);
