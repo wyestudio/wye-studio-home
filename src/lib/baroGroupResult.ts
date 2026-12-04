@@ -159,3 +159,35 @@ export function minigameScores(game: BaroResultMinigame, teamCount: number): Rec
   }
   return scores;
 }
+
+const nickKey = (s: string) => s.normalize("NFC").replace(/\s+/g, "").toLowerCase();
+
+/**
+ * BAR-O 팀(팀명 · 닉네임) → 홈페이지 팀 편성(팀명 · 구호 · 참가자 id). 팀 순서는 자리 순서(A = 1팀)라 미니게임 점수 칸과 맞는다.
+ * 팀원은 설문 닉네임으로 찾는다(띄어쓰기 · 대소문자 무시, 같은 닉네임이 둘이면 설문 순서대로 한 명씩).
+ * 현장에서 바꾼 닉네임처럼 못 찾은 이름은 unmatched 로, BAR-O 어느 팀에도 없는 참가자 수는 left 로 돌려준다.
+ * 팀명이 자리 이름 그대로(A)면 비워 둔다 — 홈페이지가 「1팀」 으로 보여 준다. 구호는 BAR-O 에 없어 같은 자리의 기존 구호를 둔다.
+ */
+export function baroTeamsToHome(
+  teams: readonly BaroResultTeam[],
+  people: readonly { id: string; nick: string }[],
+  prevSlogans: readonly string[],
+  nameMax: number
+): { teams: { name: string; slogan: string; members: string[] }[]; unmatched: string[]; left: number } {
+  const pool = people.map((p) => ({ id: p.id, key: nickKey(p.nick), used: false }));
+  const unmatched: string[] = [];
+  const sorted = [...teams].sort((a, b) => (seatIndex(a.seat) ?? 99) - (seatIndex(b.seat) ?? 99) || a.seat.localeCompare(b.seat));
+  const out = sorted.map((t, i) => {
+    const members: string[] = [];
+    for (const nick of t.members) {
+      const hit = pool.find((p) => !p.used && p.key === nickKey(nick));
+      if (hit) {
+        hit.used = true;
+        members.push(hit.id);
+      } else unmatched.push(nick);
+    }
+    const name = t.name.trim() === t.seat ? "" : [...t.name.trim()].slice(0, nameMax).join("");
+    return { name, slogan: prevSlogans[i] ?? "", members };
+  });
+  return { teams: out, unmatched, left: pool.filter((p) => !p.used).length };
+}

@@ -53,7 +53,7 @@ import { REPORT_DEFAULTS_KEY, cleanReportDefaults } from "@/lib/groupToolRules";
 import { NAMETAG_BUCKET, NAMETAG_FILE, cleanNametagState, nametagRoster, type NametagPerson, type NametagState } from "@/lib/groupNametag";
 import { charCount, cleanLine } from "@/lib/textClean";
 import { BARO_TIMER_MAX, isBaroTeamMode } from "@/lib/baroGroup";
-import { minigameScores, readBaroGroupResult } from "@/lib/baroGroupResult";
+import { baroTeamsToHome, minigameScores, readBaroGroupResult } from "@/lib/baroGroupResult";
 
 /**
  * 단체 예약 운영 — 등록 · 입금 확인 · 일정 변경 · 취소 · 금액(관리자 개편 4단계).
@@ -1646,6 +1646,41 @@ export async function applyBaroMinigames(input: { id: string; runId: string }): 
     return { success: true, message: `미니게임 ${done}개에 맞힌 수를 넣었습니다.${missing.length ? ` 타임테이블에 없는 게임: ${missing.join(" · ")}.` : ""}${mismatch}` };
   } catch (err) {
     return toActionError(err, "넣지 못했습니다.");
+  }
+}
+
+/**
+ * 현장 결과(BAR-O) → 팀 편성. BAR-O 의 팀명 · 팀원으로 편성을 통째로 바꾼다(자리 순서 A = 1팀, 팀원은 설문 닉네임으로 찾는다).
+ * 구호는 BAR-O 에 없어 같은 순서 팀의 기존 구호를 둔다. 못 찾은 닉네임 · 남은 참가자 수는 결과 문구로 알린다.
+ */
+export async function applyBaroTeams(input: { id: string; runId: string }): Promise<ActionResult> {
+  try {
+    const { supabase, group } = await open(input.id);
+    if (group.cancelled_at) return { error: "취소된 단체입니다." };
+    const [{ data: row, error: rErr }, people, savedTeams] = await Promise.all([
+      supabase.from("group_baro_results").select("payload").eq("run_id", input.runId).eq("inquiry_id", input.id).maybeSingle(),
+      loadTeamPeople(input.id),
+      loadSavedTeams(input.id),
+    ]);
+    if (rErr) return { error: rErr.message };
+    const result = readBaroGroupResult((row as { payload?: unknown } | null)?.payload);
+    if (!result) return { error: "현장 결과를 찾지 못했습니다." };
+    if (result.teams.length > TEAM_MAX) return { error: `BAR-O 가 ${result.teams.length}팀이에요 — 홈페이지 팀 편성은 ${TEAM_MAX}팀까지입니다.` };
+    const { teams, unmatched, left } = baroTeamsToHome(result.teams, people, (savedTeams ?? []).map((t) => t.slogan), TEAM_NAME_MAX);
+    const payload = teams.map((t) => ({ name: cleanLine(t.name), slogan: cleanLine(t.slogan), members: t.members }));
+    const { error } = await supabase.rpc("admin_save_group_teams", { p_inquiry_id: input.id, p_teams: payload });
+    if (error) return { error: error.message };
+    refresh(input.id);
+    const notes = [
+      unmatched.length ? `설문에 없는 닉네임 ${unmatched.length}명(${unmatched.slice(0, 5).join(" · ")}${unmatched.length > 5 ? " …" : ""})` : "",
+      left ? `BAR-O 팀에 없는 설문 참가자 ${left}명` : "",
+    ].filter(Boolean);
+    return {
+      success: true,
+      message: `BAR-O 팀 ${teams.length}개로 팀 편성을 저장했습니다.${notes.length ? ` ${notes.join(" · ")} — 팀 편성 탭에서 확인해 주세요.` : ""}`,
+    };
+  } catch (err) {
+    return toActionError(err, "저장에 실패했습니다.");
   }
 }
 
