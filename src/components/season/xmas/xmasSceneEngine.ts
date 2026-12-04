@@ -1,4 +1,5 @@
 import type { MascotId } from "@/lib/mascots";
+import { trackEvent } from "@/lib/visitTrack";
 import { PARTS, RIDGE, type HillId, type PartInfo } from "./xmasSceneParts";
 
 /**
@@ -203,6 +204,8 @@ const game = {
   ball: { u: 0.5, g: 0, rot: 0 },
   vx: 0,
   used: false,
+  /** 방문 기록에 「눈덩이를 굴려 봄」 을 남겼나 — 새로 고칠 때까지 한 번만(어드민 「방문 분석」 의 놀이 칸) */
+  rolled: false,
   quiet: 0,
   timer: 0,
 };
@@ -587,6 +590,7 @@ export function mountXmasScene(
       const q = { u: b.u, st: Math.floor(Math.random() * PLAY.baby.n), flip: Math.random() < 0.5 ? 1 : 0 } as { u: number; st: number; flip: number; el?: HTMLElement };
       babies.push(q);
       addBaby(q, true);
+      trackEvent("snowman_made");
       while (babies.length > R.max) {
         const old = babies.shift()?.el; // 너무 많아지면 가장 먼저 만든 것부터 녹는다
         if (old) {
@@ -640,6 +644,10 @@ export function mountXmasScene(
       game.ball.rot += (sway / (Math.PI * diameter())) * 360;
       idle = sway = 0;
       game.used = true;
+      if (!game.rolled) {
+        game.rolled = true;
+        trackEvent("snowball_roll");
+      }
       hush();
       ballEl.classList.remove("xmas-sc-in");
       ballEl.classList.add("xmas-sc-grab");
@@ -743,6 +751,8 @@ export function mountXmasScene(
       sw.vel = clamp(sw.vel, -260, 260);
       // 끌거나 흔들지 않고 누르기만 했다 — 이 캐릭터를 커서 캐릭터로 고른다
       if (moved < 6 && e.type === "pointerup") opts.onSelect(sw.id);
+      // 잡고 흔들었다 — 커서는 안 바뀌지만 "갖고 놀았다" 는 남긴다(휴대폰은 이것만 된다)
+      else if (moved >= 6) trackEvent("mascot_drag", { sectionLabel: sw.id });
     };
     sw.hit.addEventListener("pointerup", up);
     sw.hit.addEventListener("pointercancel", up);
@@ -791,6 +801,7 @@ export function mountXmasScene(
       sleigh.pid = -1;
       sleigh.grab = false;
       if (sleigh.moved < 6 && e.type === "pointerup") opts.onSelect("is");
+      else if (sleigh.moved >= 6) trackEvent("mascot_drag", { sectionLabel: "is" });
     };
     hit.addEventListener("pointerup", up);
     hit.addEventListener("pointercancel", up);

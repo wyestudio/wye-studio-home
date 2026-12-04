@@ -123,7 +123,8 @@ const SKIP_PATH = /^\/(site-gate|internal)(\/|-|$)/;
 function push(e: Omit<Queued, "t">) {
   if (!enabled) return;
   if (SKIP_PATH.test(window.location.pathname)) return;
-  const key = `${e.kind}|${e.name}|${e.path}`;
+  // sectionLabel 까지 본다 — 우쥬를 흔들고 곧바로 케이프를 흔든 것은 연타가 아니다(마스코트 · 단체 섹션)
+  const key = `${e.kind}|${e.name}|${e.path}|${String(e.meta?.sectionLabel ?? "")}`;
   const now = Date.now();
   for (const [k, t] of recent) if (now - t >= DEDUPE_MS) recent.delete(k);
   if (recent.has(key)) return;

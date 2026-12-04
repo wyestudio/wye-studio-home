@@ -3,7 +3,8 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { Chevron } from "@/components/ui/Chevron";
 import { withBack } from "@/lib/adminBack";
 import { STAFF_PARAM, StaffToggle, wantsStaff } from "@/components/admin/StaffToggle";
-import { CLARITY_URL, STAGE_LABEL, STAGE_TAG, ago, pageLabel, visitorTag } from "../visitors/visitLabels";
+import { CLARITY_URL, STAGE_LABEL, STAGE_TAG, ago, mascotName, pageLabel, visitorTag } from "../visitors/visitLabels";
+import { getPlayReport } from "./playReport";
 import {
   Bar,
   DAY_MS,
@@ -81,6 +82,7 @@ const JUMPS = [
   { id: "funnel", label: "단계" },
   { id: "exit", label: "이탈" },
   { id: "click", label: "클릭" },
+  { id: "play", label: "놀이" },
   { id: "people", label: "방문자" },
 ];
 
@@ -104,11 +106,12 @@ export default async function AdminInsightsPage({
   const iso = (ms: number) => new Date(ms).toISOString();
 
   const supabase = createAdminClient();
-  const [curRes, prevRes, recentRes, themesRes] = await Promise.all([
+  const [curRes, prevRes, recentRes, themesRes, play] = await Promise.all([
     supabase.rpc("admin_visit_overview", { p_since: iso(w.from), p_until: iso(w.to), p_internal: mine }),
     supabase.rpc("admin_visit_overview", { p_since: iso(w.prevFrom), p_until: iso(w.prevTo ?? w.from), p_internal: mine }),
     supabase.rpc("admin_visitor_list", { p_since: iso(w.from), p_filter: "all", p_limit: 6, p_offset: 0, p_internal: mine }),
     supabase.from("themes").select("slug, name, variant_label"),
+    getPlayReport(supabase, iso(w.from), iso(w.to), mine),
   ]);
 
   if (curRes.error) {
@@ -415,6 +418,74 @@ export default async function AdminInsightsPage({
               </div>
             )}
           </Panel>
+        </Section>
+
+        {/* ── 놀이: 홈 마스코트 · 눈사람 만들기 (playReport.ts) ── */}
+        <Section id="play" title="마스코트 · 눈사람 놀이">
+          {!play ? (
+            <Panel>
+              <p className="py-4 text-center text-body-sm text-muted">놀이 기록을 불러올 수 없습니다.</p>
+            </Panel>
+          ) : (
+            <div className="grid gap-3 md:grid-cols-2">
+              <Panel title="홈 마스코트">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-body-sm">
+                    <thead className="text-left text-label text-muted">
+                      <tr>
+                        <th className="pb-2 pr-3 font-normal">마스코트</th>
+                        <th className="pb-2 pr-3 text-right font-normal">눌러서 커서로 고름</th>
+                        <th className="pb-2 text-right font-normal">잡고 놂</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {play.mascots.map((m) => (
+                        <tr key={m.id} className="border-t border-border/50">
+                          <td className="py-2.5 pr-3 font-semibold">{mascotName(m.id)}</td>
+                          <td className="whitespace-nowrap py-2.5 pr-3 text-right tabular-nums">
+                            {m.select.people}명<span className="ml-1.5 text-muted">{m.select.times}번</span>
+                          </td>
+                          <td className="whitespace-nowrap py-2.5 text-right tabular-nums">
+                            {m.play.people}명<span className="ml-1.5 text-muted">{m.play.times}번</span>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <p className="mt-3 text-body-sm text-muted">
+                  잡고 놂 — 평소 홈은 끌어서 던진 것, 크리스마스 홈은 우쥬 · 케이프를 흔들거나 이스의 썰매를 옮긴 것.
+                </p>
+              </Panel>
+              <Panel title="눈사람 만들기">
+                <dl className="flex flex-col">
+                  <div className="flex items-baseline justify-between gap-3 py-2.5 text-body-sm">
+                    <dt>눈덩이를 굴려 본 사람</dt>
+                    <dd className="tabular-nums">
+                      <strong>{play.roll.people}명</strong>
+                      <span className="ml-1.5 text-muted">
+                        홈 {play.roll.home} · 다른 화면 {play.roll.other}
+                      </span>
+                    </dd>
+                  </div>
+                  <div className="flex items-baseline justify-between gap-3 border-t border-border/50 py-2.5 text-body-sm">
+                    <dt>아기 눈사람까지 만든 사람</dt>
+                    <dd className="tabular-nums">
+                      <strong>{play.made.people}명</strong>
+                      <span className="ml-1.5 text-muted">{pct(play.made.people, play.roll.people)}%</span>
+                    </dd>
+                  </div>
+                  <div className="flex items-baseline justify-between gap-3 border-t border-border/50 py-2.5 text-body-sm">
+                    <dt>만든 눈사람</dt>
+                    <dd className="tabular-nums">
+                      <strong>{play.made.times}개</strong>
+                    </dd>
+                  </div>
+                </dl>
+                <p className="mt-3 text-body-sm text-muted">눈사람 기록은 이 기능이 운영에 올라간 뒤부터 쌓입니다. 굴려 본 사람은 새로 고칠 때까지 한 번만 셉니다.</p>
+              </Panel>
+            </div>
+          )}
         </Section>
 
         {/* ── 사람 · 다른 화면 ── */}

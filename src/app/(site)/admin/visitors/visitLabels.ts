@@ -99,6 +99,12 @@ export function eventLabel(name: string, meta: Meta, sessionLabels: Map<string, 
       return `마스코트 ${mascotName(str(meta?.sectionLabel))}(으)로 커서 바꿈`;
     case "mascot_throw":
       return `마스코트 ${mascotName(str(meta?.sectionLabel))} 끌어서 던짐`;
+    case "mascot_drag":
+      return str(meta?.sectionLabel) === "is" ? "이스의 썰매를 잡아 옮김" : `마스코트 ${mascotName(str(meta?.sectionLabel))} 잡고 흔듦`;
+    case "snowball_roll":
+      return "눈덩이를 굴려 봄";
+    case "snowman_made":
+      return "아기 눈사람을 만듦";
     default:
       return name;
   }
