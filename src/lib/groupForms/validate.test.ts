@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { PARTICIPANT_FORM, REVIEW_FORM } from "@/lib/groupForms/schema";
 import { charLen, cleanText, nicknameWidth, validateForm } from "@/lib/groupForms/validate";
 
-const OK = { name: "이민지", phone: "010-1234-5678", nick: "ez", age: "25~29세", exp: "35", terms: true, privacy: true, phoneBox: true, photo: false };
+const OK = { name: "이민지", phone: "010-1234-5678", nick: "ez", age: "25~29세", gender: "여성", exp: "35", terms: true, privacy: true, phoneBox: true, photo: false };
 const errs = (patch: Record<string, unknown>) => validateForm(PARTICIPANT_FORM, { ...OK, ...patch }).errors;
 
 test("참가자 설문 — 올바른 답은 통과하고 전화번호는 숫자 11자리로 정리된다", () => {
