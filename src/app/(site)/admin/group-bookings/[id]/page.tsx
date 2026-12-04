@@ -52,6 +52,8 @@ import { ParticipantsTab } from "./ParticipantsTab";
 import { TeamsTab } from "./TeamsTab";
 import { BaroCard } from "./BaroCard";
 import { ReportTab } from "./ReportTab";
+import { BaroResultTab, type BaroRun } from "./BaroResultTab";
+import { readBaroGroupResult } from "@/lib/baroGroupResult";
 import { ReviewsTab } from "./ReviewsTab";
 import { countReviews, loadReviewQuestions, loadReviews } from "@/lib/groupReviews";
 import { choiceBreakdowns, ratingSummary, reviewItems, reviewsCsv } from "@/lib/groupReviewSummary";
@@ -94,7 +96,7 @@ export default async function AdminGroupBookingDetailPage({
   const sp = await searchParams;
   // 들어온 목록(조건 포함) · 홈 달력 날짜로 돌아간다 — adminBack.ts
   const back = safeBack(sp.back, "/group-bookings");
-  const TABS = ["overview", "money", "forms", "people", "teams", "timetable", "script", "report", "reviews"] as const;
+  const TABS = ["overview", "money", "forms", "people", "teams", "timetable", "script", "report", "baro", "reviews"] as const;
   const tab = TABS.find((t) => t === sp.tab) ?? "overview";
 
   const loaded = await loadGroup(id);
@@ -174,6 +176,22 @@ export default async function AdminGroupBookingDetailPage({
   const reportSavedAt =
     tab === "report"
       ? ((await createAdminClient().from("group_reports").select("updated_at").eq("inquiry_id", id).maybeSingle()).data as { updated_at: string } | null)?.updated_at ?? null
+      : null;
+  // 현장 결과 탭 — BAR-O 가 보낸 회차 결과(최근 것이 위).
+  const baroRuns: BaroRun[] | null =
+    tab === "baro"
+      ? await (async () => {
+          const { data, error } = await createAdminClient()
+            .from("group_baro_results")
+            .select("run_id, sealed_at, received_at, payload")
+            .eq("inquiry_id", id)
+            .order("sealed_at", { ascending: false });
+          if (error) throw new Error(error.message);
+          return (data ?? []).flatMap((r) => {
+            const result = readBaroGroupResult(r.payload);
+            return result ? [{ runId: r.run_id as string, sealedAt: formatDateTimeFull(r.sealed_at as string), receivedAt: formatDateTimeFull(r.received_at as string), result }] : [];
+          });
+        })()
       : null;
   // 후기 탭 — 모임 후기 설문 답(익명). 답은 그때의 양식으로 읽는다. 다른 탭에서는 건수만 센다(탭의 숫자).
   const reviewList = tab === "reviews" ? await loadReviews(id) : null;
@@ -324,6 +342,7 @@ export default async function AdminGroupBookingDetailPage({
           { key: "timetable", label: "타임테이블", href: self("timetable") },
           { key: "script", label: "대본", href: self("script") },
           { key: "report", label: "리포트", href: self("report") },
+          { key: "baro", label: "현장 결과", href: self("baro") },
           { key: "reviews", label: "후기", href: self("reviews"), count: reviewCount ?? undefined },
         ]}
       />
@@ -433,6 +452,8 @@ export default async function AdminGroupBookingDetailPage({
             };
           })()}
         />
+      ) : tab === "baro" && baroRuns ? (
+        <BaroResultTab id={id} runs={baroRuns} timetableHref={self("timetable")} />
       ) : tab === "report" ? (
         <ReportTab id={id} cancelled={cancelled} savedAt={reportSavedAt ? formatDateTimeFull(reportSavedAt) : null} />
       ) : tab === "forms" ? (

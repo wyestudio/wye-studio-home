@@ -1,0 +1,87 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { cleanBaroGroupResult, minigameScores, readBaroGroupResult, seatIndex } from "@/lib/baroGroupResult";
+
+const base = {
+  runId: "run-1",
+  inquiryId: "464cf448-0000-4000-8000-000000000000",
+  date: "2026-12-01",
+  startTime: "18:00",
+  groupName: "테스트 단체",
+  sealedAt: "2026-12-01T20:10:00+09:00",
+  teams: [
+    {
+      seat: "A",
+      name: "불꽃팀",
+      members: [{ nickname: "토끼", birthYear: 1995 }, "곰"],
+      points: 120,
+      grade: "S",
+      rank: 1,
+      escaped: true,
+      remainingSec: 305,
+      solvedNumbers: [1, 2, 2, 3],
+      hintProblems: [4],
+      answerProblems: [],
+    },
+    { seat: "B", name: "물결팀", points: 80 },
+  ],
+  minigames: [{ number: 5, name: "라면 초성 퀴즈", teams: [{ seat: "A", correct: 9, points: 9 }, { seat: "B", correct: 11, points: 11 }, { seat: "Z", correct: 1, points: 1 }] }],
+  adjustments: [{ seat: "A", amount: 10, note: "레크 1등" }, { seat: "B", amount: 0, note: "무의미" }],
+};
+
+test("정상 결과: 닉네임만 남기고, 중복 문제 번호 · 없는 자리 · 0 조정은 걸러진다", () => {
+  const r = cleanBaroGroupResult(base);
+  assert.ok("result" in r);
+  const res = r.result;
+  assert.deepEqual(res.teams[0].members, ["토끼", "곰"]);
+  assert.ok(!JSON.stringify(res).includes("1995"), "출생년도가 남으면 안 된다");
+  assert.deepEqual(res.teams[0].solved, [1, 2, 3]);
+  assert.equal(res.teams[1].escaped, false);
+  assert.equal(res.teams[1].remainingSec, null);
+  assert.deepEqual(res.minigames[0].teams.map((t) => t.seat), ["A", "B"]);
+  assert.deepEqual(res.adjustments, [{ seat: "A", amount: 10, note: "레크 1등" }]);
+  assert.equal(res.sealedAt, "2026-12-01T11:10:00.000Z");
+});
+
+test("꼭 있어야 할 값이 틀리면 오류", () => {
+  for (const bad of [
+    { ...base, runId: "" },
+    { ...base, runId: "x".repeat(65) },
+    { ...base, inquiryId: "not-uuid" },
+    { ...base, date: "12/01" },
+    { ...base, startTime: "25:00" },
+    { ...base, sealedAt: "언제" },
+    { ...base, teams: [] },
+    { ...base, teams: [{ seat: "A", name: "x" }] },
+    { ...base, teams: [{ seat: "A", points: 1 }, { seat: "A", points: 2 }] },
+    { ...base, minigames: [{ name: "번호 없음" }] },
+  ]) {
+    assert.ok("error" in cleanBaroGroupResult(bad), JSON.stringify(bad).slice(0, 80));
+  }
+});
+
+test("inquiryId 는 없어도 된다(날짜 · 시각으로 찾는다)", () => {
+  const r = cleanBaroGroupResult({ ...base, inquiryId: undefined });
+  assert.ok("result" in r && r.result.inquiryId === null);
+});
+
+test("저장한 모양을 다시 읽으면 그대로다", () => {
+  const r = cleanBaroGroupResult(base);
+  assert.ok("result" in r);
+  const { inquiryId: _x, ...payload } = r.result;
+  void _x;
+  const back = readBaroGroupResult(JSON.parse(JSON.stringify(payload)));
+  assert.deepEqual(back?.teams, r.result.teams);
+  assert.equal(readBaroGroupResult({ teams: [] }), null);
+});
+
+test("자리 → 팀 순서, 미니게임 → 타임테이블 점수", () => {
+  assert.equal(seatIndex("A"), 0);
+  assert.equal(seatIndex("c"), 2);
+  assert.equal(seatIndex("1"), 0);
+  assert.equal(seatIndex("AB"), null);
+  const r = cleanBaroGroupResult(base);
+  assert.ok("result" in r);
+  assert.deepEqual(minigameScores(r.result.minigames[0], 8), { "0": 9, "1": 11 });
+  assert.deepEqual(minigameScores(r.result.minigames[0], 1), { "0": 9 });
+});
