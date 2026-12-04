@@ -1,0 +1,161 @@
+/**
+ * BAR-O(현장 앱)가 단체 회차를 마칠 때 보내는 결과 — 받는 모양과 거르는 규칙(POST /api/baro-result/group).
+ * 저장은 group_baro_results, 보는 곳은 단체 상세 › 현장 결과 탭.
+ *
+ * 보내는 쪽 명세(BAR-O 가 sessions.result 와 runs.data 로 만든다):
+ *   {
+ *     runId: "…",                       회차 id. 같은 회차를 다시 보내면 덮어쓴다(이어서 진행 · 재전송)
+ *     inquiryId: "uuid",                /api/baro-sessions 단체 상세의 id. 없으면 date + startTime 으로 찾는다
+ *     date: "2026-12-01", startTime: "18:00", groupName: "…",
+ *     sealedAt: "2026-12-01T20:10:00+09:00",   회차를 끝낸 시각
+ *     teams: [{ seat: "A", name, members: ["닉네임", …], points, grade, rank, escaped, remainingSec,
+ *               solvedNumbers: [1,2], hintProblems: [3], answerProblems: [] }],
+ *     minigames: [{ number: 5, name: "라면 초성 퀴즈", teams: [{ seat: "A", correct: 9, points: 9 }] }],
+ *     adjustments: [{ seat: "A", amount: 10, note: "레크 1등" }]     관리자 보너스 · 시작 포인트 · 레크 보상
+ *   }
+ *
+ * ⚠️ 닉네임 말고 개인정보는 받지 않는다 — members 에 출생년도 등이 실려 와도 닉네임만 남긴다.
+ * ⚠️ 상점 구매는 BAR-O 가 기록하지 않는다(현장에서 물건으로 바꿔 준다). 칸을 두지 않는다.
+ */
+
+export const BARO_RESULT_TEAMS_MAX = 12;
+export const BARO_RESULT_BODY_MAX = 100_000;
+
+export type BaroResultTeam = {
+  seat: string;
+  name: string;
+  members: string[];
+  points: number;
+  grade: string | null;
+  rank: number | null;
+  escaped: boolean;
+  remainingSec: number | null;
+  solved: number[];
+  hints: number[];
+  answers: number[];
+};
+export type BaroResultMinigame = { number: number; name: string; teams: { seat: string; correct: number; points: number }[] };
+export type BaroResultAdjustment = { seat: string; amount: number; note: string };
+export type BaroGroupResult = {
+  runId: string;
+  inquiryId: string | null;
+  date: string;
+  startTime: string;
+  groupName: string;
+  sealedAt: string;
+  teams: BaroResultTeam[];
+  minigames: BaroResultMinigame[];
+  adjustments: BaroResultAdjustment[];
+};
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const YMD = /^\d{4}-\d{2}-\d{2}$/;
+const HM = /^([01]\d|2[0-3]):[0-5]\d$/;
+const SEAT = /^[A-Za-z0-9]{1,4}$/;
+
+const text = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
+const int = (v: unknown): number | null => (typeof v === "number" && Number.isInteger(v) ? v : null);
+const ints = (v: unknown) => (Array.isArray(v) ? [...new Set(v.filter((n): n is number => Number.isInteger(n) && n > 0 && n < 1000))].slice(0, 200) : []);
+const list = (v: unknown, max: number) => (Array.isArray(v) ? v.slice(0, max) : []);
+const obj = (v: unknown) => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
+
+/** 받은 값을 걸러 저장할 모양으로. 꼭 있어야 할 것이 틀리면 오류 문구. */
+export function cleanBaroGroupResult(raw: unknown): { result: BaroGroupResult } | { error: string } {
+  const b = obj(raw);
+  const runId = text(b.runId, 65);
+  if (!runId || runId.length > 64) return { error: "runId 가 필요합니다(64자 이하)." };
+  const inquiryId = typeof b.inquiryId === "string" && b.inquiryId.trim() ? b.inquiryId.trim() : null;
+  if (inquiryId && !UUID.test(inquiryId)) return { error: "inquiryId 는 단체 불러오기 응답의 id 여야 합니다." };
+  const date = typeof b.date === "string" && YMD.test(b.date) ? b.date : null;
+  const startTime = typeof b.startTime === "string" && HM.test(b.startTime) ? b.startTime : null;
+  if (!date || !startTime) return { error: "date(YYYY-MM-DD) · startTime(HH:MM) 이 필요합니다." };
+  const sealed = typeof b.sealedAt === "string" ? new Date(b.sealedAt) : null;
+  if (!sealed || Number.isNaN(sealed.getTime())) return { error: "sealedAt(회차를 끝낸 시각, ISO) 이 필요합니다." };
+  if (!Array.isArray(b.teams) || b.teams.length === 0) return { error: "teams 가 비었습니다." };
+  if (b.teams.length > BARO_RESULT_TEAMS_MAX) return { error: "팀이 너무 많습니다." };
+
+  const teams: BaroResultTeam[] = [];
+  for (const t of b.teams.map(obj)) {
+    const seat = text(t.seat, 8);
+    const points = int(t.points);
+    if (!SEAT.test(seat) || points == null) return { error: `팀 기록 형식이 맞지 않습니다(${seat || "?"}) — seat · points 가 필요합니다.` };
+    if (teams.some((x) => x.seat === seat)) return { error: `같은 자리(${seat})가 두 번 있습니다.` };
+    const remaining = int(t.remainingSec);
+    const rank = int(t.rank);
+    teams.push({
+      seat,
+      name: text(t.name, 30) || seat,
+      // 닉네임만 — 객체로 오면 nickname · name 칸만 읽는다(출생년도 등은 버린다)
+      members: list(t.members, 30)
+        .map((m) => (typeof m === "string" ? m : text(obj(m).nickname, 30) || text(obj(m).name, 30)))
+        .map((m) => m.trim().slice(0, 30))
+        .filter(Boolean),
+      points,
+      grade: text(t.grade, 8) || null,
+      rank: rank != null && rank > 0 ? rank : null,
+      escaped: t.escaped === true,
+      remainingSec: remaining != null && remaining >= 0 ? remaining : null,
+      solved: ints(t.solvedNumbers),
+      hints: ints(t.hintProblems),
+      answers: ints(t.answerProblems),
+    });
+  }
+  const seats = new Set(teams.map((t) => t.seat));
+
+  const minigames: BaroResultMinigame[] = [];
+  for (const m of list(b.minigames, 20).map(obj)) {
+    const number = int(m.number);
+    if (number == null || number < 1) return { error: "minigames 의 number 가 필요합니다." };
+    minigames.push({
+      number,
+      name: text(m.name, 40) || `${number}번`,
+      teams: list(m.teams, BARO_RESULT_TEAMS_MAX)
+        .map(obj)
+        .flatMap((s) => {
+          const seat = text(s.seat, 8);
+          const correct = int(s.correct);
+          const points = int(s.points);
+          return seats.has(seat) ? [{ seat, correct: correct != null && correct >= 0 ? correct : 0, points: points ?? 0 }] : [];
+        }),
+    });
+  }
+
+  const adjustments: BaroResultAdjustment[] = list(b.adjustments, 200)
+    .map(obj)
+    .flatMap((a) => {
+      const seat = text(a.seat, 8);
+      const amount = int(a.amount);
+      return seats.has(seat) && amount != null && amount !== 0 ? [{ seat, amount, note: text(a.note, 60) }] : [];
+    });
+
+  return {
+    result: { runId, inquiryId, date, startTime, groupName: text(b.groupName, 60), sealedAt: sealed.toISOString(), teams, minigames, adjustments },
+  };
+}
+
+/** 저장된 payload(cleanBaroGroupResult 가 만든 모양)를 다시 읽는다. 뼈대가 틀리면 null. */
+export function readBaroGroupResult(raw: unknown): BaroGroupResult | null {
+  const r = obj(raw);
+  if (typeof r.runId !== "string" || !Array.isArray(r.teams) || !Array.isArray(r.minigames) || !Array.isArray(r.adjustments)) return null;
+  return r as unknown as BaroGroupResult;
+}
+
+/** BAR-O 자리 → 홈페이지 팀 순서(0부터). A=0, B=1 … 숫자 자리는 1=0. 모르면 null. */
+export function seatIndex(seat: string): number | null {
+  if (/^[A-Za-z]$/.test(seat)) return seat.toUpperCase().charCodeAt(0) - 65;
+  if (/^\d+$/.test(seat) && Number(seat) >= 1) return Number(seat) - 1;
+  return null;
+}
+
+/**
+ * BAR-O 미니게임 결과 → 타임테이블 결과 칸(scores: {팀 순서: 맞힌 수}). 팀 순서를 모르는 자리는 뺀다.
+ * 「문제당 1점」 게임에 넣는다 — 리포트 점수표는 이 칸을 읽는다.
+ */
+export function minigameScores(game: BaroResultMinigame, teamCount: number): Record<string, number> {
+  const scores: Record<string, number> = {};
+  for (const t of game.teams) {
+    const i = seatIndex(t.seat);
+    if (i != null && i < teamCount) scores[String(i)] = t.correct;
+  }
+  return scores;
+}
