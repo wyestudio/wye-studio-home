@@ -26,9 +26,10 @@ export const dynamic = "force-dynamic";
  * ⚠️ 키는 BARO_SESSIONS_SECRET 을 따로 둔다. BOARD_PHOTO_SECRET(사진 올리기)·
  *    BARO_RESULT_SECRET(랭킹 넣기)와 섞지 않는다 — 키마다 할 수 있는 일이 하나뿐이다.
  *    헤더 이름도 baro-result 의 x-baro-secret 과 다르게 둬서 잘못 보낸 키를 걸러낸다.
- * ⚠️ 전화번호 · 출생년도 · 성별 · 환불계좌 · 금액은 내보내지 않는다. 매장 태블릿까지
+ * ⚠️ 전화번호 · 출생년도 · 환불계좌 · 금액은 내보내지 않는다. 매장 태블릿까지
  *    흘러갈 수 있는 값이다. 이름 · 닉네임 · 방탈출 경험 · 입금 여부만 보낸다.
- *    단체는 실명도 보내지 않는다 — 설문 닉네임 · 방수만(group_participants 표를 직접 읽고, 복호화 뷰는 쓰지 않는다).
+ *    단체는 실명도 보내지 않는다 — 설문 닉네임 · 방수 · 성별만(group_participants 표를 직접 읽고, 복호화 뷰는 쓰지 않는다).
+ *    성별은 단체만 보낸다(2026-12-04 대표님 — 팀 편성용). 오픈룸 성별은 여전히 내보내지 않는다.
  * ⚠️ 노말모드는 명단을 보내지 않는다(인원수만). 참가자가 당일 팀원 이름을 직접 적는다.
  */
 
@@ -157,7 +158,8 @@ async function groupDetail(g: GroupRow, date: string, origin: string) {
     teams: preset ? preset.teams : [],
     // 편성을 저장한 뒤 설문에 들어와 BAR-O 로 보낼 때 자동으로 팀에 넣은 인원. 0 이 아니면 진행자에게 알려 주세요.
     autoPlaced: preset ? preset.autoPlaced : 0,
-    participants: preset ? [] : people.map((p) => ({ name: p.nick, rooms: p.count, applicationNo: null })),
+    // gender: 「남성」·「여성」 또는 null(성별 질문이 생기기 전 응답).
+    participants: preset ? [] : people.map((p) => ({ name: p.nick, rooms: p.count, gender: p.gender, applicationNo: null })),
     nametagMode,
     minigames,
     characterEdit: !!g.options?.character,

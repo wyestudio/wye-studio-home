@@ -12,7 +12,8 @@ export const TEAM_MAX = 6;
 export const TEAM_NAME_MAX = 16;
 export const TEAM_SLOGAN_MAX = 30;
 
-export type TeamPerson = { id: string; nick: string; count: number };
+/** gender: 참가자 설문의 성별 답(「남성」·「여성」). 질문이 생기기 전 응답이나 답이 없으면 null. */
+export type TeamPerson = { id: string; nick: string; count: number; gender?: string | null };
 export type Team = { name: string; slogan: string; members: string[] };
 
 export const teamCountFor = (people: number) => Math.min(TEAM_MAX, Math.max(1, Math.ceil(people / TEAM_SIZE)));

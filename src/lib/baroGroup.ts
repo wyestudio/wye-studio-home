@@ -4,7 +4,7 @@ import { fillTeams, reconcileTeams, suggestTeams, teamLabel, type Team, type Tea
  * 단체 대관을 BAR-O(현장 앱, wye-studio-webapp)에 내보낼 때의 모양 — 전부 순수 함수다.
  * 받는 쪽 명세: wye-studio-webapp `docs/baro-group-import.md`, 보내는 길: `src/app/api/baro-sessions/route.ts`.
  *
- * ⚠️ 이름 · 전화번호는 다루지 않는다. 닉네임(설문 원본)과 방수만 쓴다.
+ * ⚠️ 이름 · 전화번호는 다루지 않는다. 닉네임(설문 원본) · 방수 · 성별만 쓴다(성별은 2026-12-04 대표님 요청으로 더함).
  */
 
 export type BaroTeamMode = "preset" | "draw";
@@ -32,7 +32,9 @@ export function baroMinigames(picked: readonly { name: string | null; variant: s
     });
 }
 
-export type BaroTeam = { seat: number; name: string; members: { name: string; rooms: number }[] };
+/** gender: 「남성」·「여성」 또는 null(설문에 성별 질문이 생기기 전 응답). */
+export type BaroMember = { name: string; rooms: number; gender: string | null };
+export type BaroTeam = { seat: number; name: string; members: BaroMember[] };
 
 /**
  * 미리 배정일 때의 팀. 팀 편성 탭이 보여주는 그대로다 — 저장한 편성이 없으면 추천 편성.
@@ -55,7 +57,7 @@ export function baroTeams(people: readonly TeamPerson[], saved: readonly Team[] 
       name: teamLabel(t, i),
       members: t.members.flatMap((id) => {
         const p = byId.get(id);
-        return p ? [{ name: p.nick, rooms: p.count }] : [];
+        return p ? [{ name: p.nick, rooms: p.count, gender: p.gender ?? null }] : [];
       }),
     })),
     autoPlaced,

@@ -29,8 +29,9 @@ test("고르지 않은 칸은 빼고 순서대로 slot 을 매긴다 · 번호�
 });
 
 const people = [
-  { id: "a", nick: "엘레나", count: 30 },
-  { id: "b", nick: "Cindy", count: 5 },
+  { id: "a", nick: "엘레나", count: 30, gender: "여성" },
+  { id: "b", nick: "Cindy", count: 5, gender: "남성" },
+  // 성별 질문이 생기기 전 응답 — 칸이 없어도 null 로 나간다
   { id: "c", nick: "Rachel", count: 0 },
 ];
 
@@ -42,9 +43,9 @@ test("저장한 편성이 없으면 추천 편성, 이름은 닉네임 · 팀명
     seat: 1,
     name: "1팀",
     members: [
-      { name: "엘레나", rooms: 30 },
-      { name: "Cindy", rooms: 5 },
-      { name: "Rachel", rooms: 0 },
+      { name: "엘레나", rooms: 30, gender: "여성" },
+      { name: "Cindy", rooms: 5, gender: "남성" },
+      { name: "Rachel", rooms: 0, gender: null },
     ],
   });
 });

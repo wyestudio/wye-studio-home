@@ -69,14 +69,20 @@ export async function loadParticipants(inquiryId: string): Promise<ParticipantRo
 }
 
 /** 팀 편성 · 명찰에 쓰는 최소한 — 닉네임과 방수만(이름 · 전화번호를 읽지 않는다). */
-export async function loadTeamPeople(inquiryId: string): Promise<{ id: string; nick: string; count: number }[]> {
+export async function loadTeamPeople(inquiryId: string): Promise<{ id: string; nick: string; count: number; gender: string | null }[]> {
   const { data, error } = await createAdminClient()
     .from("group_participants")
-    .select("id, nickname, room_count, submitted_at")
+    .select("id, nickname, room_count, submitted_at, answers")
     .eq("inquiry_id", inquiryId)
     .order("submitted_at", { ascending: true });
   if (error) throw new Error(error.message);
-  return ((data ?? []) as { id: string; nickname: string; room_count: number }[]).map((r) => ({ id: r.id, nick: r.nickname, count: r.room_count }));
+  return ((data ?? []) as { id: string; nickname: string; room_count: number; answers: Record<string, unknown> | null }[]).map((r) => ({
+    id: r.id,
+    nick: r.nickname,
+    count: r.room_count,
+    // 성별은 전용 칸이 아니라 설문 추가 답(answers.gender)에 있다. 질문이 생기기 전 응답은 비어 있다.
+    gender: typeof r.answers?.gender === "string" && r.answers.gender.trim() ? r.answers.gender.trim() : null,
+  }));
 }
 
 /** 저장된 편성. 한 번도 고치지 않았으면 null(= 추천 편성 상태). */
