@@ -3,12 +3,13 @@
 import { useState } from "react";
 import { AdminBadge, AdminCard, AdminEmpty, adminButtonClass } from "@/components/admin/ui";
 import type { BaroGroupResult } from "@/lib/baroGroupResult";
-import { applyBaroMinigames } from "../groupActions";
+import { applyBaroMinigames, applyBaroTeams } from "../groupActions";
 import { ActionNote, useGroupAction } from "./GroupDetailClient";
 
 /**
  * 단체 상세 › 현장 결과 탭 — BAR-O 가 회차를 마칠 때 보낸 결과(group_baro_results). 회차마다 카드 하나, 최근 것이 위.
- * 고치는 곳이 아니다 — 현장 기록 그대로 보여 준다. 미니게임 맞힌 수만 타임테이블 결과 칸으로 넘길 수 있다(리포트 점수표가 그 칸을 읽는다).
+ * 고치는 곳이 아니다 — 현장 기록 그대로 보여 준다. 넘길 수 있는 것은 둘:
+ *   팀명 · 팀원 → 팀 편성(설문 닉네임으로 찾는다), 미니게임 맞힌 수 → 타임테이블 결과 칸(리포트 점수표가 그 칸을 읽는다).
  * 상점 구매는 BAR-O 가 기록하지 않아 없다.
  */
 
@@ -19,7 +20,8 @@ const nums = (list: number[]) => (list.length ? list.join(", ") : "없음");
 
 export function BaroResultTab({ id, runs, timetableHref }: { id: string; runs: BaroRun[]; timetableHref: string }) {
   const { pending, note, run } = useGroupAction();
-  const [busyRun, setBusyRun] = useState<string | null>(null);
+  // 어느 회차의 어느 버튼을 눌렀나 — 그 버튼에만 「저장 중…」 을 띄운다.
+  const [busy, setBusy] = useState<string | null>(null);
   if (!runs.length) {
     return (
       <AdminEmpty
@@ -44,7 +46,21 @@ export function BaroResultTab({ id, runs, timetableHref }: { id: string; runs: B
               {r.groupName || "단체"} · 받은 시각 {receivedAt} · 현장 기록 그대로입니다(여기서 고치지 않아요).
             </p>
 
-            <h3 className="mb-2 text-label font-semibold text-foreground">팀 · 방탈출</h3>
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-label font-semibold text-foreground">팀 · 방탈출</h3>
+              <button
+                type="button"
+                disabled={pending}
+                className={adminButtonClass("secondary")}
+                onClick={() => {
+                  if (!window.confirm(`지금 팀 편성을 이 회차의 BAR-O 팀 ${r.teams.length}개(팀명 · 팀원)로 바꿀까요? 팀원은 설문 닉네임으로 찾습니다.`)) return;
+                  setBusy(`${runId}:teams`);
+                  run(() => applyBaroTeams({ id, runId }));
+                }}
+              >
+                {pending && busy === `${runId}:teams` ? "저장 중…" : "팀 편성에 저장"}
+              </button>
+            </div>
             <div className="mb-5 overflow-x-auto">
               <table className="w-full min-w-[640px] text-left text-body-sm">
                 <thead className="text-label text-muted">
@@ -92,11 +108,11 @@ export function BaroResultTab({ id, runs, timetableHref }: { id: string; runs: B
                   disabled={pending}
                   className={adminButtonClass("secondary")}
                   onClick={() => {
-                    setBusyRun(runId);
+                    setBusy(`${runId}:games`);
                     run(() => applyBaroMinigames({ id, runId }));
                   }}
                 >
-                  {pending && busyRun === runId ? "저장 중…" : "타임테이블 결과에 저장"}
+                  {pending && busy === `${runId}:games` ? "저장 중…" : "타임테이블 결과에 저장"}
                 </button>
               )}
             </div>

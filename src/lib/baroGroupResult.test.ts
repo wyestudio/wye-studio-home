@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { cleanBaroGroupResult, minigameScores, readBaroGroupResult, seatIndex } from "@/lib/baroGroupResult";
+import { baroTeamsToHome, cleanBaroGroupResult, minigameScores, readBaroGroupResult, seatIndex } from "@/lib/baroGroupResult";
 
 const base = {
   runId: "run-1",
@@ -84,4 +84,29 @@ test("자리 → 팀 순서, 미니게임 → 타임테이블 점수", () => {
   assert.ok("result" in r);
   assert.deepEqual(minigameScores(r.result.minigames[0], 8), { "0": 9, "1": 11 });
   assert.deepEqual(minigameScores(r.result.minigames[0], 1), { "0": 9 });
+});
+
+test("BAR-O 팀 → 홈페이지 팀 편성: 자리 순서, 닉네임으로 찾기, 못 찾은 이름 · 남은 참가자", () => {
+  const r = cleanBaroGroupResult({
+    ...base,
+    teams: [
+      { seat: "B", name: "물결팀", members: ["여우", "토끼"], points: 1 },
+      { seat: "A", name: "A", members: ["Bear ", "현장이름"], points: 2 },
+    ],
+  });
+  assert.ok("result" in r);
+  const people = [
+    { id: "p1", nick: "토끼" },
+    { id: "p2", nick: "bear" },
+    { id: "p3", nick: "여우" },
+    { id: "p4", nick: "토끼" },
+    { id: "p5", nick: "안 온 사람" },
+  ];
+  const out = baroTeamsToHome(r.result.teams, people, ["구호1"], 16);
+  assert.deepEqual(out.teams, [
+    { name: "", slogan: "구호1", members: ["p2"] },
+    { name: "물결팀", slogan: "", members: ["p3", "p1"] },
+  ]);
+  assert.deepEqual(out.unmatched, ["현장이름"]);
+  assert.equal(out.left, 2);
 });
