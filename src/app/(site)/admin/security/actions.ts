@@ -2,7 +2,8 @@
 
 import QRCode from "qrcode";
 import { revalidatePath } from "next/cache";
-import { requireAdminAuth, type AdminSession } from "@/lib/adminSession";
+import { requireAdminAuth, trustThisBrowser, type AdminSession } from "@/lib/adminSession";
+import { ADMIN_TRUST_DAYS } from "@/lib/adminAuth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { matchTotp, newTotpSecret, otpauthUri } from "@/lib/totp";
 import { writeAuditLog } from "@/lib/auditLog";
@@ -28,12 +29,13 @@ async function requireStrongSession(): Promise<AdminSession> {
 }
 
 /** 새 기기용 비밀값과 QR. 아직 저장하지 않는다 — 코드를 한 번 맞혀야 등록된다. */
-export async function startDeviceEnroll(): Promise<{ secret: string; qr: string } | { error: string }> {
+export async function startDeviceEnroll(): Promise<{ secret: string; qr: string; uri: string } | { error: string }> {
   try {
     await requireStrongSession();
     const secret = newTotpSecret();
-    const qr = await QRCode.toDataURL(otpauthUri(secret, "admin", ISSUER), { margin: 1, width: 240 });
-    return { secret, qr };
+    const uri = otpauthUri(secret, "admin", ISSUER);
+    const qr = await QRCode.toDataURL(uri, { margin: 1, width: 240 });
+    return { secret, qr, uri };
   } catch (err) {
     return toActionError(err, "기기를 등록할 수 없습니다");
   }
@@ -55,6 +57,8 @@ export async function confirmDeviceEnroll(name: string, secret: string, code: st
     const { data: deviceId, error } = await db.rpc("admin_mfa_add_device", { p_name: label, p_secret: secret });
     if (error || !deviceId) throw new Error(error?.message ?? "등록 실패");
     await db.rpc("admin_mfa_mark_used", { p_device: deviceId, p_step: step });
+    // 방금 이 브라우저에서 코드를 맞혔으니 이 브라우저는 믿는다.
+    await trustThisBrowser(String(deviceId));
 
     if (first || !session.deviceId) {
       // 첫 기기 — 지금 세션은 이 기기를 가진 것이 확인됐으니 이 기기로 묶고,
@@ -75,7 +79,10 @@ export async function confirmDeviceEnroll(name: string, secret: string, code: st
       summary: `2단계 인증 기기 등록: ${label}`,
     });
     revalidatePath("/admin/security");
-    return { success: true, message: "등록했습니다. 다음 로그인부터 코드가 필요합니다." };
+    return {
+      success: true,
+      message: `등록했습니다. 이 브라우저는 ${ADMIN_TRUST_DAYS}일 동안 비밀번호만으로 들어올 수 있고, 다른 브라우저는 코드가 필요합니다.`,
+    };
   } catch (err) {
     return toActionError(err, "기기를 등록할 수 없습니다");
   }
