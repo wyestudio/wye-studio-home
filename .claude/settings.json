@@ -6,8 +6,30 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash -c 'cmd=$(jq -r .tool_input.command <<<\"$1\"); echo \"$cmd\" | grep -q \"^git push\" || exit 0; root=$(git rev-parse --show-toplevel 2>/dev/null) || exit 0; cd \"$root\" || exit 0; [ -f package.json ] || exit 0; echo \"🔍 push 전 로컬 검증 중 (lint/타입체크/빌드)...\" >&2; npm run lint || { echo \"❌ lint 실패 — 위 에러를 고치고 다시 push 하세요.\" >&2; exit 2; }; npx tsc --noEmit || { echo \"❌ 타입 에러 — 위 에러를 고치고 다시 push 하세요.\" >&2; exit 2; }; npm run build || { echo \"❌ 빌드 실패 — 위 에러를 고치고 다시 push 하세요.\" >&2; exit 2; }; exit 0' bash \"$1\"",
+            "command": "\"$CLAUDE_PROJECT_DIR/.claude/hooks/prepush-check.sh\"",
             "timeout": 180
+          }
+        ]
+      },
+      {
+        "matcher": "Bash|Edit|Write|MultiEdit|mcp__claude_ai_Supabase__execute_sql|mcp__claude_ai_Supabase__apply_migration",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/guard.mjs\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/design-warn.mjs\"",
+            "timeout": 5
           }
         ]
       }
