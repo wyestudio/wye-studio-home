@@ -10,14 +10,12 @@ import { visitorId } from "@/lib/visitTrack";
 import { formatPhoneInput } from "@/lib/phone";
 import {
   AFTER_PARTY_INCLUDES,
-  CONTACT_METHODS,
   GROUP_ACCENT,
   GROUP_HEADCOUNT_MIN,
   GROUP_KINDS,
   GROUP_PAGE_LABEL,
   REPEAT_PLAYER,
   TEAM_STYLES,
-  contactMethodLabel,
 } from "@/lib/groupBooking";
 import {
   afterPartyWeekendTimeOf,
@@ -57,6 +55,8 @@ import { CheckRow, ChipGroup, FieldError, FieldLabel, NumberStepper, PickBadge, 
 
 /** 견적 선택값(개인정보 아님)만 새로고침에 살아남게 둔다. 연락처는 저장하지 않는다. */
 const STORE_KEY = "wye-group-quote-v2";
+/** 단체 신청의 연락 수단 — 카카오톡 채널 하나뿐이다. 옛 접수분(전화·문자·이메일)은 어드민이 그대로 읽는다. */
+const CONTACT_METHOD = "kakao";
 
 const field = "w-full rounded-lg border border-line bg-fill px-3.5 py-3 text-input outline-none focus:border-[#f082f4]";
 
@@ -84,9 +84,8 @@ type Done = {
   headcount: number;
   date: string;
   time: string;
-  contact: string;
-  /** 연락 수단을 카카오톡으로 고른 경우 채널 대화방에 붙여 넣을 신청 요약. 그 밖에는 null. */
-  kakaoMessage: string | null;
+  /** 카카오톡 채널 대화방에 붙여 넣을 신청 요약. */
+  kakaoMessage: string;
   /** 회사 결재용 견적서(PDF)에 들어갈 값. 이 화면에만 있고 어디에도 저장하지 않는다. */
   pdf: QuoteDocInput;
 };
@@ -191,7 +190,7 @@ function QuoteFlowInner({ closures, busy, firstDate, hero, info, saved }: Props 
   });
   // ── 연락처 ──
   const [organizerName, setOrganizerName] = useState("");
-  const [contactMethod, setContactMethod] = useState<string | null>(null);
+  // 연락은 카카오톡 채널로만 받는다(2026-12-07 대표님). 전화번호는 채널 메시지와 신청을 잇는 확인용이다.
   const [contact, setContact] = useState("");
   const [groupName, setGroupName] = useState("");
   const [moreOpen, setMoreOpen] = useState(false);
@@ -415,12 +414,8 @@ function QuoteFlowInner({ closures, busy, firstDate, hero, info, saved }: Props 
   function validateContact(): Errors {
     const e: Errors = {};
     if (!organizerName.trim()) e.name = "담당자 이름을 입력해주세요.";
-    if (!contactMethod) e.contact = "연락 수단을 골라주세요.";
-    else if (!contact.trim()) e.contact = "연락처를 입력해주세요.";
-    else if ((contactMethod === "phone" || contactMethod === "sms") && contact.replace(/\D/g, "").length < 9)
-      e.contact = "전화번호를 확인해주세요.";
-    else if (contactMethod === "email" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contact.trim()))
-      e.contact = "이메일 주소를 확인해주세요.";
+    if (!contact.trim()) e.contact = "전화번호를 입력해주세요.";
+    else if (contact.replace(/\D/g, "").length < 9) e.contact = "전화번호를 확인해주세요.";
     if (!AGREE_ITEMS.every((a) => agrees[a.key])) e.agree = "필수 확인 항목에 모두 체크해주세요.";
     return e;
   }
@@ -450,7 +445,7 @@ function QuoteFlowInner({ closures, busy, firstDate, hero, info, saved }: Props 
           preferredTime: time,
           options: opts,
           organizerName: organizerName.trim(),
-          contactMethod,
+          contactMethod: CONTACT_METHOD,
           contact: contact.trim(),
           groupName: groupName.trim() || null,
           groupKind,
@@ -483,19 +478,16 @@ function QuoteFlowInner({ closures, busy, firstDate, hero, info, saved }: Props 
         headcount,
         date,
         time,
-        // '전화(010-…)로' — 번호 뒤에 조사를 바로 붙이면 '으로/로' 가 어색해진다.
-        contact: `${contactMethodLabel(contactMethod ?? "")}(${contact.trim()})`,
-        kakaoMessage:
-          contactMethod === "kakao"
-            ? [
-                "안녕하세요, 단체 견적 신청했어요.",
-                `담당자: ${organizerName.trim()}`,
-                ...(groupName.trim() ? [`모임 이름: ${groupName.trim()}`] : []),
-                `일정: ${dateLabel(date)} ${time}`,
-                `인원: ${headcount}명`,
-                `예상 금액: ${quote.total != null ? won(quote.total) : "상담 후 안내"}`,
-              ].join("\n")
-            : null,
+        // 운영자가 채널 메시지를 신청 건과 맞춰 볼 수 있게 전화번호를 같이 싣는다.
+        kakaoMessage: [
+          "안녕하세요, 단체 견적 신청했어요.",
+          `담당자: ${organizerName.trim()}`,
+          `전화번호: ${contact.trim()}`,
+          ...(groupName.trim() ? [`모임 이름: ${groupName.trim()}`] : []),
+          `일정: ${dateLabel(date)} ${time}`,
+          `인원: ${headcount}명`,
+          `예상 금액: ${quote.total != null ? won(quote.total) : "상담 후 안내"}`,
+        ].join("\n"),
         pdf: quoteDocInput(date, time),
       });
       window.scrollTo({ top: 0 });
@@ -508,7 +500,6 @@ function QuoteFlowInner({ closures, busy, firstDate, hero, info, saved }: Props 
 
   /** 견적서(PDF)에 들어갈 값 — 지금 화면에 적힌 그대로. 아직 안 적은 칸은 견적서에서 빈칸이 된다. */
   function quoteDocInput(d: string, t: string): QuoteDocInput {
-    const c = contact.trim();
     return {
       id: quoteDocId,
       quote,
@@ -518,12 +509,7 @@ function QuoteFlowInner({ closures, busy, firstDate, hero, info, saved }: Props 
       time: t,
       organizerName: organizerName.trim(),
       groupName: groupName.trim() || null,
-      contact:
-        !contactMethod || !c
-          ? ""
-          : contactMethod === "phone" || contactMethod === "sms"
-            ? c
-            : `${contactMethodLabel(contactMethod)} ${c}`,
+      contact: contact.trim(),
     };
   }
 
@@ -611,34 +597,28 @@ function QuoteFlowInner({ closures, busy, firstDate, hero, info, saved }: Props 
             </div>
 
             <div id="f-contact" className="flex flex-col gap-2">
-              <FieldLabel required>연락받을 곳</FieldLabel>
-              <ChipGroup
-                label="연락 수단"
-                options={CONTACT_METHODS}
-                value={contactMethod}
-                onPick={(c) => {
-                  setContactMethod(c);
-                  setContact("");
+              <FieldLabel htmlFor="f-contact-input" required>
+                전화번호
+              </FieldLabel>
+              <input
+                id="f-contact-input"
+                data-track-field="연락처"
+                value={contact}
+                maxLength={20}
+                type="tel"
+                inputMode="numeric"
+                autoComplete="tel"
+                placeholder="010-0000-0000"
+                aria-invalid={!!errors.contact}
+                aria-describedby="f-contact-note"
+                onChange={(e) => {
+                  setContact(formatPhoneInput(e.target.value));
                   clearError("contact");
                 }}
+                className={field}
               />
-              {contactMethod && (
-                <input
-                  data-track-field="연락처"
-                  value={contact}
-                  maxLength={100}
-                  aria-label={`${contactMethodLabel(contactMethod)} 연락처`}
-                  aria-invalid={!!errors.contact}
-                  {...contactInputProps(contactMethod)}
-                  onChange={(e) => {
-                    const v = e.target.value;
-                    setContact(contactMethod === "phone" || contactMethod === "sms" ? formatPhoneInput(v) : v);
-                    clearError("contact");
-                  }}
-                  className={`${field} mt-1`}
-                />
-              )}
               <FieldError id="e-contact" message={errors.contact} />
+              <KakaoOnlyNote id="f-contact-note" />
             </div>
 
             <div className="flex flex-col gap-2">
@@ -1132,23 +1112,6 @@ function useSheetDrag(ref: React.RefObject<HTMLElement | null>, close: () => voi
       if (far) close();
     },
     onPointerCancel: reset,
-  };
-}
-
-function contactInputProps(method: string): React.InputHTMLAttributes<HTMLInputElement> {
-  if (method === "email")
-    return {
-      type: "email",
-      inputMode: "email",
-      autoComplete: "email",
-      placeholder: "name@example.com",
-    };
-  if (method === "kakao") return { type: "text", autoComplete: "off", placeholder: "카카오톡 ID" };
-  return {
-    type: "tel",
-    inputMode: "numeric",
-    autoComplete: "tel",
-    placeholder: "010-0000-0000",
   };
 }
 
@@ -2144,10 +2107,40 @@ function PreQuotePdf({ input, className = "" }: { input: QuoteDocInput; classNam
 
 /* ───────────────────────── 완료 ───────────────────────── */
 
-const KAKAO_CHAT_URL = "http://pf.kakao.com/_EGNBX/chat";
+const KAKAO_CHANNEL_URL = "https://pf.kakao.com/_EGNBX";
+const KAKAO_CHAT_URL = `${KAKAO_CHANNEL_URL}/chat`;
+
+/** 전화번호 칸 아래 안내 — 신청 전에 '카카오톡으로만 연락한다' 는 걸 먼저 알린다. */
+function KakaoOnlyNote({ id }: { id: string }) {
+  return (
+    <div id={id} className="flex items-start gap-2.5 rounded-lg bg-fill-subtle px-4 py-3">
+      <KakaoBubble className="mt-0.5 shrink-0" />
+      <p className="text-body-sm text-muted">
+        <strong className="font-semibold text-foreground">안내는 카카오톡 채널로만 드려요</strong>
+        <br />
+        신청 후 채널로 신청 내용을 꼭 보내 주세요
+      </p>
+    </div>
+  );
+}
+
+/** 카카오톡 말풍선 — 노란 원 안에 검은 말풍선. 글자가 아니라 그림이라 기기 글꼴을 타지 않는다. */
+function KakaoBubble({ className = "" }: { className?: string }) {
+  return (
+    <span
+      aria-hidden
+      className={`flex h-5 w-5 items-center justify-center rounded-full ${className}`}
+      style={{ backgroundColor: "#FEE500" }}
+    >
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="#191919">
+        <path d="M12 3C6.5 3 2 6.6 2 11c0 2.8 1.9 5.3 4.7 6.7l-1 3.6c-.1.4.3.7.6.5l4.3-2.8c.5.1 1 .1 1.4.1 5.5 0 10-3.6 10-8S17.5 3 12 3z" />
+      </svg>
+    </span>
+  );
+}
 
 /*
-  카카오톡 채널로 신청 내용 보내기(2026-10-28 대표님).
+  카카오톡 채널로 신청 내용 보내기 — 단체 신청의 필수 마지막 단계(2026-12-07 대표님).
   카카오 채널 채팅 링크·SDK 에는 보낼 문구를 미리 채우는 기능이 없다(Kakao.Channel.chat 은
   channelPublicId 만 받는다). 그래서 누르는 순간 요약을 복사하고 대화방을 연다 — 손님은
   붙여 넣고 보내기만 하면 되고, 대화가 손님 쪽에서 시작돼 채널에서 바로 답할 수 있다.
@@ -2167,38 +2160,50 @@ function KakaoSendBox({ message }: { message: string }) {
   }
 
   return (
-    <div className="flex flex-col gap-3 rounded-xl border border-panel-border bg-panel px-5 py-4">
-      <div>
-        <p className="text-body font-semibold">카카오톡 채널로 신청 내용 보내기</p>
-        <p className="mt-1 text-body-sm text-muted">
-          버튼을 누르면 아래 내용이 복사되고 대화방이 열려요. 채팅창에 붙여 넣고 보내 주세요.
-        </p>
+    <section
+      aria-labelledby="kakao-send-title"
+      className="flex flex-col gap-4 rounded-xl border-2 p-5"
+      style={{ borderColor: GROUP_ACCENT }}
+    >
+      <div className="flex flex-col gap-2">
+        <span
+          className="self-start rounded-md px-2 py-0.5 text-micro font-extrabold"
+          style={{ backgroundColor: GROUP_ACCENT, color: "#141414" }}
+        >
+          필수
+        </span>
+        <h2 id="kakao-send-title" className="text-h3 font-extrabold">
+          카카오톡으로 신청 내용 보내기
+        </h2>
+        <p className="text-body text-muted">메시지를 확인한 뒤 일정과 최종 견적을 안내합니다.</p>
       </div>
+
+      {/* 채널 추가 단계는 따로 두지 않는다 — 채팅 링크를 열면 카카오톡이 채널 추가 화면부터 띄운다(2026-12-07 대표님 확인). */}
       <pre className="whitespace-pre-wrap rounded-lg border border-line-subtle bg-fill-subtle px-4 py-3 font-sans text-body-sm select-text">
         {message}
       </pre>
-      <a
-        href={KAKAO_CHAT_URL}
-        target="_blank"
-        rel="noopener noreferrer"
-        onClick={copy}
-        className="flex min-h-[48px] items-center justify-center rounded-lg px-5 text-body font-semibold"
-        style={{ backgroundColor: "#FEE500", color: "#191919" }}
-      >
-        복사하고 카카오톡 열기
-      </a>
-      {copied && (
+      <div className="flex flex-col gap-2.5">
+        <a
+          href={KAKAO_CHAT_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          onClick={copy}
+          className="flex min-h-[48px] items-center justify-center gap-2 rounded-lg px-5 text-body font-semibold"
+          style={{ backgroundColor: "#FEE500", color: "#191919" }}
+        >
+          복사하고 카카오톡 열기
+        </a>
         <p className="text-center text-body-sm text-muted" role="status">
-          복사됐어요. 대화방에 붙여 넣고 보내 주세요.
+          {copied ? "복사했습니다. 채팅창에 붙여 넣고 보내 주세요." : "복사가 안 되면 위 내용을 길게 눌러 복사해 주세요."}
         </p>
-      )}
-    </div>
+      </div>
+    </section>
   );
 }
 
 function QuoteDone({ done }: { done: Done }) {
   return (
-    // 카카오톡 문구에 연락처가 들어 있다 — Clarity 녹화에서 가린다
+    // 카카오톡 문구에 담당자 이름·전화번호가 들어 있다 — Clarity 녹화에서 가린다
     <div className="flex flex-col gap-6 py-6" data-clarity-mask="true">
       <div className="flex flex-col items-center gap-3 text-center">
         <svg
@@ -2215,38 +2220,21 @@ function QuoteDone({ done }: { done: Done }) {
           <circle cx="12" cy="12" r="9" />
           <path d="M8 12.5l3 3 5-6" />
         </svg>
-        <h1 className="text-h1 font-extrabold">신청이 접수됐어요</h1>
+        <h1 className="text-h1 font-extrabold">신청 접수 완료</h1>
+        <p className="text-body text-muted">카카오톡으로 신청 내용을 보내야 신청이 끝납니다.</p>
       </div>
 
-      {/* 완료 화면에서 가장 크게 해야 할 말 — 예약이 됐다고 믿고 안 오는 사람이 생기면 안 된다. */}
-      <div className="rounded-xl border-2 p-5" style={{ borderColor: GROUP_ACCENT }}>
-        <p className="text-h3 font-extrabold">아직 예약이 확정된 건 아니에요</p>
-        <p className="mt-2 text-body leading-relaxed text-muted">
-          예약은 예약금 입금순으로 확정돼요. 그 전에 다른 단체가 먼저 입금하면 이 일정이 마감될 수 있어요.
-        </p>
+      {/* 완료 화면의 첫 할 일 — 연락은 카카오톡 채널로만 한다. 메시지가 안 오면 운영자가 먼저 연락할 길이 없다. */}
+      <KakaoSendBox message={done.kakaoMessage} />
+
+      {/* 예약이 됐다고 믿고 안 오는 사람이 생기면 안 된다 — 카카오톡 상자 바로 아래에 둔다. */}
+      <div className="rounded-xl border border-panel-border bg-panel px-5 py-4">
+        <p className="text-body font-semibold">아직 예약 확정 전</p>
+        <ul className="mt-2 flex flex-col gap-1 text-body-sm text-muted">
+          <li>예약금(30%) 입금순으로 확정됩니다.</li>
+          <li>먼저 입금한 단체가 있으면 이 일정은 마감될 수 있습니다.</li>
+        </ul>
       </div>
-
-      <ol className="flex flex-col gap-3">
-        {[
-          "우주이스케이프가 견적 신청을 확인해요",
-          done.kakaoMessage
-            ? "아래 버튼으로 신청 내용을 보내 주시면, 그 대화방에서 일정과 최종 견적을 안내해 드려요"
-            : `일정과 최종 견적을 ${done.contact}로 안내해 드려요`,
-          "예약금(30%) 입금이 확인되면 예약이 확정돼요",
-        ].map((t, i) => (
-          <li key={t} className="flex items-start gap-3">
-            <span
-              className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-micro font-extrabold"
-              style={{ backgroundColor: GROUP_ACCENT, color: "#141414" }}
-            >
-              {i + 1}
-            </span>
-            <span className="text-body">{t}</span>
-          </li>
-        ))}
-      </ol>
-
-      {done.kakaoMessage && <KakaoSendBox message={done.kakaoMessage} />}
 
       <dl className="rounded-xl border border-panel-border bg-panel px-5 py-4 text-body-sm">
         {[

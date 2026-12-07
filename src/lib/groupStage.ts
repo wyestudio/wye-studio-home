@@ -135,7 +135,9 @@ export function maskContact(method: string, contact: string | null): string {
   const raw = (contact ?? "").trim();
   if (!raw) return "-";
   const digits = raw.replace(/\D/g, "");
-  if ((method === "phone" || method === "sms") && digits.length >= 9) {
+  // 카카오톡 신청도 2026-12-07 부터 전화번호를 받는다 — 수단이 아니라 값이 번호 꼴인지로 가린다.
+  const phoneLike = /^[\d\s-]+$/.test(raw);
+  if ((method === "phone" || method === "sms" || phoneLike) && digits.length >= 9) {
     return `${digits.slice(0, 3)}-****-${digits.slice(-4)}`;
   }
   const at = raw.indexOf("@");
