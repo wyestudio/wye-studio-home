@@ -10,6 +10,7 @@ import {
   normalizeUrl,
   searchNaverBlogs,
 } from "@/lib/reviewSources";
+import { secretEquals } from "@/lib/secretEquals";
 
 export const dynamic = "force-dynamic";
 // og 태그를 여러 건 받아오므로 기본 10초로는 모자란다.
@@ -36,7 +37,7 @@ export async function GET(request: NextRequest) {
 
   const token =
     request.nextUrl.searchParams.get("token") || request.headers.get("x-cron-secret");
-  if (!token || token !== expected) {
+  if (!secretEquals(token, expected)) {
     return NextResponse.json({ error: "인증 실패" }, { status: 401 });
   }
 

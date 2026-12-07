@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { XMAS_SHARE_ARG } from "@/components/xmas-game/xmasGameShared";
+import { secretEquals } from "@/lib/secretEquals";
 
 /**
  * 카카오톡 공유 웹훅 — 크리스마스 게임의 「친구에게 공유하고 재도전」(2026-11-27 대표님).
@@ -37,7 +38,7 @@ async function readParams(request: NextRequest): Promise<Record<string, string>>
 
 async function handle(request: NextRequest) {
   const adminKey = process.env.KAKAO_ADMIN_KEY;
-  if (!adminKey || request.headers.get("authorization") !== `KakaoAK ${adminKey}`) {
+  if (!adminKey || !secretEquals(request.headers.get("authorization"), `KakaoAK ${adminKey}`)) {
     return new NextResponse(null, { status: 401 });
   }
   const params = await readParams(request);

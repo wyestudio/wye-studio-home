@@ -13,7 +13,7 @@ export async function verifyAdminPassword(password: string) {
   }
 
   const rateLimitKey = `admin:${await getClientIp()}`;
-  const { blocked, retryAfterMs } = checkRateLimit(rateLimitKey);
+  const { blocked, retryAfterMs } = await checkRateLimit(rateLimitKey);
   if (blocked) {
     const minutes = Math.ceil(retryAfterMs / 60000);
     return { error: `너무 많이 틀렸습니다. ${minutes}분 후 다시 시도해주세요.` };
@@ -35,13 +35,13 @@ export async function verifyAdminPassword(password: string) {
   }
 
   if (!isValid) {
-    recordFailure(rateLimitKey);
+    await recordFailure(rateLimitKey);
     // 브루트포스 방어: 틀린 비밀번호는 1초 지연
     await new Promise((resolve) => setTimeout(resolve, 1000));
     return { error: "비밀번호가 틀렸습니다." };
   }
 
-  recordSuccess(rateLimitKey);
+  await recordSuccess(rateLimitKey);
 
   // 비밀번호 확인 완료, 서명된 토큰 발급
   const cookieStore = await cookies();

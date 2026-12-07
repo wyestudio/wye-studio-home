@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { secretEquals } from "@/lib/secretEquals";
 
 export const dynamic = "force-dynamic";
 
@@ -18,7 +19,7 @@ export async function GET(request: NextRequest) {
   }
 
   const token = tokenFromQuery || tokenFromHeader;
-  if (!token || token !== expectedToken) {
+  if (!secretEquals(token, expectedToken)) {
     return NextResponse.json({ error: "인증 실패" }, { status: 401 });
   }
 

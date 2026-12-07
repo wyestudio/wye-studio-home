@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { after } from "next/server";
-import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { getClientIp, subjectOf, takeRateLimit } from "@/lib/loginRateLimit";
 import { sendSponsorshipApplicationSlackAlert } from "@/lib/slack";
 
 export const dynamic = "force-dynamic";
@@ -23,6 +24,11 @@ type Body = {
 };
 
 export async function POST(request: NextRequest) {
+  // 같은 곳에서 반복 제출해 슬랙·DB 를 채우지 못하게 ← IP 당 1시간 5건(2026-12-07 보안 점검).
+  if (!(await takeRateLimit("form-sp-group", subjectOf(await getClientIp()), 5, 3600))) {
+    return NextResponse.json({ error: "요청이 너무 많아요. 잠시 후 다시 시도해주세요." }, { status: 429 });
+  }
+
   let body: Body;
   try {
     body = await request.json();
@@ -52,8 +58,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "숫자 항목을 확인해주세요." }, { status: 400 });
   }
 
-  const supabase = await createClient();
-  const { data, error } = await supabase.rpc("submit_sponsorship_group_application", {
+  const { data, error } = await createAdminClient().rpc("submit_sponsorship_group_application", {
     p_name: name,
     p_birth_year: birthYear,
     p_gender: gender,

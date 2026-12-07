@@ -12,7 +12,11 @@
 /** 한 칸을 CSV 규칙에 맞게 감싼다. */
 function cell(v: unknown): string {
   if (v === null || v === undefined) return "";
-  const s = String(v);
+  // 글자 값이 = + - @ 로 시작하면 앞에 ' 를 붙여 엑셀이 수식으로 실행하지 못하게 한다
+  // ← 고객이 넣은 값(유입경로 · 후기)이 정산 파일에 실려 제휴사 엑셀에서 =HYPERLINK(...) 로 돌 수 있었다.
+  //   숫자(음수 금액)는 건드리지 않는다 — 엑셀에서 숫자로 남아야 합계를 낼 수 있다.
+  const raw = String(v);
+  const s = typeof v === "string" && /^(?:[=+@\t\r]|-.)/.test(raw) ? `'${raw}` : raw;
   return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 

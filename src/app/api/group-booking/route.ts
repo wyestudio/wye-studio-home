@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { after } from "next/server";
-import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { getClientIp, subjectOf, takeRateLimit } from "@/lib/loginRateLimit";
 import { sendGroupBookingInquirySlackAlert } from "@/lib/slack";
 import { sanitizeAttribution } from "@/lib/attribution";
 import { linkVisitor } from "@/lib/attributionServer";
@@ -69,6 +70,11 @@ const bad = (error: string) => NextResponse.json({ error }, { status: 400 });
 const opt = (v: unknown, max: number) => String(v ?? "").trim().slice(0, max) || null;
 
 export async function POST(request: NextRequest) {
+  // 같은 곳에서 반복 제출해 슬랙·DB 를 채우지 못하게 ← IP 당 1시간 5건(2026-12-07 보안 점검).
+  if (!(await takeRateLimit("form-group", subjectOf(await getClientIp()), 5, 3600))) {
+    return NextResponse.json({ error: "요청이 너무 많아요. 잠시 후 다시 시도해주세요." }, { status: 429 });
+  }
+
   let body: Body;
   try {
     body = await request.json();
@@ -118,7 +124,7 @@ export async function POST(request: NextRequest) {
   );
   const quote = calcQuote({ headcount, date: preferredDate, time: preferredTime, options });
 
-  const supabase = await createClient();
+  const supabase = createAdminClient();
 
   // 같은 장소에서 신청자가 있는 노말모드 회차와 겹치면 받지 않는다(파티모드는 조정 가능해 막지 않는다). 화면 목록은 60초 캐시라
   // 그 사이 들어온 신청은 여기서 캐시 없이 다시 본다.
@@ -149,7 +155,7 @@ export async function POST(request: NextRequest) {
     return bad("선택한 시간에 다른 예약이 있어요. 다른 날짜나 시간을 골라주세요.");
   }
 
-  const { data, error } = await supabase.rpc("submit_group_booking_inquiry_v2", {
+  const { data, error } = await createAdminClient().rpc("submit_group_booking_inquiry_v2", {
     p_headcount: headcount,
     p_organizer_name: organizerName,
     p_contact_method: contactMethod,

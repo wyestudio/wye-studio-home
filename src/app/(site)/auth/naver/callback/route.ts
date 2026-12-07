@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { safeRedirectPath } from "@/lib/safeRedirect";
 import { cookies } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -79,7 +80,7 @@ export async function GET(request: Request) {
           .insert({ naver_id: naverProfile.naverId, user_id: currentUser.id });
         if (insertError) return fail(`naver_links insert error: ${insertError.message}`);
       }
-      return NextResponse.redirect(`${origin}${saved.redirect || "/account"}?linked=naver`);
+      return NextResponse.redirect(`${origin}${safeRedirectPath(saved.redirect, "/account")}?linked=naver`);
     }
 
     // mode === "login"

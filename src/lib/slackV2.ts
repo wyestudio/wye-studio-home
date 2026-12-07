@@ -4,6 +4,7 @@ import { formatKrw, formatDateTimeDotted } from "@/lib/format";
 import { formatCouponCode } from "@/lib/coupon";
 import { EXPERIENCE_RANGE_LABELS } from "@/lib/validation";
 import { renderTemplate, type TemplateBlocks, type TemplateVars } from "@/lib/messageTemplate";
+import { slackEscBlocks, slackEscVars } from "@/lib/slackEscape";
 
 /**
  * 테마·회차 구조용 Slack 알림.
@@ -220,7 +221,7 @@ export async function sendApplicationSlackAlertV2(p: {
   const body = p.solo
     ? await getSlackTemplateBody("application_new_solo", FALLBACK_APPLICATION_SOLO)
     : await getSlackTemplateBody("application_new", FALLBACK_APPLICATION);
-  await post(process.env.SLACK_WEBHOOK_URL, renderTemplate(body, vars, blocks), p.solo ? "새예약" : "새신청");
+  await post(process.env.SLACK_WEBHOOK_URL, renderTemplate(body, slackEscVars(vars), slackEscBlocks(blocks)), p.solo ? "새예약" : "새신청");
 }
 
 const FALLBACK_REFUND = `💰 환불 필요 — {{theme_name}} {{session_label}}
@@ -285,7 +286,7 @@ export async function sendRefundNeededSlackAlertV2(p: {
     : {};
 
   const body = await getSlackTemplateBody("refund_needed", FALLBACK_REFUND);
-  await post(process.env.SLACK_REFUND_WEBHOOK_URL, renderTemplate(body, vars, blocks), "환불 필요");
+  await post(process.env.SLACK_REFUND_WEBHOOK_URL, renderTemplate(body, slackEscVars(vars), slackEscBlocks(blocks)), "환불 필요");
 }
 
 const FALLBACK_BULK_REFUND = `💰 회차 취소로 환불 필요 {{count}}건 — {{theme_name}} {{session_label}}
@@ -336,7 +337,7 @@ export async function sendBulkRefundNeededSlackAlertV2(p: {
   const body = await getSlackTemplateBody("bulk_refund_needed", FALLBACK_BULK_REFUND);
   await post(
     process.env.SLACK_REFUND_WEBHOOK_URL,
-    renderTemplate(body, vars, blocks),
+    renderTemplate(body, slackEscVars(vars), slackEscBlocks(blocks)),
     "회차취소 환불 필요"
   );
 }

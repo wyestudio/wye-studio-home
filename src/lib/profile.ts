@@ -2,6 +2,7 @@
 // 더 이상 활성 플로우에서 쓰이지 않음. 삭제하지 않고 보존 — 결제 연동 등으로
 // 계정이 다시 필요해지면 참고. 자세한 배경은 CLAUDE.md "설계 변경 이력" 참고.
 import { NextResponse } from "next/server";
+import { safeRedirectPath } from "@/lib/safeRedirect";
 import { cookies } from "next/headers";
 import type { SupabaseClient, User } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
@@ -196,5 +197,5 @@ export async function finishOAuthLogin(
     }
   }
 
-  return NextResponse.redirect(`${origin}${redirectTo}`);
+  return NextResponse.redirect(`${origin}${safeRedirectPath(redirectTo)}`);
 }

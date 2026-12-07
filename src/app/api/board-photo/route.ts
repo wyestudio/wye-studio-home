@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { secretEquals } from "@/lib/secretEquals";
 
 export const dynamic = "force-dynamic";
 
@@ -49,7 +50,7 @@ export async function POST(request: NextRequest) {
   if (!expected) {
     return NextResponse.json({ ok: false, error: "BOARD_PHOTO_SECRET 환경변수가 설정되지 않았습니다." }, { status: 500 });
   }
-  if (request.headers.get("x-board-secret") !== expected) {
+  if (!secretEquals(request.headers.get("x-board-secret"), expected)) {
     return NextResponse.json({ ok: false, error: "인증 실패" }, { status: 401 });
   }
 

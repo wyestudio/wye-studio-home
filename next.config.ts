@@ -2,6 +2,8 @@ import type { NextConfig } from "next";
 import { BROCHURE_PDF_NAME } from "./src/lib/groupBrochure";
 
 const nextConfig: NextConfig = {
+  // 응답에 "x-powered-by: Next.js" 를 싣지 않는다 ← 공격자에게 쓰는 프레임워크를 알려줄 이유가 없다.
+  poweredByHeader: false,
   // ⚠️ 서버 액션 호출 로그를 끈다. 켜 두면 개발 서버가 인자를 그대로 터미널에 찍는데,
   //    신청·조회·코드네임 액션은 전화번호를 인자로 받는다. 실제로 이전 개발 로그에
   //    고객 번호가 평문으로 남아 있었다. 코드에서 phone_enc/phone_hash 로 암호화해도
@@ -180,6 +182,22 @@ const nextConfig: NextConfig = {
   },
   async headers() {
     return [
+      {
+        // 모든 응답의 기본 보안 헤더(2026-12-07 보안 점검). 경로별 규칙은 아래에 두어 같은 이름을 덮어쓴다
+        // (Next 는 같은 헤더가 여러 규칙에 걸리면 **뒤의 것**을 쓴다).
+        //   · frame-ancestors / X-Frame-Options: 다른 사이트가 우리 화면(특히 어드민)을 iframe 에 몰래
+        //     띄워 클릭을 유도하지 못하게. 우리가 남의 것을 iframe 으로 띄우는 것(GTM · 명찰 제작기)과는 무관하다
+        //   · nosniff: 이미지라고 받은 파일을 브라우저가 스크립트로 추측해 실행하지 않게
+        //   · Permissions-Policy: 카메라 · 마이크 · 위치를 쓰는 화면이 없다 — 끼어든 스크립트도 못 쓰게
+        source: "/(.*)",
+        headers: [
+          { key: "Content-Security-Policy", value: "frame-ancestors 'self'; base-uri 'self'; object-src 'none'" },
+          { key: "X-Frame-Options", value: "SAMEORIGIN" },
+          { key: "X-Content-Type-Options", value: "nosniff" },
+          { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+          { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(), payment=(), usb=()" },
+        ],
+      },
       {
         // 단체 예약 공개 폼(/f/<코드>) — 주소가 곧 열쇠다(관리자 개편 5단계).
         //   · 검색엔진이 색인하지 않게(X-Robots-Tag)

@@ -4,6 +4,7 @@ import { formatDateTimeDotted } from "@/lib/format";
 import { getSlackTemplateBody } from "@/lib/slackV2";
 import { renderTemplate, type TemplateVars } from "@/lib/messageTemplate";
 import { runPartyroomJobs } from "@/lib/partyroom/notify";
+import { secretEquals } from "@/lib/secretEquals";
 
 export const dynamic = "force-dynamic";
 
@@ -64,7 +65,7 @@ export async function GET(request: NextRequest) {
   if (!expected) {
     return NextResponse.json({ error: "CRON_SECRET 환경변수가 설정되지 않았습니다." }, { status: 500 });
   }
-  if (!token || token !== expected) {
+  if (!secretEquals(token, expected)) {
     return NextResponse.json({ error: "인증 실패" }, { status: 401 });
   }
 

@@ -1,4 +1,4 @@
-import { createClient } from "@/lib/supabase/server";
+import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { toRefundPolicy, type RefundPolicy } from "@/lib/refundPolicy";
 import type { ApplicationLookupResult } from "@/types/domain";
@@ -8,7 +8,7 @@ export async function lookupApplication(
   confirmationCode: string
 ): Promise<ApplicationLookupResult | null> {
   const phoneDigits = phone.replace(/[^0-9]/g, "");
-  const supabase = await createClient();
+  const supabase = createAdminClient();
   const { data, error } = await supabase
     .rpc("lookup_application_v4", {
       p_phone_digits: phoneDigits,
@@ -78,7 +78,7 @@ export async function cancelApplication(
   refundInfo?: { bankName: string; accountNumber: string; accountHolder: string }
 ): Promise<boolean> {
   const phoneDigits = phone.replace(/[^0-9]/g, "");
-  const supabase = await createClient();
+  const supabase = createAdminClient();
   const { data, error } = await supabase.rpc("cancel_application", {
     p_phone_digits: phoneDigits,
     p_confirmation_code: confirmationCode.trim(),
