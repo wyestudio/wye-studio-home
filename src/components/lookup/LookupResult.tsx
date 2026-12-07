@@ -194,7 +194,9 @@ export function LookupResult() {
   const companions = result.attendees.slice(1);
   const isGroup = result.attendees.length > 1;
   // 취소·참여완료 건은 더 이상 취소할 게 없다.
-  const canCancel = result.status !== "cancelled" && result.lifecycleStatus !== "attended";
+  const cancellable = result.status !== "cancelled" && result.lifecycleStatus !== "attended";
+  // 취소는 대표 예약자만 한다(서버도 막는다). 옛 저장값에는 이 칸이 없어 undefined — 버튼은 보이고 서버가 거른다.
+  const canCancel = cancellable && result.viewerIsRepresentative !== false;
 
   // 입금확인일. paid_at 이 없던 시절 신청은 문자 발송 시각으로 대신한다.
   const paidAt = result.paid_at ?? result.payment_confirmed_sms_sent_at;
@@ -420,6 +422,10 @@ export function LookupResult() {
           </button>
         )}
       </div>
+
+      {cancellable && !canCancel ? (
+        <p className="text-center text-body-sm text-muted">취소는 대표 예약자 번호로 조회하면 할 수 있어요.</p>
+      ) : null}
 
       {cancelError ? <p className="text-center text-body text-danger">{cancelError}</p> : null}
 

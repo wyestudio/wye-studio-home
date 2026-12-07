@@ -4,6 +4,7 @@ import { cookies } from "next/headers";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { CONTACT_COLS, newToken, toContact, type Contact } from "@/lib/partyroom/server";
 import { sendOtpSms } from "@/lib/partyroom/notify";
+import { clearRateLimit, subjectOf, takeRateLimit } from "@/lib/loginRateLimit";
 
 /**
  * 사장님 링크의 본인 확인 — 링크 + 휴대폰 인증번호(2026-11-29 대표님).
@@ -13,7 +14,7 @@ import { sendOtpSms } from "@/lib/partyroom/notify";
  * 링크가 퍼져도 그 번호의 휴대폰이 없으면 아무것도 못 본다.
  *
  * 막는 것: 인증번호는 1분에 한 번 · 1시간에 5번까지, 5분 뒤 만료. 5번 틀리면 15분 잠금(번호마다).
- * 번호를 마구 넣어 보는 것은 IP 마다 10분에 10번까지(loginRateLimit 와 같은 방식 — 서버 한 대 안에서만 센다).
+ * 번호를 마구 넣어 보는 것은 IP 마다 10분에 10번까지(loginRateLimit — DB 에서 센다).
  */
 
 const SESSION_DAYS = 90;
@@ -29,19 +30,6 @@ const otpHash = (contactId: string, code: string) => sha256(`${contactId}:${code
 /** 파티룸마다 쿠키를 따로 둔다(한 휴대폰으로 두 파티룸을 볼 수도 있다). */
 export const sessionCookieName = (roomId: string) => `pr_${roomId.replace(/-/g, "").slice(0, 12)}`;
 
-// 번호 찾기 시도 — 서버 한 대 안에서만 센다(Vercel 함수는 여러 대라 대략적인 막음이다. 인증번호 자체의 막음이 본 방어선).
-const lookupTries = new Map<string, { count: number; until: number }>();
-function lookupBlocked(key: string): boolean {
-  const now = Date.now();
-  const t = lookupTries.get(key);
-  if (!t || t.until < now) {
-    lookupTries.set(key, { count: 1, until: now + 10 * 60_000 });
-    return false;
-  }
-  t.count++;
-  return t.count > 10;
-}
-
 export type OtpRequestResult =
   | { ok: true; contactId: string; testCode?: string }
   | { error: string };
@@ -49,7 +37,10 @@ export type OtpRequestResult =
 export async function requestOwnerOtp(params: { roomId: string; phone: string; ip: string }): Promise<OtpRequestResult> {
   const digits = params.phone.replace(/\D/g, "");
   if (!/^01[016789]\d{7,8}$/.test(digits)) return { error: "휴대폰 번호를 확인해주세요." };
-  if (lookupBlocked(`${params.roomId}:${params.ip}`)) return { error: "시도가 너무 많아요. 10분 뒤에 다시 해주세요." };
+  // 번호 찾기 시도 — DB 에서 센다(서버가 여러 대여도 하나로 센다).
+  if (!(await takeRateLimit("partyroom-find", subjectOf(params.roomId, params.ip), 10, 600))) {
+    return { error: "시도가 너무 많아요. 10분 뒤에 다시 해주세요." };
+  }
 
   const supabase = createAdminClient();
   const { data: contactId, error } = await supabase.rpc("partyroom_find_contact", {
@@ -99,6 +90,11 @@ export async function requestOwnerOtp(params: { roomId: string; phone: string; i
 export async function verifyOwnerOtp(params: { roomId: string; contactId: string; code: string }): Promise<{ ok: true } | { error: string }> {
   const code = params.code.replace(/\D/g, "");
   if (!/^\d{6}$/.test(code)) return { error: "6자리 숫자를 입력해주세요." };
+  // 시도 횟수는 DB 잠금으로 센다 ← 아래 verify_fails 는 읽고 더해 쓰는 방식이라, 동시에 여러 번 보내면
+  // 모두 같은 값을 읽어 틀린 횟수가 늘지 않았다. 이 묶음은 동시에 보내도 15분 5번에서 끊긴다.
+  if (!(await takeRateLimit("partyroom-otp", subjectOf(params.contactId), VERIFY_MAX_FAILS, LOCK_MS / 1000))) {
+    return { error: "여러 번 틀려서 잠시 잠겼어요. 15분 뒤에 다시 해주세요." };
+  }
   const supabase = createAdminClient();
   const { data: c } = await supabase
     .from("partyroom_contacts")
@@ -128,10 +124,15 @@ export async function verifyOwnerOtp(params: { roomId: string; contactId: string
     return { error: lock ? "5번 틀려서 15분 동안 잠겼어요." : `인증번호가 맞지 않아요. (${fails}/${VERIFY_MAX_FAILS})` };
   }
 
-  await supabase
+  // 코드는 한 번만 쓴다 — 지우는 순간 아직 같은 코드가 남아 있었을 때만 통과(동시에 두 번 써도 하나만 된다).
+  const { data: consumed } = await supabase
     .from("partyroom_contacts")
     .update({ otp_hash: null, otp_expires_at: null, verify_fails: 0, verify_locked_until: null })
-    .eq("id", c.id);
+    .eq("id", c.id)
+    .eq("otp_hash", c.otp_hash)
+    .select("id");
+  if (!consumed || consumed.length !== 1) return { error: "인증번호가 만료됐어요. 다시 받아주세요." };
+  await clearRateLimit("partyroom-otp", subjectOf(params.contactId));
   const token = newToken();
   const expires = new Date(now + SESSION_DAYS * 24 * 60 * 60_000);
   const { error } = await supabase

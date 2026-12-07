@@ -1,6 +1,7 @@
 import "server-only";
 import { headers } from "next/headers";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { currentAdminSession } from "@/lib/adminSession";
 
 /**
  * 어드민 감사로그.
@@ -10,11 +11,8 @@ import { createAdminClient } from "@/lib/supabase/admin";
  * 2026-08-14 프로덕션 함수 오삭제로 서비스가 마비됐을 때도 "무엇이 언제
  * 지워졌는지"를 재구성할 수 없었다. 설계 근거: docs/09-implementation-roadmap.md Phase 7
  *
- * ⚠️ **누가** 는 계정 단위로 알 수 없다.
- *    어드민 인증이 공유 비밀번호 하나(ADMIN_PASSWORD)라 사람을 구분할 계정이
- *    없다. actor_name 은 항상 '어드민' 이고 actor_id 는 null 이다.
- *    대신 IP 와 브라우저를 detail 에 남겨 기기 정도는 구분할 수 있게 한다.
- *    운영자 계정·역할이 생기면(Phase 7) 그때 actor 를 실제 사람으로 바꾼다.
+ * **누가**: 비밀번호는 공유지만, 2단계 인증 기기마다 이름이 있다. actor_name 에 로그인한
+ *    기기 이름을 남긴다(기기를 등록하기 전 세션은 '어드민'). IP 와 브라우저도 detail 에 남긴다.
  *
  * ⚠️ 이 함수는 **절대 예외를 던지지 않는다.** 로그를 못 남겼다고 해서
  *    입금확인이나 취소 같은 실제 업무가 실패하면 안 된다. 실패는 콘솔에만 남긴다.
@@ -107,7 +105,12 @@ export type AuditAction =
   // 파티룸 캘린더 — 사장님 링크 · 구독 주소(열쇠)와 문자 받는 번호(개인정보)를 바꾼 일. 일정 변경은 partyroom_event_logs 에 따로 남는다
   | "partyroom.link_changed"
   | "partyroom.contact_saved"
-  | "partyroom.contact_deleted";
+  | "partyroom.contact_deleted"
+  // 어드민 로그인 · 2단계 인증 기기 — 누가 언제 들어왔고, 열쇠(기기 · 세션)를 언제 바꿨는지
+  | "admin.login"
+  | "admin.session_revoked"
+  | "admin.mfa_device_added"
+  | "admin.mfa_device_removed";
 
 export type AuditTargetType =
   | "application"
@@ -132,7 +135,8 @@ export type AuditTargetType =
   | "group_booking_inquiry"
   | "group_booking_closure"
   | "xmas_game"
-  | "partyroom";
+  | "partyroom"
+  | "admin";
 
 /** 요청한 브라우저의 IP·UA. 공유 계정이라 이거라도 남겨야 구분이 된다. */
 async function requestContext(): Promise<{ ip: string | null; ua: string | null }> {
@@ -156,18 +160,21 @@ export async function writeAuditLog(params: {
   summary?: string;
   /** 되짚을 때 필요한 값들. 이름·전화번호 같은 평문 개인정보는 넣지 말 것. */
   detail?: Record<string, unknown>;
+  /** 세션이 아직 쿠키에 없을 때(로그인 직후) 직접 넘긴다. */
+  actorName?: string;
 }): Promise<void> {
   try {
     const { ip, ua } = await requestContext();
+    const session = await currentAdminSession().catch(() => null);
     const supabase = createAdminClient();
     const { error } = await supabase.from("audit_logs").insert({
       actor_id: null,
-      actor_name: "어드민",
+      actor_name: params.actorName ?? session?.deviceName ?? "어드민",
       action: params.action,
       target_type: params.targetType,
       target_id: params.targetId,
       summary: params.summary ?? null,
-      detail: { ...(params.detail ?? {}), ip, ua },
+      detail: { ...(params.detail ?? {}), ip, ua, admin_session: session?.id ?? null },
     });
     if (error) {
       console.error("[audit] 기록 실패", params.action, error.message);

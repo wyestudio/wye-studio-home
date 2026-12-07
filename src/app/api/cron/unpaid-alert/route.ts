@@ -5,6 +5,7 @@ import { getSlackTemplateBody } from "@/lib/slackV2";
 import { renderTemplate, type TemplateVars } from "@/lib/messageTemplate";
 import { runPartyroomJobs } from "@/lib/partyroom/notify";
 import { secretEquals } from "@/lib/secretEquals";
+import { slackEscBlocks, slackEscVars } from "@/lib/slackEscape";
 
 export const dynamic = "force-dynamic";
 
@@ -164,7 +165,8 @@ export async function GET(request: NextRequest) {
     // ⚠️ 기본 문구에는 "자동 취소되지 않습니다" 가 들어 있다. 받는 사람이
     //    "시스템이 알아서 취소했겠지" 라고 오해하면 올 손님을 놓친다.
     const body = await getSlackTemplateBody("unpaid_alert", FALLBACK_BODY);
-    const text = renderTemplate(body, vars, { items });
+    // 입금자명은 손님이 적은 값이다 — 슬랙 서식(<링크|글자> · <!channel>)으로 읽히지 않게 바꿔 넣는다.
+    const text = renderTemplate(body, slackEscVars(vars), slackEscBlocks({ items }));
 
     const res = await fetch(webhookUrl, {
       method: "POST",

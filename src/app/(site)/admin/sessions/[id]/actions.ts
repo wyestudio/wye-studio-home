@@ -10,7 +10,7 @@ import {
   sendWaitlistPromotedSmsV2,
   buildSessionCancelledTextV2,
 } from "@/lib/smsV2";
-import { requireAdminAuth } from "@/lib/adminAuth";
+import { requireAdminAuth } from "@/lib/adminSession";
 import { sendSmsBulk, type BulkMessage } from "@/lib/smsBulk";
 import { writeAuditLog } from "@/lib/auditLog";
 import { sendRefundNeededSlackAlertV2, sendBulkRefundNeededSlackAlertV2 } from "@/lib/slackV2";

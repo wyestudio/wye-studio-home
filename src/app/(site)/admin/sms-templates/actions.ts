@@ -2,7 +2,7 @@
 
 import { cookies } from "next/headers";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { requireAdminAuth } from "@/lib/adminAuth";
+import { requireAdminAuth } from "@/lib/adminSession";
 import { writeAuditLog } from "@/lib/auditLog";
 
 export async function updateSmsTemplate(key: string, body: string): Promise<{ error?: string; success?: true }> {
