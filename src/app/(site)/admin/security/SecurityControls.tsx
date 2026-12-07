@@ -8,7 +8,7 @@ import { confirmDeviceEnroll, removeDevice, revokeSessions, startDeviceEnroll } 
 export function EnrollDevice() {
   const router = useRouter();
   const [pending, start] = useTransition();
-  const [setup, setSetup] = useState<{ secret: string; qr: string } | null>(null);
+  const [setup, setSetup] = useState<{ secret: string; qr: string; uri: string } | null>(null);
   const [name, setName] = useState("");
   const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -66,10 +66,16 @@ export function EnrollDevice() {
         {/* eslint-disable-next-line @next/next/no-img-element -- 서버가 만든 data: 주소라 이미지 최적화 대상이 아니다 */}
         <img src={setup.qr} alt="OTP 앱으로 찍는 QR" width={200} height={200} className="rounded-lg border border-line bg-white" />
         <p className="mt-2 max-w-52 break-all font-mono text-body-sm text-muted">{setup.secret}</p>
+        <CopyButton text={setup.secret} />
+        {/* 이 화면을 휴대폰으로 보고 있으면 QR 을 찍을 수 없다 — otpauth 주소를 누르면 OTP 앱이 바로 열린다. */}
+        <a href={setup.uri} className="mt-2 block text-body-sm text-muted underline underline-offset-4 hover:text-foreground">
+          휴대폰이면 OTP 앱에서 바로 열기
+        </a>
       </div>
       <div className="grid content-start gap-4">
         <p className="text-body-sm text-muted">
-          1. 휴대폰 OTP 앱에서 「추가」 를 누르고 왼쪽 QR 을 찍습니다(찍을 수 없으면 아래 글자를 직접 입력).
+          1. 휴대폰 OTP 앱에서 「추가」 를 누르고 QR 을 찍습니다. 찍을 수 없으면 「글자 복사」 로 옮겨 「설정 키 입력」 에 붙여 넣거나,
+          이 화면을 휴대폰으로 보고 있다면 「OTP 앱에서 바로 열기」 를 누릅니다.
           <br />
           2. 이 기기를 쓰는 사람을 알 수 있게 이름을 적고, 앱에 보이는 6자리를 넣습니다.
         </p>
@@ -99,6 +105,40 @@ export function EnrollDevice() {
         </div>
       </div>
     </form>
+  );
+}
+
+/** 비밀값 복사 — 휴대폰에서 QR 을 못 찍을 때 글자로 옮긴다. */
+function CopyButton({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false);
+  const [failed, setFailed] = useState(false);
+  async function copy() {
+    setFailed(false);
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      // 클립보드 권한이 없는 브라우저 — 숨은 입력칸을 골라 복사한다(입력칸이라 복사 막기에도 안 걸린다).
+      const area = document.createElement("textarea");
+      area.value = text;
+      area.style.position = "fixed";
+      area.style.opacity = "0";
+      document.body.appendChild(area);
+      area.select();
+      const ok = document.execCommand("copy");
+      area.remove();
+      if (!ok) {
+        setFailed(true);
+        return;
+      }
+    }
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  }
+  return (
+    <div className="mt-2">
+      <AdminButton onClick={copy}>{copied ? "복사됨" : "글자 복사"}</AdminButton>
+      {failed && <p className="mt-1 text-body-sm text-danger">복사하지 못했습니다. 글자를 직접 옮겨 적어주세요.</p>}
+    </div>
   );
 }
 

@@ -2,7 +2,17 @@ import "server-only";
 import { cache } from "react";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { ADMIN_TOKEN_TTL_MS, getAdminCookieName, getAdminCookieOptions, parseAdminToken, signAdminToken } from "@/lib/adminAuth";
+import {
+  ADMIN_TOKEN_TTL_MS,
+  getAdminCookieName,
+  getAdminCookieOptions,
+  getTrustCookieName,
+  getTrustCookieOptions,
+  parseAdminToken,
+  parseTrustToken,
+  signAdminToken,
+  signTrustToken,
+} from "@/lib/adminAuth";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 // 어드민 세션 — DB(admin_sessions)에 한 줄씩 둔다. 쿠키 서명이 맞아도 여기서 종료(revoked)된
@@ -88,6 +98,17 @@ export async function startAdminSession(device: { id: string; name: string } | n
   return data.id;
 }
 
+/** OTP 코드로 기기를 확인한 브라우저를 30일 동안 믿는다(그동안은 비밀번호만 묻는다). */
+export async function trustThisBrowser(deviceId: string): Promise<void> {
+  (await cookies()).set(getTrustCookieName(), signTrustToken(deviceId), getTrustCookieOptions());
+}
+
+/** 이 브라우저가 믿는 기기 id. 그 기기가 아직 켜져 있는지는 부르는 쪽이 대조한다. */
+export async function trustedDeviceId(): Promise<string | null> {
+  return parseTrustToken((await cookies()).get(getTrustCookieName())?.value);
+}
+
+// 로그아웃해도 믿는 브라우저 쿠키는 남긴다 ← 다음 로그인에서 코드를 다시 묻지 않으려는 쿠키다.
 export async function endAdminSession(): Promise<void> {
   const store = await cookies();
   const parsed = parseAdminToken(store.get(getAdminCookieName())?.value);

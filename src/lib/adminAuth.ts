@@ -56,6 +56,46 @@ export function verifyAdminToken(token: string): boolean {
   return parseAdminToken(token) !== null;
 }
 
+// ── 믿는 브라우저 ────────────────────────────────────────────────────
+// OTP 코드로 한 번 로그인한 브라우저는 30일 동안 비밀번호만으로 들어온다.
+// 쿠키 형식: `{만료시각}.{기기 id}.{서명}` — 서명 앞에 "trust|" 를 붙여 로그인 쿠키와 바꿔 쓸 수 없게 한다.
+// 기기를 지우면 그 기기로 믿은 브라우저도 전부 다시 코드를 묻는다(로그인 때 켜진 기기 목록과 대조).
+const TRUST_COOKIE_NAME = "admin_trust";
+export const ADMIN_TRUST_DAYS = 30;
+const TRUST_MAX_AGE = ADMIN_TRUST_DAYS * 24 * 60 * 60;
+
+export function signTrustToken(deviceId: string): string {
+  const payload = `${Date.now() + TRUST_MAX_AGE * 1000}.${deviceId}`;
+  return `${payload}.${sign(`trust|${payload}`)}`;
+}
+
+/** 서명 · 만료만 확인한다. 맞으면 기기 id. */
+export function parseTrustToken(token: string | undefined | null): string | null {
+  if (!token) return null;
+  try {
+    const parts = token.split(".");
+    if (parts.length !== 3) return null;
+    const [expStr, deviceId, signature] = parts;
+    const expiresAt = Number(expStr);
+    if (!Number.isFinite(expiresAt) || Date.now() > expiresAt) return null;
+    if (!/^[0-9a-f-]{36}$/.test(deviceId)) return null;
+    const expected = Buffer.from(sign(`trust|${expStr}.${deviceId}`));
+    const given = Buffer.from(signature);
+    if (given.length !== expected.length || !timingSafeEqual(given, expected)) return null;
+    return deviceId;
+  } catch {
+    return null;
+  }
+}
+
+export function getTrustCookieName(): string {
+  return TRUST_COOKIE_NAME;
+}
+
+export function getTrustCookieOptions() {
+  return { ...getAdminCookieOptions(), maxAge: TRUST_MAX_AGE, sameSite: "strict" as const };
+}
+
 export function getAdminCookieName(): string {
   return COOKIE_NAME;
 }

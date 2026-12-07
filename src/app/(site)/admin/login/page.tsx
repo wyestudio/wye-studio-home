@@ -76,7 +76,9 @@ export default function AdminLoginPage() {
                 className="w-full px-3 py-2 border border-border rounded-md focus:outline-none focus:ring-2 focus:ring-glow disabled:opacity-50"
                 placeholder="OTP 앱의 6자리"
               />
-              <p className="text-body-sm text-muted mt-1">2단계 인증 기기를 등록한 뒤부터 필요합니다.</p>
+              <p className="text-body-sm text-muted mt-1">
+                코드로 한 번 로그인한 브라우저는 30일 동안 비워 둬도 됩니다.
+              </p>
             </div>
 
             {error && <div className="text-body-sm text-red-500">{error}</div>}

@@ -37,7 +37,8 @@ export default async function SecurityPage() {
         {devices.length === 0 && (
           <AdminNotice title="2단계 인증이 꺼져 있습니다">
             지금은 비밀번호만 알면 어드민에 들어올 수 있습니다. 아래에서 휴대폰 OTP 앱(구글 OTP · Microsoft Authenticator 등)을
-            등록하면 다음 로그인부터 6자리 코드가 함께 필요합니다. 어드민을 쓰는 사람마다 자기 휴대폰을 따로 등록해 주세요.
+            등록하면 그때부터 6자리 코드가 함께 필요합니다. 코드로 한 번 로그인한 브라우저는 30일 동안 비밀번호만으로 들어오고,
+            30일이 지나면 다시 코드를 묻습니다. 어드민을 쓰는 사람마다 자기 휴대폰을 따로 등록해 주세요.
           </AdminNotice>
         )}
         {!canManage && (
