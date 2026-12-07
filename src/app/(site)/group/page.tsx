@@ -389,7 +389,7 @@ export default async function GroupBookingPage({ searchParams }: PageProps<"/gro
           <Fold title="예약은 이렇게 확정돼요">
             <ol className="flex list-decimal flex-col gap-1.5 pl-5">
               <li>견적을 확인하고 신청서를 보내요.</li>
-              <li>운영자가 일정을 확인한 뒤 최종 견적과 함께 연락드려요.</li>
+              <li>운영자가 일정을 확인한 뒤 카카오톡 채널로 최종 견적을 보내드려요.</li>
               <li>
                 <strong className="text-foreground">예약금 30%가 입금되면 확정</strong>돼요. 신청순이 아니라
                 입금순이에요.
