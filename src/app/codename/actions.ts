@@ -43,10 +43,10 @@ const PHONE_RE = /^01\d{8,9}$/;
  */
 export async function revealHint(index: number): Promise<string | null> {
   const key = `codename:${await getClientIp()}`;
-  if (checkRateLimit(key).blocked) return null;
+  if ((await checkRateLimit(key)).blocked) return null;
 
   if (!Number.isInteger(index) || index < 0 || index >= HINTS.length) {
-    recordFailure(key);
+    await recordFailure(key);
     return null;
   }
   return HINTS[index];
@@ -63,7 +63,7 @@ export async function checkExistingCodename(
   phoneInput: string
 ): Promise<{ exists: boolean; at: string | null }> {
   const key = `codename:${await getClientIp()}`;
-  if (checkRateLimit(key).blocked) return { exists: false, at: null };
+  if ((await checkRateLimit(key)).blocked) return { exists: false, at: null };
 
   // 마감된 회차는 조회도 받지 않는다. 남의 번호를 넣어 "응모했는지" 를
   // 확인하는 용도로만 남게 된다.
@@ -71,7 +71,7 @@ export async function checkExistingCodename(
 
   const phone = (phoneInput ?? "").replace(/\D/g, "");
   if (!PHONE_RE.test(phone)) {
-    recordFailure(key);
+    await recordFailure(key);
     return { exists: false, at: null };
   }
 
@@ -98,7 +98,7 @@ export async function checkExistingCodename(
 
 export async function submitCodename(input: SubmitInput): Promise<SubmitResult> {
   const key = `codename:${await getClientIp()}`;
-  const { blocked, retryAfterMs } = checkRateLimit(key);
+  const { blocked, retryAfterMs } = await checkRateLimit(key);
   if (blocked) {
     const minutes = Math.ceil(retryAfterMs / 60000);
     return { status: "error", message: `요청이 너무 많습니다. ${minutes}분 후 다시 시도해주세요.` };
@@ -126,7 +126,7 @@ export async function submitCodename(input: SubmitInput): Promise<SubmitResult> 
     input.consent !== true;
 
   if (invalid) {
-    recordFailure(key);
+    await recordFailure(key);
     return { status: "error", message: "입력값을 다시 확인해주세요." };
   }
 

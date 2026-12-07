@@ -137,7 +137,7 @@ export function LookupResult() {
             }
           : undefined;
 
-      const response = await cancelApplicationAction(phone, confirmationCode, refundInfo, state?.result);
+      const response = await cancelApplicationAction(phone, confirmationCode, refundInfo);
       if (response.error) {
         setCancelError(response.error);
       } else {

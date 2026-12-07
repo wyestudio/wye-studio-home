@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { safeRedirectPath } from "@/lib/safeRedirect";
 import { cookies } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -74,7 +75,7 @@ export async function GET(request: Request) {
           .insert({ kakao_id: kakaoProfile.kakaoId, user_id: currentUser.id });
         if (insertError) return fail(`kakao_links insert error: ${insertError.message}`);
       }
-      return NextResponse.redirect(`${origin}${saved.redirect || "/account"}?linked=kakao`);
+      return NextResponse.redirect(`${origin}${safeRedirectPath(saved.redirect, "/account")}?linked=kakao`);
     }
 
     // mode === "login"

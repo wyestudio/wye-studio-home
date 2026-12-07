@@ -15,7 +15,7 @@ export async function verifySiteGatePassword(
   }
 
   const rateLimitKey = `site-gate:${await getClientIp()}`;
-  const { blocked, retryAfterMs } = checkRateLimit(rateLimitKey);
+  const { blocked, retryAfterMs } = await checkRateLimit(rateLimitKey);
   if (blocked) {
     const minutes = Math.ceil(retryAfterMs / 60000);
     return { error: `너무 많이 틀렸습니다. ${minutes}분 후 다시 시도해주세요.` };
@@ -37,11 +37,11 @@ export async function verifySiteGatePassword(
   }
 
   if (!isValid) {
-    recordFailure(rateLimitKey);
+    await recordFailure(rateLimitKey);
     return { error: "비밀번호가 잘못됐습니다." };
   }
 
-  recordSuccess(rateLimitKey);
+  await recordSuccess(rateLimitKey);
 
   try {
     const token = signSiteGateToken();

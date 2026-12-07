@@ -7,6 +7,22 @@ import { deriveLifecycleStatus, type LifecycleStatus } from "@/lib/lookupStatus"
 import { sendCancellationSlackAlert } from "@/lib/slack";
 import { calculateRefundAmount } from "@/lib/refundPolicy";
 import type { ApplicationLookupResult } from "@/types/domain";
+import { getClientIp, subjectOf, takeRateLimit } from "@/lib/loginRateLimit";
+
+const NOT_FOUND = "일치하는 신청 내역을 찾을 수 없어요. 전화번호와 접수번호를 다시 확인해주세요.";
+const TOO_MANY = "조회 시도가 너무 많아요. 잠시 후 다시 시도해주세요.";
+
+/**
+ * 접수번호(6자리)를 무차별 대입하지 못하게 시도를 센다.
+ * IP 기준 10분 20회 + 전화번호 기준 1시간 10회 ← IP 를 바꿔 가며 한 사람을 노려도 번호 쪽에서 막힌다.
+ * 조회와 취소가 같은 묶음을 쓴다(둘 다 같은 열쇠를 맞춰 보는 길이다).
+ */
+async function allowAttempt(phoneDigitsOnly: string): Promise<boolean> {
+  const ip = await getClientIp();
+  const byIp = await takeRateLimit("lookup-ip", subjectOf(ip), 20, 600);
+  const byPhone = await takeRateLimit("lookup-phone", subjectOf(phoneDigitsOnly), 10, 3600);
+  return byIp && byPhone;
+}
 
 export type LookupState = {
   error?: string;
@@ -27,12 +43,14 @@ export async function lookupAction(
   // 입력값 형식 검증
   const phoneDigitsOnly = phoneDigits(phone);
   if (!isValidPhoneDigits(phoneDigitsOnly)) {
-    return { error: "일치하는 신청 내역을 찾을 수 없어요. 전화번호와 접수번호를 다시 확인해주세요." };
+    return { error: NOT_FOUND };
   }
 
   if (!/^\d{6}$/.test(confirmationCode)) {
-    return { error: "일치하는 신청 내역을 찾을 수 없어요. 전화번호와 접수번호를 다시 확인해주세요." };
+    return { error: NOT_FOUND };
   }
+
+  if (!(await allowAttempt(phoneDigitsOnly))) return { error: TOO_MANY };
 
   const result = await lookupApplication(phone, confirmationCode);
   if (!result) {
@@ -52,18 +70,25 @@ export async function lookupAction(
 export async function cancelApplicationAction(
   phone: string,
   confirmationCode: string,
-  refundInfo?: { bankName: string; accountNumber: string; accountHolder: string },
-  lookupResult?: ApplicationLookupResult
+  refundInfo?: { bankName: string; accountNumber: string; accountHolder: string }
 ): Promise<{ success?: boolean; error?: string }> {
   // 형식 검증
   const phoneDigitsOnly = phoneDigits(phone);
   if (!isValidPhoneDigits(phoneDigitsOnly)) {
-    return { error: "일치하는 신청 내역을 찾을 수 없어요. 전화번호와 접수번호를 다시 확인해주세요." };
+    return { error: NOT_FOUND };
   }
 
   if (!/^\d{6}$/.test(confirmationCode)) {
-    return { error: "일치하는 신청 내역을 찾을 수 없어요. 전화번호와 접수번호를 다시 확인해주세요." };
+    return { error: NOT_FOUND };
   }
+
+  if (!(await allowAttempt(phoneDigitsOnly))) return { error: TOO_MANY };
+
+  // 환불 알림에 쓸 값(입금 여부 · 금액 · 회차 · 대표자)은 **취소 전에 서버가 직접 읽는다.**
+  // 브라우저가 보낸 조회 결과를 쓰면, 입금 안 한 건도 "입금 확정 · 금액 999만원" 으로 꾸며
+  // 운영 채널에 환불 요청을 띄울 수 있었다.
+  const lookupResult = await lookupApplication(phone, confirmationCode);
+  if (!lookupResult) return { error: NOT_FOUND };
 
   const success = await cancelApplication(phone, confirmationCode, refundInfo);
   if (!success) {

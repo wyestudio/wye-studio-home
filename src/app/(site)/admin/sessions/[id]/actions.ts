@@ -3,7 +3,6 @@
 import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { createClient } from "@/lib/supabase/server";
 import {
   getSessionDisplay,
   sendPaymentConfirmedSmsV2,
@@ -801,8 +800,8 @@ export async function adminManualApply(
     return { error: "그룹 안에서 전화번호가 중복돼요. 참여자별로 다른 전화번호를 입력해주세요." };
   }
 
-  const publicClient = await createClient();
-  const { data, error } = await publicClient.rpc("submit_application_v3", {
+  // submit_application_v3 는 서버(service_role)만 부를 수 있다(2026-12-07 잠금).
+  const { data, error } = await adminClient.rpc("submit_application_v3", {
     p_session_id: sessionId,
     p_depositor_name: trimmedDepositorName,
     p_consent_required: true,
@@ -880,6 +879,13 @@ export async function getAttendeePhones(
     .select("id, phone")
     .eq("application_id", applicationId);
   if (error) return { error: "전화번호를 불러오지 못했습니다." };
+  // 번호를 복호화해 화면에 내보낸 일이라 남긴다(단체 번호 보기 · 명단 저장과 같은 기준).
+  await writeAuditLog({
+    action: "application.phones_viewed",
+    targetType: "application",
+    targetId: applicationId,
+    summary: `참가자 전화번호 ${data?.length ?? 0}건 열람`,
+  });
   return { phones: Object.fromEntries((data ?? []).map((r) => [r.id as string, r.phone as string])) };
 }
 

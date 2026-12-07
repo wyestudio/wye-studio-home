@@ -20,7 +20,23 @@ const BUCKET = "theme-assets";
 const FOLDERS = ["themes", "popups"] as const;
 type Folder = (typeof FOLDERS)[number];
 const MAX_BYTES = 5 * 1024 * 1024;
-const ALLOWED = ["image/jpeg", "image/png", "image/webp", "image/gif"];
+const EXT = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif" } as const;
+type ImageType = keyof typeof EXT;
+
+/**
+ * 파일 앞머리(매직 바이트)로 진짜 형식을 가린다 ← `file.type` · 파일 이름은 올리는 쪽이 적은
+ * 글자일 뿐이라, 그대로 쓰면 `evil.html` 을 image/png 라고 속여 공개 저장소에 올릴 수 있다.
+ * (보드 사진 API 와 같은 기준 — src/app/api/board-photo/route.ts)
+ */
+function sniff(h: Uint8Array): ImageType | null {
+  const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+  if (h.length >= 8 && PNG.every((b, i) => h[i] === b)) return "image/png";
+  if (h.length >= 3 && h[0] === 0xff && h[1] === 0xd8 && h[2] === 0xff) return "image/jpeg";
+  const ascii = (a: number, b: number) => String.fromCharCode(...h.slice(a, b));
+  if (h.length >= 12 && ascii(0, 4) === "RIFF" && ascii(8, 12) === "WEBP") return "image/webp";
+  if (h.length >= 6 && (ascii(0, 6) === "GIF87a" || ascii(0, 6) === "GIF89a")) return "image/gif";
+  return null;
+}
 
 export type UploadResult = { ok: true; url: string } | { ok: false; error: string };
 
@@ -33,14 +49,16 @@ export async function uploadThemeImage(formData: FormData): Promise<UploadResult
     if (file.size > MAX_BYTES) {
       return { ok: false, error: "5MB 이하 이미지만 올릴 수 있어요." };
     }
-    if (!ALLOWED.includes(file.type)) {
-      return { ok: false, error: "JPG · PNG · WEBP · GIF 만 올릴 수 있어요." };
-    }
 
+    // 인증을 먼저 본다 ← 로그인 안 한 요청에 형식 오류 문구부터 돌려줄 이유가 없다.
     const supabase = await requireAdmin();
 
-    // 파일명은 그대로 쓰지 않는다. 한글·공백·중복이 섞이면 URL 이 깨진다.
-    const ext = (file.name.split(".").pop() || "png").toLowerCase().replace(/[^a-z0-9]/g, "");
+    const type = sniff(new Uint8Array(await file.slice(0, 16).arrayBuffer()));
+    if (!type) {
+      return { ok: false, error: "JPG · PNG · WEBP · GIF 만 올릴 수 있어요." };
+    }
+    // 파일명은 그대로 쓰지 않는다. 한글·공백·중복이 섞이면 URL 이 깨진다. 확장자도 판별한 형식에서 정한다.
+    const ext = EXT[type];
     // 폴더를 안 보내면 예전처럼 themes/ 로 간다(기존 호출부를 안 고쳐도 되게).
     const raw = String(formData.get("folder") ?? "themes");
     const folder: Folder = (FOLDERS as readonly string[]).includes(raw) ? (raw as Folder) : "themes";
@@ -48,7 +66,7 @@ export async function uploadThemeImage(formData: FormData): Promise<UploadResult
 
     const { error } = await supabase.storage
       .from(BUCKET)
-      .upload(key, file, { contentType: file.type, upsert: false });
+      .upload(key, file, { contentType: type, upsert: false });
     if (error) throw error;
 
     const { data } = supabase.storage.from(BUCKET).getPublicUrl(key);

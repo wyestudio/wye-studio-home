@@ -38,6 +38,7 @@ const ACTIONS: Record<AuditAction, { label: string; kind: Kind }> = {
   "application.refund_completed": { label: "환불 완료", kind: "application" },
   "application.manual_created": { label: "수동 등록", kind: "application" },
   "application.updated": { label: "신청 정보 수정", kind: "application" },
+  "application.phones_viewed": { label: "참가자 전화번호 열람", kind: "application" },
 
   "session.deactivated": { label: "회차 비활성화", kind: "session" },
   "session.reminder_sent": { label: "하루 전 안내 발송", kind: "session" },

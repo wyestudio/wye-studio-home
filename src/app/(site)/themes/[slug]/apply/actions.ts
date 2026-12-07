@@ -11,6 +11,17 @@ import type { Attribution } from "@/lib/attribution";
 import { linkVisitor, recordAttribution } from "@/lib/attributionServer";
 import { isInternalDevice, markInternalApplication } from "@/lib/internalTraffic";
 import { getParticipationHistory, revisitLabel } from "@/lib/participationHistory";
+import { getClientIp, subjectOf, takeRateLimit } from "@/lib/loginRateLimit";
+
+/*
+  ⚠️ 아래 DB 함수(check_active_applications_v2 · preview_coupons · submit_application_v3)는
+     브라우저 키(anon)로 부를 수 없게 잠갔다(2026-12-07 보안 점검). 서버가 service_role 로
+     부르고, 그 앞에서 IP 기준 시도 제한을 건다 ← 열어 두면 아무 번호나 넣어 "이 사람이
+     소개팅에 신청했는지" 를 캐거나, 쿠폰 코드를 대입하거나, 가짜 신청으로 정원과 문자비를 쓸 수 있었다.
+*/
+async function ipSubject(): Promise<string> {
+  return subjectOf(await getClientIp());
+}
 
 export type AttendeeInput = {
   name: string;
@@ -54,8 +65,13 @@ export async function checkThemeConflicts(
 ): Promise<{ conflictPhones: string[] } | { error: string }> {
   const digits = phones.map((p) => phoneDigits(p)).filter(Boolean);
   if (digits.length === 0) return { conflictPhones: [] };
+  // 한 번에 확인할 번호는 한 신청의 인원만큼이면 된다 ← 수천 개를 한 번에 넣어 훑지 못하게.
+  if (digits.length > 12) return { error: "확인 중 오류가 발생했어요." };
+  if (!(await takeRateLimit("apply-conflict", await ipSubject(), 60, 600))) {
+    return { error: "요청이 너무 많아요. 잠시 후 다시 시도해주세요." };
+  }
 
-  const supabase = await createClient();
+  const supabase = createAdminClient();
   const { data, error } = await supabase.rpc("check_active_applications_v2", {
     p_phones: digits,
     p_session_id: sessionId,
@@ -129,8 +145,12 @@ export async function checkCoupon(input: {
 }): Promise<CouponPreview> {
   const codes = input.codes.map((c) => c.trim()).filter(Boolean);
   if (codes.length === 0) return { ok: false, reason: "쿠폰 코드를 입력해주세요." };
+  // 쿠폰 코드를 대입해 찾지 못하게 ← 한 사람이 10분에 30번이면 넉넉하다.
+  if (!(await takeRateLimit("apply-coupon", await ipSubject(), 30, 600))) {
+    return { ok: false, reason: "쿠폰 확인 시도가 너무 많아요. 잠시 후 다시 시도해주세요." };
+  }
 
-  const supabase = await createClient();
+  const supabase = createAdminClient();
   const { data, error } = await supabase.rpc("preview_coupons", {
     p_codes: codes,
     p_theme_id: input.themeId,
@@ -171,6 +191,11 @@ export async function applyToSession(input: ApplyInput): Promise<ApplyResult> {
   if (!input.consentRequired) return { error: "필수 약관에 동의해주세요." };
   if (!input.depositorName.trim()) return { error: "입금자명을 입력해주세요." };
   if (input.attendees.length === 0) return { error: "참여자 정보를 입력해주세요." };
+  if (input.attendees.length > 12) return { error: "한 번에 신청할 수 있는 인원을 넘었어요." };
+  // 가짜 신청으로 정원을 채우거나 남의 번호로 확정 문자를 보내지 못하게 ← IP 당 1시간 10건.
+  if (!(await takeRateLimit("apply-submit", await ipSubject(), 10, 3600))) {
+    return { error: "신청 시도가 너무 많아요. 잠시 후 다시 시도해주세요." };
+  }
 
   const supabase = await createClient();
 
@@ -206,7 +231,7 @@ export async function applyToSession(input: ApplyInput): Promise<ApplyResult> {
   } = await supabase.auth.getUser();
 
   // ⚠️ v3 를 쓴다. v2 는 쿠폰 1장 시절 함수이며 **그대로 살려둔다**(p37).
-  const { data, error } = await supabase.rpc("submit_application_v3", {
+  const { data, error } = await createAdminClient().rpc("submit_application_v3", {
     p_session_id: input.sessionId,
     p_depositor_name: input.depositorName.trim(),
     p_consent_required: input.consentRequired,

@@ -11,7 +11,7 @@ import { getClientIp, checkRateLimit, recordFailure, recordSuccess } from "@/lib
 
 export async function verifyGateCode(code: string): Promise<{ error?: string }> {
   const rateLimitKey = `oyd-gate:${await getClientIp()}`;
-  const { blocked, retryAfterMs } = checkRateLimit(rateLimitKey);
+  const { blocked, retryAfterMs } = await checkRateLimit(rateLimitKey);
   if (blocked) {
     const minutes = Math.ceil(retryAfterMs / 60000);
     return { error: `너무 많이 틀렸습니다. ${minutes}분 후 다시 시도해주세요.` };
@@ -22,11 +22,11 @@ export async function verifyGateCode(code: string): Promise<{ error?: string }> 
   }
 
   if (!isCorrectGateCode(code)) {
-    recordFailure(rateLimitKey);
+    await recordFailure(rateLimitKey);
     return { error: "번호가 일치하지 않습니다." };
   }
 
-  recordSuccess(rateLimitKey);
+  await recordSuccess(rateLimitKey);
 
   try {
     const token = signGateToken();

@@ -30,6 +30,7 @@ export type AuditAction =
   | "application.refund_completed"
   | "application.manual_created"
   | "application.updated"
+  | "application.phones_viewed"
   // 회차
   | "session.deactivated"
   | "session.reminder_sent"

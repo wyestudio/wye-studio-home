@@ -6,6 +6,7 @@ import { EXPERIENCE_RANGE_LABELS } from "@/lib/validation";
 import { getSessionStats } from "@/lib/sessions";
 import { createClient } from "@/lib/supabase/server";
 import { formatPhoneDigits } from "@/lib/phone";
+import { slackEsc } from "@/lib/slackEscape";
 
 const GENDER_LABEL: Record<"M" | "F", string> = { M: "남", F: "여" };
 const SESSION_TYPE_ORDER = ["그룹", "소개팅"];
@@ -61,7 +62,8 @@ export async function sendApplicationSlackAlert({
     const res = await fetch(webhookUrl, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text }),
+      // 손님 입력(이름 · 연락처 · 채널명)이 섞인 본문이라 통째로 바꾼다 — 이 파일의 알림은 일부러 넣은 링크가 없다.
+      body: JSON.stringify({ text: slackEsc(text) }),
     });
     if (!res.ok) {
       console.error(`[slack] 알림 전송 실패: ${res.status} ${await res.text()}`);
@@ -197,15 +199,16 @@ export async function sendGroupBookingInquirySlackAlert({
     `예상 금액: ${estimate == null ? "상담 후 안내" : `${estimate.toLocaleString("ko-KR")}원`}`,
     ...(deposit == null ? [] : [`예약금(30%): ${deposit.toLocaleString("ko-KR")}원`]),
     `연락: ${contactMethod} ${contact}`,
-    // 손님이 쓴 글이라 < > & 를 그대로 두면 슬랙이 링크·멘션으로 해석한다.
-    ...(note ? [`요청사항:\n${note.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}`] : []),
+    // 손님이 쓴 글은 보내기 직전에 본문 전체를 slackEsc 로 바꾼다(아래 fetch).
+    ...(note ? [`요청사항:\n${note}`] : []),
   ].join("\n");
 
   try {
     const res = await fetch(webhookUrl, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text }),
+      // 손님 입력(이름 · 연락처 · 채널명)이 섞인 본문이라 통째로 바꾼다 — 이 파일의 알림은 일부러 넣은 링크가 없다.
+      body: JSON.stringify({ text: slackEsc(text) }),
     });
     if (!res.ok) {
       console.error(`[slack] 단체 예약 견적 신청 알림 전송 실패: ${res.status} ${await res.text()}`);
@@ -241,7 +244,8 @@ export async function sendSponsorshipApplicationSlackAlert({
     const res = await fetch(webhookUrl, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text }),
+      // 손님 입력(이름 · 연락처 · 채널명)이 섞인 본문이라 통째로 바꾼다 — 이 파일의 알림은 일부러 넣은 링크가 없다.
+      body: JSON.stringify({ text: slackEsc(text) }),
     });
     if (!res.ok) {
       console.error(`[slack] 협찬 신청 알림 전송 실패: ${res.status} ${await res.text()}`);
@@ -295,7 +299,8 @@ export async function sendCancellationSlackAlert({
     const res = await fetch(webhookUrl, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text }),
+      // 손님 입력(이름 · 연락처 · 채널명)이 섞인 본문이라 통째로 바꾼다 — 이 파일의 알림은 일부러 넣은 링크가 없다.
+      body: JSON.stringify({ text: slackEsc(text) }),
     });
     if (!res.ok) {
       console.error(`[slack] 환불 알림 전송 실패: ${res.status} ${await res.text()}`);
@@ -349,7 +354,8 @@ export async function sendReviewCollectFailureAlert({
     const res = await fetch(webhookUrl, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text }),
+      // 손님 입력(이름 · 연락처 · 채널명)이 섞인 본문이라 통째로 바꾼다 — 이 파일의 알림은 일부러 넣은 링크가 없다.
+      body: JSON.stringify({ text: slackEsc(text) }),
     });
     if (!res.ok) {
       console.error(`[slack] 후기 수집 실패 알림 전송 실패: ${res.status} ${await res.text()}`);
@@ -419,7 +425,8 @@ export async function sendSmsFailureAlert({
     const res = await fetch(webhookUrl, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text }),
+      // 손님 입력(이름 · 연락처 · 채널명)이 섞인 본문이라 통째로 바꾼다 — 이 파일의 알림은 일부러 넣은 링크가 없다.
+      body: JSON.stringify({ text: slackEsc(text) }),
     });
     if (!res.ok) {
       console.error(`[slack] 문자 발송 실패 알림 전송 실패: ${res.status} ${await res.text()}`);
