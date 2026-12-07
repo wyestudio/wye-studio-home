@@ -75,6 +75,15 @@ export async function recordFailure(key: string): Promise<void> {
   await takeRateLimit(bucket, subject, 1_000_000, LOCKOUT_MS / 1000);
 }
 
+/** 묶음 · 대상으로 바로 지운다(성공했을 때). */
+export async function clearRateLimit(bucket: string, subject: string): Promise<void> {
+  try {
+    await createAdminClient().rpc("rate_limit_clear", { p_bucket: bucket, p_subject: subject });
+  } catch (err) {
+    console.error("[rateLimit] 초기화 실패", bucket, err);
+  }
+}
+
 export async function recordSuccess(key: string): Promise<void> {
   const [bucket, subject] = split(key);
   try {

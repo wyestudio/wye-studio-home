@@ -90,6 +90,7 @@ export const ADMIN_MENU: AdminMenuGroup[] = [
       { href: "/sms-templates", label: "문자 템플릿" },
       { href: "/slack-templates", label: "슬랙 템플릿" },
       { href: "/audit", label: "감사로그" },
+      { href: "/security", label: "보안" },
     ],
   },
 ];

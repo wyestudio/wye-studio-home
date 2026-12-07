@@ -11,6 +11,8 @@ export function isValidPhoneDigits(digits: string) {
 // 이 검증을 도입하기 전에 하이픈이 섞인 채로 저장된 예전 데이터가 있을 수
 // 있어, 우선 숫자만 남긴 뒤 포맷한다.
 export function formatPhoneDigits(phone: string) {
+  // 조회 화면에서 가린 번호(010-****-5678)는 그대로 둔다.
+  if (phone.includes("*")) return phone;
   const digits = phoneDigits(phone);
   if (digits.length === 11) return `${digits.slice(0, 3)}-${digits.slice(3, 7)}-${digits.slice(7)}`;
   if (digits.length === 10) return `${digits.slice(0, 3)}-${digits.slice(3, 6)}-${digits.slice(6)}`;

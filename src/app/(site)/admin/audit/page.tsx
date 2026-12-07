@@ -14,8 +14,7 @@ export const dynamic = "force-dynamic";
  * 아무 기록도 남기지 않던 것을 2026-09-12 에 보완했다.
  * 설계 근거: docs/09-implementation-roadmap.md Phase 7
  *
- * ⚠️ **누가** 했는지는 계정 단위로 알 수 없다. 어드민 인증이 공유 비밀번호
- *    하나라 사람을 구분할 계정이 없다. IP·브라우저로 기기 정도만 구분된다.
+ * **누가**: 2단계 인증 기기 이름(actor_name)으로 가른다. 기기 등록 전 기록은 '어드민' 이다.
  *
  * 화면(2026-11-27 대표님 — 관리자 개편): 종류 탭 + 기간 + 쪽 넘기기, 한 줄 요약을 누르면 자세히.
  * 예전에는 최근 200건을 한 표에 전부 늘어놓았다(15화면 길이). 읽기만 한다 — 기록을 고치거나 지우는 길은 없다.
@@ -23,7 +22,7 @@ export const dynamic = "force-dynamic";
 
 const PAGE_SIZE = 50;
 
-type Kind = "application" | "session" | "group" | "marketing" | "content";
+type Kind = "application" | "session" | "group" | "marketing" | "content" | "security";
 
 /**
  * 작업마다 이름(사람이 읽는 말)과 종류(탭)를 붙인다.
@@ -106,6 +105,10 @@ const ACTIONS: Record<AuditAction, { label: string; kind: Kind }> = {
   "partyroom.link_changed": { label: "파티룸 캘린더 링크 · 구독 주소 변경", kind: "session" },
   "partyroom.contact_saved": { label: "파티룸 캘린더 번호 저장", kind: "session" },
   "partyroom.contact_deleted": { label: "파티룸 캘린더 번호 삭제", kind: "session" },
+  "admin.login": { label: "어드민 로그인", kind: "security" },
+  "admin.session_revoked": { label: "로그인 세션 종료", kind: "security" },
+  "admin.mfa_device_added": { label: "2단계 인증 기기 등록", kind: "security" },
+  "admin.mfa_device_removed": { label: "2단계 인증 기기 삭제", kind: "security" },
 };
 
 /** 종류 탭. 「전체」 에는 위 표에 없는 옛 기록까지 다 나온다. */
@@ -116,6 +119,7 @@ const TABS: { key: "all" | Kind; label: string }[] = [
   { key: "group", label: "단체" },
   { key: "marketing", label: "마케팅" },
   { key: "content", label: "콘텐츠 · 설정" },
+  { key: "security", label: "보안" },
 ];
 
 const actionsOf = (kind: Kind): string[] =>
@@ -123,6 +127,8 @@ const actionsOf = (kind: Kind): string[] =>
 
 /** 되돌리기 어렵거나 고객에게 문자가 나가는 액션은 눈에 띄게 한다. */
 const HEAVY = new Set([
+  "admin.mfa_device_added",
+  "admin.mfa_device_removed",
   "application.cancelled",
   "application.cancelled_silent",
   "application.refund_completed",
@@ -312,7 +318,8 @@ export default async function AuditLogPage({ searchParams }: PageProps<"/admin/a
 
 /** 한 줄 요약 — 누르면 대상 · IP · 브라우저 · 남겨 둔 값이 펼쳐진다. */
 function LogRow({ r }: { r: AuditRow }) {
-  const { ip, ua, ...rest } = r.detail ?? {};
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  const { ip, ua, admin_session, ...rest } = r.detail ?? {};
   const hasRest = Object.keys(rest).length > 0;
   return (
     <details className="group/row">
@@ -326,6 +333,9 @@ function LogRow({ r }: { r: AuditRow }) {
           )}
         </span>
         <span className="order-last w-full min-w-0 text-body-sm text-foreground md:order-none md:w-auto md:flex-1">{r.summary ?? "-"}</span>
+        {r.actor_name && r.actor_name !== "어드민" && (
+          <span className="whitespace-nowrap text-body-sm text-muted">{r.actor_name}</span>
+        )}
         <Chevron dir="down" className="ml-auto h-4 w-4 shrink-0 text-muted transition-transform group-open/row:rotate-180" />
       </summary>
       <dl className="grid gap-3 border-t border-line-subtle bg-fill-subtle px-4 py-3 text-body-sm md:grid-cols-3">

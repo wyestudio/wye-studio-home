@@ -1,6 +1,5 @@
 import "server-only";
-import { cookies } from "next/headers";
-import { requireAdminAuth } from "@/lib/adminAuth";
+import { requireAdminAuth } from "@/lib/adminSession";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 /**
@@ -13,8 +12,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
  * @throws 인증 실패 시 Error
  */
 export async function requireAdmin() {
-  const cookieStore = await cookies();
-  await requireAdminAuth(cookieStore.get("admin_auth")?.value);
+  await requireAdminAuth();
   return createAdminClient();
 }
 

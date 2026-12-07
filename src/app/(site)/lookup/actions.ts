@@ -26,8 +26,33 @@ async function allowAttempt(phoneDigitsOnly: string): Promise<boolean> {
 
 export type LookupState = {
   error?: string;
-  result?: ApplicationLookupResult & { lifecycleStatus: LifecycleStatus };
+  result?: ApplicationLookupResult & {
+    lifecycleStatus: LifecycleStatus;
+    /** 대표 예약자 번호로 조회했나. 아니면 취소 버튼을 감추고 남의 번호를 가린다. */
+    viewerIsRepresentative: boolean;
+  };
 };
+
+/** 가운데 네 자리를 가린다. 010-1234-5678 → 010-****-5678 */
+function maskPhone(digits: string): string {
+  const d = digits.replace(/\D/g, "");
+  return d.length >= 8 ? `${d.slice(0, 3)}-****-${d.slice(-4)}` : "****";
+}
+
+/**
+ * 조회한 사람이 동행자면, 자기 번호를 뺀 다른 참가자의 번호를 가린다.
+ * ← 단체(기업) 신청은 서로 모르는 동료 번호가 한 건에 묶여 있다. 동행자 한 명이 조회하면
+ *   전원의 번호가 다 보이던 것을 막는다. 대표자는 직접 적어 넣은 번호라 그대로 보여준다.
+ */
+function viewFor(result: ApplicationLookupResult, viewerDigits: string) {
+  const rep = result.attendees.find((a) => a.is_representative) ?? result.attendees[0];
+  const viewerIsRepresentative = Boolean(rep) && phoneDigits(rep.phone) === viewerDigits;
+  if (viewerIsRepresentative) return { result, viewerIsRepresentative };
+  const attendees = result.attendees.map((a) =>
+    phoneDigits(a.phone) === viewerDigits ? a : { ...a, phone: maskPhone(a.phone) },
+  );
+  return { result: { ...result, attendees }, viewerIsRepresentative };
+}
 
 export async function lookupAction(
   _prevState: LookupState,
@@ -54,7 +79,7 @@ export async function lookupAction(
 
   const result = await lookupApplication(phone, confirmationCode);
   if (!result) {
-    return { error: "일치하는 신청 내역을 찾을 수 없어요. 전화번호와 접수번호를 다시 확인해주세요." };
+    return { error: NOT_FOUND };
   }
 
   const lifecycleStatus = deriveLifecycleStatus({
@@ -64,7 +89,8 @@ export async function lookupAction(
     endAt: result.end_at,
   });
 
-  return { result: { ...result, lifecycleStatus } };
+  const view = viewFor(result, phoneDigitsOnly);
+  return { result: { ...view.result, lifecycleStatus, viewerIsRepresentative: view.viewerIsRepresentative } };
 }
 
 export async function cancelApplicationAction(
@@ -89,6 +115,11 @@ export async function cancelApplicationAction(
   // 운영 채널에 환불 요청을 띄울 수 있었다.
   const lookupResult = await lookupApplication(phone, confirmationCode);
   if (!lookupResult) return { error: NOT_FOUND };
+
+  // 취소는 대표 예약자만 한다 ← 동행자 한 명이 단체 예약 전체를 취소할 수 있었다.
+  if (!viewFor(lookupResult, phoneDigitsOnly).viewerIsRepresentative) {
+    return { error: "취소는 대표 예약자 번호로 조회했을 때만 할 수 있어요." };
+  }
 
   const success = await cancelApplication(phone, confirmationCode, refundInfo);
   if (!success) {

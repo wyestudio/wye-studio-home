@@ -3,6 +3,7 @@ import { after } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getClientIp, subjectOf, takeRateLimit } from "@/lib/loginRateLimit";
 import { sendSponsorshipApplicationSlackAlert } from "@/lib/slack";
+import { publicDbMessage } from "@/lib/publicError";
 
 export const dynamic = "force-dynamic";
 
@@ -76,7 +77,7 @@ export async function POST(request: NextRequest) {
   });
 
   if (error) {
-    return NextResponse.json({ error: error.message }, { status: 400 });
+    return NextResponse.json({ error: publicDbMessage(error, "접수하지 못했어요. 잠시 후 다시 시도해주세요.", "sponsorship-group") }, { status: 400 });
   }
 
   after(async () => {

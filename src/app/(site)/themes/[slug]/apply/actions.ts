@@ -12,6 +12,7 @@ import { linkVisitor, recordAttribution } from "@/lib/attributionServer";
 import { isInternalDevice, markInternalApplication } from "@/lib/internalTraffic";
 import { getParticipationHistory, revisitLabel } from "@/lib/participationHistory";
 import { getClientIp, subjectOf, takeRateLimit } from "@/lib/loginRateLimit";
+import { publicDbMessage } from "@/lib/publicError";
 
 /*
   ⚠️ 아래 DB 함수(check_active_applications_v2 · preview_coupons · submit_application_v3)는
@@ -261,8 +262,8 @@ export async function applyToSession(input: ApplyInput): Promise<ApplyResult> {
     if (message.startsWith("정원마감:")) {
       return { error: message.replace("정원마감:", "").trim(), capacityFull: true };
     }
-    console.error("[apply] submit_application_v3 실패", error);
-    return { error: message };
+    // DB 함수가 고객용으로 던진 문구(P0001)만 보여준다. 그 밖은 내부 오류라 일반 문구로 바꾼다.
+    return { error: publicDbMessage(error, "신청에 실패했습니다. 잠시 후 다시 시도해주세요.", "apply") };
   }
 
   const r = data as {

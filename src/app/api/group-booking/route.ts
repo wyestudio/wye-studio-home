@@ -14,6 +14,7 @@ import {
   isRepeatPlayer,
   isTeamStyle,
 } from "@/lib/groupBooking";
+import { publicDbMessage } from "@/lib/publicError";
 import {
   ISO_DATE,
   QUOTE_HEADCOUNT_MAX,
@@ -183,7 +184,7 @@ export async function POST(request: NextRequest) {
     p_attribution: sanitizeAttribution(body.attribution) ?? {},
   });
 
-  if (error) return bad(error.message);
+  if (error) return bad(publicDbMessage(error, "접수하지 못했어요. 잠시 후 다시 시도해주세요.", "group-booking"));
   if (typeof data === "string") await linkVisitor(body.visitorId, { groupInquiryId: data });
 
   after(async () => {
