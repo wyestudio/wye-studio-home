@@ -1,15 +1,15 @@
 "use client";
 
-import Link from "next/link";
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { AdminBadge, AdminCard, AdminField, adminButtonClass, adminInputClass } from "@/components/admin/ui";
+import { AdminBadge, AdminField, adminButtonClass, adminInputClass } from "@/components/admin/ui";
+import { FinBar, FinBig, FinBottomButton, FinChips, FinItem, FinList, FinNote, FinRow, FinSection, FinSheet } from "@/components/admin/finance/ui";
+import { Chevron } from "@/components/ui/Chevron";
 import { formatKrw } from "@/lib/format";
 import { downloadCsv } from "@/lib/csv";
 import { ISO_MONTH, manLabel, monthLabel, monthOf, monthsBetween } from "@/lib/financeRevenue";
 import {
   CATEGORY_PICKS,
-  EXPENSE_CATEGORIES,
   EXPENSE_MEMO_MAX,
   EXPENSE_VENDOR_MAX,
   MODE_LABEL,
@@ -37,16 +37,19 @@ import type { TargetOption } from "@/lib/financeExpenseData";
 import { createExpense, deleteExpense, exportExpensesCsv, restoreExpense, updateExpense } from "./actions";
 
 /**
- * 지출 관리 — 화면(재무 2단계, 2026-12-08 대표님). 잠금 안에서만 그려진다(page.tsx 가 문을 지난 뒤).
+ * 지출 관리 — 화면(토스 식 재설계, 2026-12-08 대표님 캔버스 「지출 관리」 · 「직접 입력」 보드 그대로). 잠금 안에서만 그려진다.
  *
- * 위에서부터 ① 내역 반영 상태 → ② 이번 달 지출(분류별) · 직접 입력(금액 · 분류 두 칸) → ③ 목록(한 줄을 누르면 고침).
+ * 기간 칩 → 큰 숫자 → 내역 반영 줄 → 분류별 줄(누르면 그 분류만) → 지출 줄(누르면 고치는 시트) → 기록 · 엑셀.
+ * 맨 아래 큰 버튼 「직접 입력」 → 바텀 시트(금액 · 분류 두 칸, 나머지는 「더 적기」).
  * ⚠️ 기간을 바꿀 때 router 를 쓰지 않는다 — history.replaceState 로 주소만 바꾼다(wye-server-cost).
  * ⚠️ 색만으로 가르지 않는다. 「분류 확인」 「지움」 같은 상태는 글자 배지로 쓴다.
  */
 
 type Note = { ok: boolean; text: string } | null;
+type PeriodChip = "month" | "year";
 
 const dayLabel = (date: string) => `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}`;
+const wonSigned = (n: number) => (n < 0 ? `−${formatKrw(-n)}` : formatKrw(n));
 
 function parsePeriod(raw: string, thisMonth: string): string {
   if (raw === "year") return raw;
@@ -60,8 +63,8 @@ function targetsLabel(targets: ExpenseTarget[], optionLabel: Map<string, string>
     if (t.kind === "mode") return `${MODE_LABEL[t.ref as keyof typeof MODE_LABEL] ?? t.ref} 모두`;
     return optionLabel.get(`${t.kind}:${t.ref}`) ?? (t.kind === "group" ? "단체 1건" : "회차 1개");
   });
-  const shown = parts.slice(0, 3).join(" · ");
-  return parts.length > 3 ? `${shown} 외 ${parts.length - 3}` : parts.length > 1 ? `${shown} (${parts.length}개로 나눔)` : shown;
+  const shown = parts.slice(0, 2).join(" · ");
+  return parts.length > 2 ? `${shown} 외 ${parts.length - 2}` : parts.length > 1 ? `${shown} (${parts.length}개로 나눔)` : shown;
 }
 
 export function ExpensesView({
@@ -90,6 +93,7 @@ export function ExpensesView({
   const [category, setCategory] = useState<string>("");
   const [reviewOnly, setReviewOnly] = useState(false);
   const [showDeleted, setShowDeleted] = useState(false);
+  const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<ExpenseRow | null>(null);
   const [note, setNote] = useState<Note>(null);
   const [exporting, startExport] = useTransition();
@@ -109,7 +113,12 @@ export function ExpensesView({
   };
   const periodRows = rows.filter(inPeriod);
   const live = periodRows.filter((r) => !r.deletedAt);
-  const periodLabel = period === "year" ? `${year}년` : monthLabel(period, !period.startsWith(year));
+  const periodLabel = period === "year" ? `${year}년` : period === thisMonth ? "이번 달" : monthLabel(period, !period.startsWith(year));
+  const periodChip: PeriodChip = period === "year" ? "year" : "month";
+  const chipItems: { key: PeriodChip; label: string }[] = [
+    { key: "month", label: periodChip === "month" && period !== thisMonth ? monthLabel(period, !period.startsWith(year)) : "이번 달" },
+    { key: "year", label: "올해" },
+  ];
   const total = sumAmount(live);
   const byCategory = sumByCategory(live);
   const barMax = Math.max(1, ...byCategory.map((c) => Math.abs(c.amount)));
@@ -121,7 +130,9 @@ export function ExpensesView({
   const reviewCount = live.filter((r) => r.needsReview).length;
   const deletedCount = periodRows.length - live.length;
 
-  const listed = periodRows.filter((r) => (showDeleted ? Boolean(r.deletedAt) : !r.deletedAt) && (!category || r.category === category) && (!reviewOnly || r.needsReview));
+  const listed = periodRows
+    .filter((r) => (showDeleted ? Boolean(r.deletedAt) : !r.deletedAt) && (!category || r.category === category) && (!reviewOnly || r.needsReview))
+    .sort((a, b) => (a.spentOn < b.spentOn ? 1 : a.spentOn > b.spentOn ? -1 : 0));
 
   const statuses = importStatuses(imports, today);
 
@@ -140,224 +151,210 @@ export function ExpensesView({
   const afterSave = (text: string) => {
     setNote({ ok: true, text });
     setEditing(null);
+    setAdding(false);
     router.refresh();
   };
   const afterError = (res: { error: string; locked?: true }) => {
     setNote({ ok: false, text: res.error });
     if (res.locked) router.refresh();
   };
+  const closeAdd = () => setAdding(false);
+  const closeEdit = () => setEditing(null);
 
   return (
-    <div className="flex flex-col gap-4">
-      {/* ── 기간 ── */}
-      <div className="flex flex-wrap items-center gap-2">
-        <label htmlFor="expense-month" className="sr-only">
-          월 선택
-        </label>
-        <select id="expense-month" value={ISO_MONTH.test(period) ? period : ""} onChange={(e) => e.target.value && setPeriod(e.target.value)} className={`${adminInputClass} max-w-56`}>
-          {!ISO_MONTH.test(period) && <option value="">월 선택</option>}
-          {months.map((m) => (
-            <option key={m} value={m}>
-              {m.slice(0, 4)}년 {monthLabel(m)}
-              {m === thisMonth ? " (이번 달)" : ""}
-            </option>
+    <>
+      {/* ── 기간 칩 ── */}
+      <div className="px-1">
+        <FinChips
+          label="기간"
+          items={chipItems}
+          current={periodChip}
+          onSelect={(k) => setPeriod(k === "month" ? thisMonth : "year")}
+          trailing={
+            <>
+              <label htmlFor="expense-month" className="sr-only">
+                월 고르기
+              </label>
+              <select
+                id="expense-month"
+                value={ISO_MONTH.test(period) ? period : ""}
+                onChange={(e) => e.target.value && setPeriod(e.target.value)}
+                className={`${adminInputClass} min-h-10 w-auto rounded-full py-0 text-body-sm font-semibold`}
+              >
+                <option value="">다른 달…</option>
+                {months.map((m) => (
+                  <option key={m} value={m}>
+                    {m.slice(0, 4)}년 {monthLabel(m)}
+                  </option>
+                ))}
+              </select>
+            </>
+          }
+        />
+      </div>
+
+      {/* ── 큰 숫자 ── */}
+      <FinSection>
+        <FinBig
+          label={`${periodLabel} 지출`}
+          value={formatKrw(total)}
+          sub={
+            <>
+              {live.length}건 — 직접 적은 {bySource.manual}건 · 내역에서 들어온 {bySource.statement}건
+              {bySource.legacy > 0 && ` · 예전 자료 ${bySource.legacy}건`}
+              {reviewCount > 0 && <span className="text-wait"> · 분류 확인 {reviewCount}건</span>}
+            </>
+          }
+        />
+      </FinSection>
+
+      {/* ── 내역 반영 ── */}
+      <FinSection title="내역 반영">
+        <FinList>
+          {statuses.map((s) => (
+            <FinItem key={s.account}>
+              <FinRow
+                title={s.label}
+                desc={s.periodTo ? `${dayLabel(s.periodTo)} 까지 들어와 있어요` : "아직 반영한 적 없어요"}
+                value={
+                  s.stale ? (
+                    <AdminBadge tone="warn">{s.daysAgo == null ? "내역을 주세요" : `${s.daysAgo}일 전 · 내역을 주세요`}</AdminBadge>
+                  ) : (
+                    <AdminBadge tone="done">{s.daysAgo === 0 ? "오늘" : `${s.daysAgo}일 전`}</AdminBadge>
+                  )
+                }
+              />
+            </FinItem>
           ))}
-        </select>
-        <button type="button" aria-pressed={period === "year"} onClick={() => setPeriod("year")} className={adminButtonClass(period === "year" ? "primary" : "secondary")}>
-          올해
-        </button>
-      </div>
+        </FinList>
+        <FinNote className="mt-1">Claude 에게 「이 내역 지출에 반영해줘」 + 파일(카카오뱅크 거래내역 · 우리카드 이용내역)을 주면, 새로 넣을 건 · 이미 있는 건 · 물어볼 건을 먼저 보여 주고 「네」 하면 저장됩니다.</FinNote>
+      </FinSection>
 
-      {/* ── ① 내역 반영 상태 ── */}
-      <section className="flex flex-wrap items-center gap-x-6 gap-y-2 rounded-xl border border-border bg-surface px-5 py-4">
-        <span className="text-body-sm font-semibold text-foreground">내역 반영</span>
-        {statuses.map((s) => (
-          <span key={s.account} className="flex items-center gap-2 text-body-sm text-foreground">
-            {s.label}
-            <span className="tabular-nums">{s.periodTo ? `~${dayLabel(s.periodTo)}` : "아직 없음"}</span>
-            {s.stale ? (
-              <AdminBadge tone="warn">{s.daysAgo == null ? "내역을 주세요" : `${s.daysAgo}일 전 — 내역을 주세요`}</AdminBadge>
-            ) : (
-              <AdminBadge tone="done">{s.daysAgo === 0 ? "오늘" : `${s.daysAgo}일 전`}</AdminBadge>
-            )}
-          </span>
-        ))}
-        <p className="basis-full text-body-sm text-muted">
-          Claude 에게 「이 내역 지출에 반영해줘」 + 파일(카카오뱅크 거래내역 · 우리카드 이용내역) → 새로 넣을 건 · 이미 있는 건 · 물어볼 건을 먼저 보여 주고, 「네」 하면 저장됩니다.
-        </p>
-      </section>
-
-      <div className="grid gap-4 lg:grid-cols-2 lg:items-start">
-        {/* ── ② 기간 지출 · 분류별 ── */}
-        <AdminCard title={`${periodLabel} 지출`}>
-          <p className="text-h2 font-extrabold tabular-nums text-foreground">{formatKrw(total)}</p>
-          <p className="mt-1 text-body-sm text-muted">
-            {live.length}건 — 직접 적은 {bySource.manual}건 · 내역에서 들어온 {bySource.statement}건
-            {bySource.legacy > 0 && ` · 예전 자료 ${bySource.legacy}건`}
-            {reviewCount > 0 && ` · 분류 확인 ${reviewCount}건`}
-          </p>
-          {byCategory.length === 0 ? (
-            <p className="mt-4 text-body-sm text-muted">이 기간에 적힌 지출이 없습니다.</p>
-          ) : (
-            <ul className="mt-4 flex flex-col gap-3">
-              {byCategory.map((c) => (
-                <li key={c.category}>
-                  <div className="flex items-baseline justify-between gap-3 text-body-sm">
-                    <span className="text-foreground">{categoryLabel(c.category)}</span>
-                    <span className="font-semibold tabular-nums text-foreground">{formatKrw(c.amount)}</span>
-                  </div>
-                  <div className="mt-1 h-2 overflow-hidden rounded-full bg-fill">
-                    <div className="h-full rounded-full bg-brand" style={{ width: `${(Math.abs(c.amount) / barMax) * 100}%` }} />
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
-        </AdminCard>
-
-        {/* ── ② 직접 입력 ── */}
-        <AdminCard title="직접 입력">
-          <p className="text-body-sm text-muted">현금으로 썼거나 내역에 안 나올 지출만. 두 칸 적고 저장하면 끝. 나머지는 「더 적기」.</p>
-          <ExpenseForm
-            key={`new-${rows.length}`}
-            mode="create"
-            today={today}
-            options={options}
-            onSaved={() => afterSave("저장했습니다.")}
-            onError={afterError}
-          />
-        </AdminCard>
-      </div>
-
-      {/* ── ③ 목록 ── */}
-      <AdminCard
-        title={`지출 목록 · ${periodLabel} ${listed.length}건`}
-        aside={
-          <div className="flex flex-wrap items-center gap-2">
-            <label htmlFor="expense-filter-category" className="sr-only">
-              분류 거르기
-            </label>
-            <select id="expense-filter-category" value={category} onChange={(e) => setCategory(e.target.value)} className={`${adminInputClass} w-auto min-h-10`}>
-              <option value="">분류 전체</option>
-              {EXPENSE_CATEGORIES.map((c) => (
-                <option key={c.code} value={c.code}>
-                  {c.label}
-                </option>
-              ))}
-            </select>
-            <button type="button" aria-pressed={reviewOnly} onClick={() => setReviewOnly((v) => !v)} className={`${adminButtonClass(reviewOnly ? "primary" : "secondary")} min-h-10`}>
-              확인 필요만{reviewCount > 0 ? ` ${reviewCount}` : ""}
-            </button>
-            {deletedCount > 0 && (
-              <button type="button" aria-pressed={showDeleted} onClick={() => setShowDeleted((v) => !v)} className={`${adminButtonClass(showDeleted ? "primary" : "secondary")} min-h-10`}>
-                지운 것 보기 {deletedCount}
-              </button>
-            )}
-          </div>
-        }
-      >
-        {listed.length === 0 ? (
-          <p className="text-body-sm text-muted">{showDeleted ? "지운 건이 없습니다." : reviewOnly ? "분류 확인이 필요한 건이 없습니다." : "이 기간에 적힌 지출이 없습니다."}</p>
+      {/* ── 분류별 ── */}
+      <FinSection title="분류별" aside={category ? <button type="button" onClick={() => setCategory("")} className="text-body-sm font-semibold text-brand">전체 보기</button> : undefined}>
+        {byCategory.length === 0 ? (
+          <FinNote>이 기간에 적힌 지출이 없어요.</FinNote>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[44rem] text-body-sm">
-              <thead>
-                <tr className="text-left text-label text-muted">
-                  <th className="py-2 pr-3 font-semibold">날짜</th>
-                  <th className="py-2 pr-3 font-semibold">가맹점 · 내용</th>
-                  <th className="py-2 pr-3 text-right font-semibold">금액</th>
-                  <th className="py-2 pr-3 font-semibold">분류</th>
-                  <th className="py-2 pr-3 font-semibold">어느 회차용</th>
-                  <th className="py-2 pr-3 font-semibold">메모</th>
-                  <th className="py-2 font-semibold">출처</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {listed.map((r) => {
-                  const bookMonth = bookMonthOf(r.spentOn, r.bookMonth);
-                  const active = editing?.id === r.id;
-                  return (
-                    <tr
-                      key={r.id}
-                      onClick={() => setEditing(active ? null : r)}
-                      className={`cursor-pointer align-top transition-colors hover:bg-fill ${active ? "bg-fill" : ""}`}
-                    >
-                      <td className="py-2.5 pr-3 tabular-nums text-foreground">
-                        {dayLabel(r.spentOn)}
-                        {r.bookMonth && r.bookMonth !== r.spentOn.slice(0, 7) && (
-                          <span className="ml-1.5">
-                            <AdminBadge tone="idle">{monthLabel(bookMonth)}에 잡음</AdminBadge>
-                          </span>
-                        )}
-                      </td>
-                      <td className="py-2.5 pr-3 text-foreground">
-                        {r.vendor ?? <span className="text-muted">—</span>}
+          <FinList>
+            {byCategory.map((c) => (
+              <FinItem key={c.category}>
+                <FinRow
+                  title={categoryLabel(c.category)}
+                  desc={
+                    <span className="mt-1.5 block">
+                      <FinBar ratio={Math.abs(c.amount) / barMax} />
+                    </span>
+                  }
+                  value={wonSigned(c.amount)}
+                  onClick={() => setCategory(category === c.category ? "" : c.category)}
+                  pressed={category === c.category}
+                  chevron={false}
+                />
+              </FinItem>
+            ))}
+          </FinList>
+        )}
+      </FinSection>
+
+      {/* ── 지출 목록 ── */}
+      <FinSection title={`${category ? `${categoryLabel(category)} ` : ""}지출 ${listed.length}건`}>
+        <div className="mb-2 flex flex-wrap gap-2">
+          {reviewCount > 0 && (
+            <button type="button" aria-pressed={reviewOnly} onClick={() => setReviewOnly((v) => !v)} className={`${adminButtonClass(reviewOnly ? "primary" : "secondary")} min-h-10 rounded-full`}>
+              분류 확인만 {reviewCount}
+            </button>
+          )}
+          {deletedCount > 0 && (
+            <button type="button" aria-pressed={showDeleted} onClick={() => setShowDeleted((v) => !v)} className={`${adminButtonClass(showDeleted ? "primary" : "secondary")} min-h-10 rounded-full`}>
+              지운 것 보기 {deletedCount}
+            </button>
+          )}
+        </div>
+        {listed.length === 0 ? (
+          <FinNote>{showDeleted ? "지운 건이 없어요." : reviewOnly ? "분류 확인이 필요한 건이 없어요." : "이 기간에 적힌 지출이 없어요."}</FinNote>
+        ) : (
+          <FinList>
+            {listed.map((r) => {
+              const bookMonth = bookMonthOf(r.spentOn, r.bookMonth);
+              const movedMonth = r.bookMonth && r.bookMonth !== r.spentOn.slice(0, 7);
+              return (
+                <FinItem key={r.id}>
+                  <FinRow
+                    title={
+                      <>
+                        {r.vendor ?? fullCategoryLabel(r.category, r.subcategory)}
                         {r.deletedAt && (
-                          <span className="ml-1.5">
+                          <span className="ml-1.5 align-middle">
                             <AdminBadge tone="danger">지움</AdminBadge>
                           </span>
                         )}
-                      </td>
-                      <td className={`py-2.5 pr-3 text-right tabular-nums ${r.amountKrw < 0 ? "text-confirm" : "text-foreground"}`}>{r.amountKrw < 0 ? `−${formatKrw(-r.amountKrw)}` : formatKrw(r.amountKrw)}</td>
-                      <td className="py-2.5 pr-3 text-foreground">
-                        {r.needsReview ? <AdminBadge tone="warn">분류 확인</AdminBadge> : fullCategoryLabel(r.category, r.subcategory)}
-                        {!r.vatDeductible && <span className="ml-1.5 text-muted">공제 안 됨</span>}
-                      </td>
-                      <td className={`py-2.5 pr-3 ${r.targets.length ? "text-foreground" : "text-muted"}`}>{targetsLabel(r.targets, optionLabel)}</td>
-                      <td className="max-w-56 truncate py-2.5 pr-3 text-muted">{r.memo ?? "—"}</td>
-                      <td className="py-2.5 text-muted">{r.source === "statement" ? accountLabel(r.sourceAccount) || sourceLabel(r.source) : sourceLabel(r.source)}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+                        {r.needsReview && !r.deletedAt && (
+                          <span className="ml-1.5 align-middle">
+                            <AdminBadge tone="warn">분류 확인</AdminBadge>
+                          </span>
+                        )}
+                      </>
+                    }
+                    desc={[dayLabel(r.spentOn), r.vendor ? fullCategoryLabel(r.category, r.subcategory) : null, r.targets.length ? targetsLabel(r.targets, optionLabel) : null, movedMonth ? `${monthLabel(bookMonth)}에 잡음` : null]
+                      .filter(Boolean)
+                      .join(" · ")}
+                    value={wonSigned(r.amountKrw)}
+                    valueTone={r.amountKrw < 0 ? "confirm" : "foreground"}
+                    small={r.source === "statement" ? accountLabel(r.sourceAccount) || sourceLabel(r.source) : sourceLabel(r.source)}
+                    onClick={() => setEditing(r)}
+                  />
+                </FinItem>
+              );
+            })}
+          </FinList>
         )}
-        <p className="mt-3 text-body-sm text-muted">
-          한 줄을 누르면 분류 · 어느 회차용 · 메모 · 어느 달에 잡을지 · 부가세 공제 여부를 고칠 수 있습니다. 「어느 회차용」 은 비워 두면 「공통」, 회차 하나 · 여러 회차 · 모드를 고를 수 있고 여러 개면 그 사이에서 균등하게 나눕니다.
-        </p>
+        <FinNote className="mt-2">줄을 누르면 분류 · 어느 회차용 · 메모 · 어느 달에 잡을지를 고칠 수 있어요.</FinNote>
+      </FinSection>
 
-        {editing && (
-          <div className="mt-4 rounded-xl border border-border bg-background p-4 md:p-5">
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-body font-semibold text-foreground">
-                {dayLabel(editing.spentOn)} · {editing.vendor ?? "지출"} 고치기
-                {editing.source === "statement" && <span className="ml-2 text-body-sm font-normal text-muted">내역에서 들어온 건 — 금액 · 날짜도 고칠 수 있지만, 틀렸으면 내역 파일을 다시 확인하세요.</span>}
-              </h3>
-              <button type="button" onClick={() => setEditing(null)} className={`${adminButtonClass("secondary")} min-h-10`}>
-                닫기
-              </button>
-            </div>
-            {editing.deletedAt ? (
-              <RestoreRow id={editing.id} onDone={() => afterSave("복구했습니다.")} onError={afterError} />
-            ) : (
-              <ExpenseForm key={editing.id} mode="edit" row={editing} today={today} options={options} onSaved={() => afterSave("저장했습니다.")} onError={afterError} />
-            )}
-          </div>
-        )}
-
-        <div className="mt-4 flex flex-wrap items-center justify-end gap-2">
-          <Link href="/finance/expenses/logs" className={adminButtonClass("secondary")}>
-            기록 보기
-          </Link>
-          <button type="button" onClick={exportCsv} disabled={exporting} className={adminButtonClass("secondary")}>
-            {exporting ? "만드는 중…" : "엑셀 내려받기"}
-          </button>
-        </div>
+      {/* ── 기록 · 엑셀 ── */}
+      <FinSection>
+        <FinList>
+          <FinItem>
+            <FinRow title="기록 보기" desc="누가 언제 무엇을 고쳤나" href="/finance/expenses/logs" />
+          </FinItem>
+          <FinItem>
+            <FinRow title="엑셀 내려받기" desc={`${periodLabel} 지출 전부`} onClick={exportCsv} value={exporting ? "만드는 중…" : undefined} valueTone="muted" />
+          </FinItem>
+        </FinList>
         {note && (
-          <p role={note.ok ? "status" : "alert"} className={`mt-3 text-body-sm ${note.ok ? "text-confirm" : "text-danger"}`}>
-            {note.text}
-          </p>
+          <FinNote tone={note.ok ? "confirm" : "danger"} className="mt-1">
+            <span role={note.ok ? "status" : "alert"}>{note.text}</span>
+          </FinNote>
         )}
-      </AdminCard>
-    </div>
+      </FinSection>
+
+      {/* ── 맨 아래 큰 버튼 → 직접 입력 시트 ── */}
+      <FinBottomButton onClick={() => setAdding(true)}>직접 입력</FinBottomButton>
+      <FinSheet open={adding} title="직접 입력" onClose={closeAdd}>
+        <FinNote className="px-0">현금으로 썼거나 내역에 안 나올 지출만. 두 칸 적고 저장하면 끝.</FinNote>
+        <ExpenseForm key={`new-${rows.length}`} mode="create" today={today} options={options} onSaved={() => afterSave("저장했습니다.")} onError={afterError} />
+      </FinSheet>
+
+      {/* ── 고치는 시트 ── */}
+      <FinSheet open={Boolean(editing)} title={editing ? `${dayLabel(editing.spentOn)} · ${editing.vendor ?? "지출"} 고치기` : ""} onClose={closeEdit}>
+        {editing &&
+          (editing.deletedAt ? (
+            <RestoreRow id={editing.id} onDone={() => afterSave("복구했습니다.")} onError={afterError} />
+          ) : (
+            <>
+              {editing.source === "statement" && <FinNote className="px-0">내역에서 들어온 건 — 금액 · 날짜도 고칠 수 있지만, 틀렸으면 내역 파일을 다시 확인하세요.</FinNote>}
+              <ExpenseForm key={editing.id} mode="edit" row={editing} today={today} options={options} onSaved={() => afterSave("저장했습니다.")} onError={afterError} />
+            </>
+          ))}
+      </FinSheet>
+    </>
   );
 }
 
 function RestoreRow({ id, onDone, onError }: { id: string; onDone: () => void; onError: (res: { error: string; locked?: true }) => void }) {
   const [pending, start] = useTransition();
   return (
-    <div className="flex flex-wrap items-center gap-3">
+    <div className="flex flex-col gap-3">
       <p className="text-body-sm text-muted">지운 건입니다. 복구하면 다시 목록과 합계에 들어갑니다.</p>
       <button
         type="button"
@@ -369,7 +366,7 @@ function RestoreRow({ id, onDone, onError }: { id: string; onDone: () => void; o
             else onDone();
           })
         }
-        className={adminButtonClass("primary")}
+        className={`${adminButtonClass("primary")} w-full`}
       >
         {pending ? "복구 중…" : "복구"}
       </button>
@@ -401,30 +398,32 @@ function TargetPicker({ value, onChange, options, around }: { value: ExpenseTarg
             ["pick", "회차 · 단체 고르기"],
           ] as const
         ).map(([k, label]) => (
-          <button key={k} type="button" aria-pressed={open === k} onClick={() => pickKind(k)} className={`${adminButtonClass(open === k ? "primary" : "secondary")} min-h-10`}>
+          <button key={k} type="button" aria-pressed={open === k} onClick={() => pickKind(k)} className={`${adminButtonClass(open === k ? "primary" : "secondary")} min-h-10 rounded-full`}>
             {label}
           </button>
         ))}
       </div>
       {open === "mode" && (
-        <div className="mt-2 flex flex-wrap gap-3">
-          {MODE_REFS.map((m) => (
-            <label key={m} className="flex min-h-10 items-center gap-2 text-body-sm text-foreground">
-              <input type="checkbox" checked={has({ kind: "mode", ref: m })} onChange={() => toggle({ kind: "mode", ref: m })} className="h-4 w-4" />
-              {MODE_LABEL[m]} 회차 모두
-            </label>
-          ))}
+        <div className="mt-2 flex flex-wrap gap-2">
+          {MODE_REFS.map((m) => {
+            const on = has({ kind: "mode", ref: m });
+            return (
+              <button key={m} type="button" aria-pressed={on} onClick={() => toggle({ kind: "mode", ref: m })} className={`${adminButtonClass(on ? "primary" : "secondary")} min-h-10 rounded-full`}>
+                {MODE_LABEL[m]} 회차 모두
+              </button>
+            );
+          })}
         </div>
       )}
       {open === "pick" && (
         <div className="mt-2 max-h-56 overflow-y-auto rounded-lg border border-line p-2">
           {near.length === 0 ? (
-            <p className="p-2 text-body-sm text-muted">이 날짜 앞뒤에 회차 · 단체가 없습니다.</p>
+            <p className="p-2 text-body-sm text-muted">이 날짜 앞뒤에 회차 · 단체가 없어요.</p>
           ) : (
             near.map((o) => {
               const t = { kind: o.kind, ref: o.ref };
               return (
-                <label key={`${o.kind}:${o.ref}`} className="flex min-h-10 items-center gap-2 rounded-md px-2 text-body-sm text-foreground hover:bg-fill">
+                <label key={`${o.kind}:${o.ref}`} className="flex min-h-11 items-center gap-2 rounded-md px-2 text-body-sm text-foreground hover:bg-fill">
                   <input type="checkbox" checked={has(t)} onChange={() => toggle(t)} className="h-4 w-4" />
                   {o.label}
                 </label>
@@ -440,7 +439,7 @@ function TargetPicker({ value, onChange, options, around }: { value: ExpenseTarg
   );
 }
 
-/** 입력 · 수정 폼. create 는 금액 · 분류 두 칸이 기본이고 나머지는 「더 적기」 를 펼쳐야 보인다. */
+/** 입력 · 수정 폼(시트 안). create 는 금액 · 분류 두 칸이 기본이고 나머지는 「더 적기」 를 펼쳐야 보인다. */
 function ExpenseForm({
   mode,
   row,
@@ -517,38 +516,46 @@ function ExpenseForm({
     });
 
   const id = (name: string) => `expense-${mode}-${row?.id ?? "new"}-${name}`;
+  const checkChip = (label: string, on: boolean, set: (v: boolean) => void) => (
+    <button type="button" aria-pressed={on} onClick={() => set(!on)} className={`${adminButtonClass(on ? "primary" : "secondary")} min-h-10 rounded-full`}>
+      {label}
+    </button>
+  );
 
   return (
     <form
-      className="mt-3 flex flex-col gap-3"
+      className="mt-3 flex flex-col gap-4"
       onSubmit={(e) => {
         e.preventDefault();
         submit();
       }}
     >
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <AdminField label="금액" htmlFor={id("amount")} hint={mode === "create" ? "카드 취소 · 환급은 앞에 −를 붙입니다." : undefined}>
-          <input id={id("amount")} inputMode="numeric" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="12,000" className={adminInputClass} />
-        </AdminField>
-        <AdminField label="분류" htmlFor={id("category")}>
-          <select id={id("category")} value={pick} onChange={(e) => setPick(e.target.value)} className={adminInputClass}>
-            {CATEGORY_PICKS.map((p) => (
-              <option key={p.value} value={p.value}>
+      <AdminField label="금액" htmlFor={id("amount")} hint={mode === "create" ? "카드 취소 · 환급은 앞에 −를 붙입니다." : undefined}>
+        <input id={id("amount")} inputMode="numeric" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="12,000" className={`${adminInputClass} min-h-13 text-h3 font-semibold`} />
+      </AdminField>
+
+      <div>
+        <p className="mb-1.5 text-label font-semibold text-foreground">분류</p>
+        <div role="radiogroup" aria-label="분류" className="flex flex-wrap gap-2">
+          {CATEGORY_PICKS.map((p) => {
+            const on = p.value === pick;
+            return (
+              <button key={p.value} type="button" role="radio" aria-checked={on} onClick={() => setPick(p.value)} className={`${adminButtonClass(on ? "primary" : "secondary")} min-h-10 rounded-full px-3`}>
                 {p.label}
-              </option>
-            ))}
-          </select>
-        </AdminField>
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {!more && (
-        <p className="text-body-sm text-muted">
-          날짜는 오늘, 결제 수단은 「현금」 으로 저장됩니다. 나중에 목록에서 고칠 수 있습니다.{" "}
-          <button type="button" onClick={() => setMore(true)} className="font-semibold text-foreground underline-offset-2 hover:underline">
-            더 적기 ▾
-          </button>{" "}
-          <span>날짜 · 결제 수단 · 가맹점 · 메모 · 어느 회차용</span>
-        </p>
+        <button type="button" onClick={() => setMore(true)} className="-mx-2 flex min-h-11 items-center justify-between gap-3 rounded-lg px-2 text-left transition-colors hover:bg-fill">
+          <span className="text-body-sm text-muted">
+            <span className="font-semibold text-foreground">더 적기</span> — 날짜 · 결제 수단 · 가맹점 · 메모 · 어느 회차용
+            <span className="mt-0.5 block">안 적으면 오늘 · 현금으로 저장되고, 나중에 고칠 수 있어요.</span>
+          </span>
+          <Chevron dir="down" className="h-4 w-4 shrink-0 text-muted" />
+        </button>
       )}
 
       {more && (
@@ -576,20 +583,12 @@ function ExpenseForm({
           <AdminField label="메모" htmlFor={id("memo")} hint="이름 · 연락처는 적지 않습니다.">
             <input id={id("memo")} value={memo} maxLength={EXPENSE_MEMO_MAX} onChange={(e) => setMemo(e.target.value)} className={adminInputClass} />
           </AdminField>
-          <div className="flex flex-wrap gap-4">
-            <label className="flex min-h-10 items-center gap-2 text-body-sm text-foreground">
-              <input type="checkbox" checked={vat} onChange={(e) => setVat(e.target.checked)} className="h-4 w-4" />
-              부가세 공제 됨 (세금계산서 · 카드 영수증이 있는 사업 지출)
-            </label>
-            <label className="flex min-h-10 items-center gap-2 text-body-sm text-foreground">
-              <input type="checkbox" checked={receipt} onChange={(e) => setReceipt(e.target.checked)} className="h-4 w-4" />
-              영수증 확인함
-            </label>
-            <label className="flex min-h-10 items-center gap-2 text-body-sm text-foreground">
-              <input type="checkbox" checked={review} onChange={(e) => setReview(e.target.checked)} className="h-4 w-4" />
-              분류 확인 필요
-            </label>
+          <div className="flex flex-wrap gap-2">
+            {checkChip("부가세 공제 됨", vat, setVat)}
+            {checkChip("영수증 확인함", receipt, setReceipt)}
+            {checkChip("분류 확인 필요", review, setReview)}
           </div>
+          <p className="-mt-2 text-body-sm text-muted">부가세 공제는 세금계산서 · 카드 영수증이 있는 사업 지출만 켭니다.</p>
           <TargetPicker value={targets} onChange={setTargets} options={options} around={spentOn} />
         </>
       )}
@@ -599,20 +598,20 @@ function ExpenseForm({
           {error}
         </p>
       )}
-      <div className="flex flex-wrap items-center gap-2">
-        <button type="submit" disabled={pending} className={adminButtonClass("primary")}>
+      <div className="flex flex-col gap-2">
+        <button type="submit" disabled={pending} className={`${adminButtonClass("primary")} min-h-13 w-full text-body`}>
           {pending ? "저장 중…" : "저장"}
         </button>
         {mode === "edit" && (
-          <button type="button" disabled={pending} onClick={remove} className={adminButtonClass("danger")}>
+          <button type="button" disabled={pending} onClick={remove} className={`${adminButtonClass("danger")} w-full`}>
             지움
           </button>
         )}
         {mode === "edit" && row && (
-          <span className="text-body-sm text-muted">
+          <p className="text-center text-body-sm text-muted">
             {sourceLabel(row.source)}
             {row.sourceAccount ? ` · ${accountLabel(row.sourceAccount)}` : ""} · {payMethodLabel(row.payMethod)} · {manLabel(row.amountKrw)}
-          </span>
+          </p>
         )}
       </div>
     </form>

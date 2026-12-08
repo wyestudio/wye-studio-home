@@ -2,10 +2,10 @@
 
 import { FormEvent, useState } from "react";
 import { useRouter } from "next/navigation";
-import { AdminField, adminButtonClass, adminInputClass } from "@/components/admin/ui";
+import { adminButtonClass, adminInputClass } from "@/components/admin/ui";
 import { unlockFinance } from "./actions";
 
-/** 재무 비밀번호 한 칸. 맞으면 돌아갈 주소로 간다. */
+/** 재무 비밀번호 한 칸 + 큰 「열기」 버튼. 맞으면 돌아갈 주소로 간다. */
 export function UnlockForm({ redirectTo }: { redirectTo: string }) {
   const router = useRouter();
   const [password, setPassword] = useState("");
@@ -32,20 +32,29 @@ export function UnlockForm({ redirectTo }: { redirectTo: string }) {
   }
 
   return (
-    <form onSubmit={onSubmit} className="flex flex-col gap-4">
-      <AdminField label="재무 비밀번호" htmlFor="finance-password" error={error || null}>
-        <input
-          id="finance-password"
-          type="password"
-          autoComplete="off"
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          disabled={busy}
-          className={adminInputClass}
-          placeholder="••••••••"
-        />
-      </AdminField>
-      <button type="submit" disabled={busy || !password} className={adminButtonClass("primary")}>
+    <form onSubmit={onSubmit} className="flex flex-col gap-3">
+      <label htmlFor="finance-password" className="sr-only">
+        재무 비밀번호
+      </label>
+      <input
+        id="finance-password"
+        type="password"
+        autoComplete="off"
+        autoFocus
+        value={password}
+        onChange={(e) => setPassword(e.target.value)}
+        disabled={busy}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={error ? "finance-password-error" : undefined}
+        className={`${adminInputClass} min-h-13 text-center text-h3 tracking-widest`}
+        placeholder="비밀번호"
+      />
+      {error && (
+        <p id="finance-password-error" role="alert" className="text-center text-body-sm text-danger">
+          {error}
+        </p>
+      )}
+      <button type="submit" disabled={busy || !password} className={`${adminButtonClass("primary")} min-h-13 w-full text-body`}>
         {busy ? "확인 중…" : "열기"}
       </button>
     </form>

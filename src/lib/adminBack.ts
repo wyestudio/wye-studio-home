@@ -30,7 +30,12 @@ export function backLabel(back: string): string {
   if (back.startsWith("/visitors/")) return "방문자";
   if (back.startsWith("/visitors")) return "방문 발자취";
   if (back.startsWith("/customers")) return "고객 목록";
-  if (back.startsWith("/finance")) return "매출 현황";
+  if (back.startsWith("/channels")) return "단체 유입 경로";
+  if (back.startsWith("/finance/revenue")) return "매출 현황";
+  if (back.startsWith("/finance/expenses")) return "지출 관리";
+  if (back.startsWith("/finance/profit")) return "순이익";
+  if (back.startsWith("/finance/per-session")) return "회차당 비용";
+  if (back.startsWith("/finance")) return "재무";
   // 예전 이름은 「대시보드」. 관리자 개편(2026-11-27)으로 메뉴 이름이 「홈」 이 됐다.
   return "홈";
 }
