@@ -124,7 +124,8 @@ export type AuditAction =
   | "finance.expense_deleted"
   | "finance.expense_restored"
   | "finance.import"
-  | "finance.export";
+  | "finance.export"
+  | "finance.cost_shares_updated";
 
 /** 재무 기록인가(/admin/audit 에서 빼고, 잠금 안 「기록 보기」 에서만 보인다). */
 export const isFinanceAction = (action: string): boolean => action.startsWith("finance.");
