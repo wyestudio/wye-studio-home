@@ -5,8 +5,8 @@ import { useRouter } from "next/navigation";
 import { AdminBadge, adminButtonClass } from "@/components/admin/ui";
 import { lockFinance } from "../unlock/actions";
 
-/** 잠금이 몇 분 남았는지 + 「지금 잠그기」. 시간이 다 되면 잠금 화면으로 보낸다. */
-export function LockNowButton({ expiresAt }: { expiresAt: number }) {
+/** 잠금이 몇 분 남았는지 + 「지금 잠그기」. 시간이 다 되면 잠금 화면으로 보낸다. backTo 는 다시 열었을 때 돌아올 화면. */
+export function LockNowButton({ expiresAt, backTo = "/finance/expenses" }: { expiresAt: number; backTo?: string }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [left, setLeft] = useState(() => Math.max(0, Math.ceil((expiresAt - Date.now()) / 60000)));
@@ -24,7 +24,7 @@ export function LockNowButton({ expiresAt }: { expiresAt: number }) {
   const lock = () =>
     start(async () => {
       await lockFinance();
-      router.push("/finance/unlock?redirect=%2Ffinance%2Fexpenses");
+      router.push(`/finance/unlock?redirect=${encodeURIComponent(backTo)}`);
       router.refresh();
     });
 

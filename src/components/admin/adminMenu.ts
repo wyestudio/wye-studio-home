@@ -33,6 +33,8 @@ export const ADMIN_MENU: AdminMenuGroup[] = [
     items: [
       { href: "/finance", label: "매출 현황" },
       { href: "/finance/expenses", label: "지출 관리" },
+      { href: "/finance/profit", label: "순이익" },
+      { href: "/finance/per-session", label: "회차당 비용" },
     ],
   },
   {

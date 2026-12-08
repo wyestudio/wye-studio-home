@@ -44,7 +44,7 @@ async function readAll<T>(
 }
 
 type SessionRow = { id: string; start_at: string; theme_id: string | null; admin_note: string | null };
-type ThemeRow = { id: string; variant_label: string | null; refund_policy: string | null };
+type ThemeRow = { id: string; name: string | null; variant_label: string | null; refund_policy: string | null };
 type AppRow = {
   id: string;
   session_id: string;
@@ -72,6 +72,24 @@ const GROUP_CLOSED_MARK = "단체 대관(";
 export type RevenueData = { summary: RevenueSummary; today: string };
 
 export async function loadRevenueSummary(): Promise<RevenueData> {
+  const { apps, groups, sessions, today } = await loadRevenueInputs();
+  return { summary: summarizeRevenue({ apps, groups, sessions, today }), today };
+}
+
+/** 회차 시각(KST 'HH:MM') — 회차당 비용 표의 「파티 15:30」. */
+const KST_HM = new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", hour: "2-digit", minute: "2-digit", hour12: false });
+
+export type RevenueInputs = {
+  apps: AppInput[];
+  groups: GroupInput[];
+  sessions: SessionInput[];
+  /** 회차 id → 화면 글자("파티 15:30 · 테마명"). 회차당 비용(3단계)이 쓴다. */
+  sessionLabels: Map<string, string>;
+  today: string;
+};
+
+/** 매출 계산의 재료 그대로(요약하기 전). 순이익 · 회차당 비용이 같은 재료로 회차 하나하나를 본다. */
+export async function loadRevenueInputs(): Promise<RevenueInputs> {
   const supabase = createAdminClient();
   const today = kstToday();
 
@@ -80,7 +98,7 @@ export async function loadRevenueSummary(): Promise<RevenueData> {
       supabase.from("sessions").select("id, start_at, theme_id, admin_note").order("id", { ascending: true }).range(from, to)
     ),
     readAll<ThemeRow>("테마", (from, to) =>
-      supabase.from("themes").select("id, variant_label, refund_policy").order("id", { ascending: true }).range(from, to)
+      supabase.from("themes").select("id, name, variant_label, refund_policy").order("id", { ascending: true }).range(from, to)
     ),
     // 대기 건은 돈이 오가지 않는다. 우리 기기에서 넣은 테스트 신청(is_internal)은 분석과 같이 뺀다.
     readAll<AppRow>("신청", (from, to) =>
@@ -105,11 +123,13 @@ export async function loadRevenueSummary(): Promise<RevenueData> {
 
   const themeById = new Map(themeRows.map((t) => [t.id, t]));
   const sessionInfo = new Map<string, { startAt: string; mode: PartyMode; refundPolicy: RefundPolicy }>();
+  const sessionLabels = new Map<string, string>();
   const sessions: SessionInput[] = sessionRows.map((s) => {
     const theme = s.theme_id ? themeById.get(s.theme_id) : undefined;
     // 모드 이름에 「노말」 이 들어가면 노말, 그 밖은 파티(회차 화면과 같은 기준).
     const mode: PartyMode = theme?.variant_label?.includes("노말") ? "normal" : "party";
     sessionInfo.set(s.id, { startAt: s.start_at, mode, refundPolicy: toRefundPolicy(theme?.refund_policy) });
+    sessionLabels.set(s.id, `${mode === "normal" ? "노말" : "파티"} ${KST_HM.format(new Date(s.start_at))}${theme?.name ? ` · ${theme.name}` : ""}`);
     return { id: s.id, mode, startAt: s.start_at, closedForGroup: Boolean(s.admin_note?.includes(GROUP_CLOSED_MARK)) };
   });
 
@@ -171,5 +191,5 @@ export async function loadRevenueSummary(): Promise<RevenueData> {
     };
   });
 
-  return { summary: summarizeRevenue({ apps, groups: groupInputs, sessions, today }), today };
+  return { apps, groups: groupInputs, sessions, sessionLabels, today };
 }

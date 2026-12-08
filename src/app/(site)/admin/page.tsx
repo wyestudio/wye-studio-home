@@ -18,6 +18,7 @@ import { GROUP_BOOKING_THEME_SLUGS } from "@/lib/groupBooking";
 import { withBack } from "@/lib/adminBack";
 import { formatDateFull } from "@/lib/format";
 import { sessionPrepKey, type HomeTodo } from "@/lib/adminTodos";
+import { importStatuses } from "@/lib/financeExpense";
 import { daysBetween } from "@/lib/groupSettlement";
 import { maskName } from "@/lib/groupStage";
 import { shortageLine } from "@/lib/inventory";
@@ -94,7 +95,7 @@ export default async function AdminDashboard({ searchParams }: PageProps<"/admin
   // 「단체 막기」 를 띄울 회차 — 단체 예약을 받는 테마(파티모드)의 것만. 이미 막아 둔 회차는 켜진 상태로.
   const groupThemeIds = new Set(themes.filter((t) => GROUP_BOOKING_THEME_SLUGS.includes(t.slug)).map((t) => t.id));
   // 단체 일정 — 달력에 회차와 같이 놓는다. 막은 일정 표 하나에 세 갈래(직접 · 예약 확정 · 파티 회차)가 모인다.
-  const [{ data: closureRows }, { data: groupRows }, manualTodosRes, dismissalsRes, checklistRes, leaderRes, visitsRes, inventoryShort] = await Promise.all([
+  const [{ data: closureRows }, { data: groupRows }, manualTodosRes, dismissalsRes, checklistRes, leaderRes, visitsRes, inventoryShort, importRows] = await Promise.all([
     supabase.from("group_booking_closures").select("id, date, start_time, minutes, note, inquiry_id, session_id"),
     supabase
       .from("admin_group_booking_inquiries_view")
@@ -127,6 +128,11 @@ export default async function AdminDashboard({ searchParams }: PageProps<"/admin
         console.error("[admin] 재고 필요량 계산 실패", e);
         return null;
       }),
+    // 지출 내역을 어디까지 반영했나(재무 3단계) — 날짜만 읽는다. 금액은 홈에 싣지 않는다(홈은 관리자 누구나 본다). 못 읽어도 홈은 뜬다.
+    supabase
+      .from("finance_imports")
+      .select("account, period_to")
+      .then((r) => (r.error ? null : ((r.data ?? []) as { account: string; period_to: string }[]))),
   ]);
   // 방문 숫자를 못 읽어도 홈은 떠야 한다 — 그 칸에만 알린다.
   const visits = visitsRes.error ? null : ((visitsRes.data ?? null) as VisitsToday | null);
@@ -332,6 +338,15 @@ export default async function AdminDashboard({ searchParams }: PageProps<"/admin
     );
   // 재고 — 앞으로 14일 안 확정 단체 기준으로 부족한 품목(2026-11-30 대표님). 못 읽어도 홈은 뜬다.
   if (inventoryShort) countLine("count:inventory", 3, "재고", `주문 필요 — ${inventoryShort}`, "14일 안 단체 기준 필요량보다 적어요", "/inventory");
+  // 지출 내역 — 마지막 반영 후 31일이 넘은 계좌(재무 기획안 4.8). 반영한 적이 있는 계좌만. 체크로 숨길 수 없고, 내역을 반영하면 사라진다.
+  if (importRows) {
+    const stale = importStatuses(
+      importRows.filter((r) => r.account === "kakaobank" || r.account === "wooricard").map((r) => ({ account: r.account, periodTo: r.period_to })),
+      kstToday(new Date(nowMs))
+    ).filter((s) => s.stale && s.daysAgo != null);
+    if (stale.length > 0)
+      countLine("count:finance-import", 4, "재무", "지출 내역을 반영한 지 한 달이 넘었습니다", `${stale.map((s) => `${s.label} ${s.daysAgo}일`).join(" · ")} · Claude 에게 내역 파일을 주세요`, "/finance/expenses");
+  }
 
   // 새 단체 견적(아직 연락 전). 단체의 나머지 할 일(문자 · 신청서 · 준비)은 단체 예약 화면을 만드는 단계에 채운다.
   const newInquiries = dashboardGroups.filter((g) => g.status === "new").length;

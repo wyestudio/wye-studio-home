@@ -1,12 +1,15 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { requireAdmin, toActionError, type ActionResult } from "@/lib/adminGuard";
+import { requireAdmin, toActionError, type ActionErr, type ActionResult } from "@/lib/adminGuard";
 import { writeAuditLog } from "@/lib/auditLog";
 import { loadGroups, settlementFor } from "@/lib/groupAdmin";
 import { loadAllGroupFinance } from "@/lib/financeGroup";
 import { isConfirmed, scheduleOf } from "@/lib/groupStage";
 import { kstToday } from "@/lib/groupPricing";
+import { toCsv } from "@/lib/csv";
+import { FINANCE_MODES, modesRevenue, modesUpcoming, monthsBetween, sumMonths } from "@/lib/financeRevenue";
+import { loadRevenueSummary } from "@/lib/financeRevenueData";
 
 /**
  * 지난 단체 가운데 총 이용 금액을 저장해 둔 적이 없는 건에, 지금 계산한 금액을 저장한다(2026-12-08 대표님, 재무).
@@ -50,5 +53,38 @@ export async function saveMissingGroupTotals(): Promise<ActionResult> {
     return { success: true, message: `${saved}건의 금액을 저장했습니다.` };
   } catch (err) {
     return toActionError(err, "저장에 실패했습니다.");
+  }
+}
+
+/**
+ * 매출 엑셀(CSV, 재무 3단계) — 고른 기간('YYYY' · 'YYYY-MM' · 'all')의 달별 · 모드별 매출. 관리자 누구나(매출 현황과 같다).
+ * 화면 값을 쓰지 않고 서버가 다시 계산한다. 내려받은 일을 기록한다.
+ */
+export async function exportRevenueCsv(period: string): Promise<{ success: true; csv: string; filename: string } | ActionErr> {
+  try {
+    await requireAdmin();
+    if (!/^(all|\d{4}(-(0[1-9]|1[0-2]))?)$/.test(period)) return { error: "기간을 확인해주세요." };
+    const { summary, today } = await loadRevenueSummary();
+    const byMonth = new Map(summary.months.map((m) => [m.month, m]));
+    const picked = period === "all" ? summary.months : summary.months.filter((m) => m.month.startsWith(period));
+    // 고른 해인데 자료가 없는 달도 0 으로 한 줄 둔다(이번 달까지).
+    const range = period === "all" ? picked.map((m) => m.month) : /^\d{4}$/.test(period) ? monthsBetween(`${period}-01`, today.startsWith(period) ? today.slice(0, 7) : `${period}-12`) : [period];
+    const rows = range.map((m) => byMonth.get(m) ?? { ...sumMonths([]), month: m });
+    const line = (label: string, m: (typeof rows)[number]) => [
+      label,
+      modesRevenue(m) + modesUpcoming(m),
+      modesRevenue(m),
+      modesUpcoming(m),
+      ...FINANCE_MODES.flatMap(({ code }) => [m.modes[code].revenue + m.modes[code].upcoming, m.modes[code].count + m.modes[code].upcomingCount, m.modes[code].headcount + m.modes[code].upcomingHeadcount]),
+      m.cancelIncome,
+    ];
+    const csv = toCsv(
+      ["달", "매출 합계", "끝난 행사", "남은 행사", ...FINANCE_MODES.flatMap(({ label }) => [`${label} 매출`, `${label} 횟수`, `${label} 인원`]), "취소 수입"],
+      [...rows.map((m) => line(m.month, m)), line(period === "all" ? "전체 합계" : `${period} 합계`, { ...sumMonths(rows), month: "" })]
+    );
+    await writeAuditLog({ action: "finance.export", targetType: "finance", targetId: period, summary: `매출 엑셀 내려받기 — ${period}`, detail: { period, months: rows.length } });
+    return { success: true, csv, filename: `매출_${period}.csv` };
+  } catch (err) {
+    return toActionError(err, "내려받지 못했습니다.");
   }
 }
