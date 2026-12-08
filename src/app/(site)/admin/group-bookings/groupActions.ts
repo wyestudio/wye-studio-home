@@ -52,6 +52,8 @@ import { reconcileTeams, suggestTeams, teamCountFor } from "@/lib/groupTeams";
 import { REPORT_DEFAULTS_KEY, cleanReportDefaults } from "@/lib/groupToolRules";
 import { NAMETAG_BUCKET, NAMETAG_FILE, cleanNametagState, nametagRoster, type NametagPerson, type NametagState } from "@/lib/groupNametag";
 import { charCount, cleanLine } from "@/lib/textClean";
+import { syncGroupTotal } from "@/lib/financeGroup";
+import { cardChargeOf, percentLabel } from "@/lib/financeRevenue";
 import { BARO_TIMER_MAX, isBaroTeamMode } from "@/lib/baroGroup";
 import { baroTeamsToHome, minigameScores, readBaroGroupResult } from "@/lib/baroGroupResult";
 
@@ -83,6 +85,8 @@ function refresh(id: string, closuresChanged = false) {
   revalidatePath("/admin");
   revalidatePath("/admin/group-bookings");
   revalidatePath(`/admin/group-bookings/${id}`);
+  // 재무(매출 현황)는 단체 금액 · 일정 · 취소를 그대로 읽는다.
+  revalidatePath("/admin/finance");
   if (closuresChanged) revalidatePath("/admin/sessions");
 }
 
@@ -250,6 +254,8 @@ export async function confirmDeposit(input: {
       summary,
       detail: { amount: input.amount, date: input.date, time: input.time, minutes: input.minutes },
     });
+    // 확정된 금액을 재무(매출 현황)가 쓰도록 총액을 저장해 둔다.
+    await syncGroupTotal(input.id);
     refresh(input.id, true);
     return { success: true, message: parts.join(" ") };
   } catch (err) {
@@ -343,6 +349,7 @@ export async function rescheduleGroup(input: {
       summary,
       detail: { reason, date: input.date, time: input.time, minutes: input.minutes },
     });
+    await syncGroupTotal(input.id);
     refresh(input.id, confirmed);
     return { success: true, message: parts.join(" ") };
   } catch (err) {
@@ -416,6 +423,7 @@ async function patchMoney(
   const summary = moneySummary(res.what, { group, adjustments }, { group: res.after, adjustments }, today);
   await addHistory(supabase, id, kind, summary, { detail: res.patch });
   await writeAuditLog({ action: "group_booking.money_changed", targetType: "group_booking_inquiry", targetId: id, summary });
+  await syncGroupTotal(id);
   refresh(id);
   return { success: true, message: "저장했습니다." };
 }
@@ -594,6 +602,7 @@ export async function addAdjustment(input: {
     );
     await addHistory(supabase, input.id, "adjustment", summary, { detail: { reason: adj.reason, amount: adj.amount, pct: adj.pct, sign: adj.sign } });
     await writeAuditLog({ action: "group_booking.money_changed", targetType: "group_booking_inquiry", targetId: input.id, summary });
+    await syncGroupTotal(input.id);
     refresh(input.id);
     return { success: true, message: "조정 줄을 등록했습니다." };
   } catch (err) {
@@ -618,6 +627,7 @@ export async function removeAdjustment(input: { id: string; adjustmentId: string
     );
     await addHistory(supabase, input.id, "adjustment", summary, { detail: { removed: target.reason_code, amount: target.amount, pct: target.pct, sign: target.sign } });
     await writeAuditLog({ action: "group_booking.money_changed", targetType: "group_booking_inquiry", targetId: input.id, summary });
+    await syncGroupTotal(input.id);
     refresh(input.id);
     return { success: true, message: "조정 줄을 삭제했습니다." };
   } catch (err) {
@@ -660,8 +670,70 @@ export async function overrideTotal(input: { id: string; target: number; reason:
     const summary = moneySummary("총액 직접 수정", { group, adjustments }, { group, adjustments: [...adjustments, data as AdjustmentRow] }, today);
     await addHistory(supabase, input.id, "adjustment", summary, { reason, detail: { target: input.target, diff } });
     await writeAuditLog({ action: "group_booking.money_changed", targetType: "group_booking_inquiry", targetId: input.id, summary, detail: { reason } });
+    await syncGroupTotal(input.id);
     refresh(input.id);
     return { success: true, message: `총액을 ${won(input.target)}으로 맞췄습니다.` };
+  } catch (err) {
+    return toActionError(err, "저장에 실패했습니다.");
+  }
+}
+
+/**
+ * 카드 정산 — 카드로 받은 돈 중 **통장에 실제로 들어온 금액**을 적는다(2026-12-08 대표님, 재무).
+ * 카드 수수료 = 카드로 결제한 금액 − 통장에 들어온 금액. 수수료율을 따로 정해 두지 않고 거꾸로 계산한다.
+ * 여러 번 나뉘어 들어왔으면 합계를 적는다. settledKrw 가 null 이면 적어 둔 기록을 지운다.
+ *
+ * 카드로 결제한 금액은 화면이 보낸 값을 믿지 않고 여기서 다시 계산해, 적는 그 순간의 값으로 같이 저장한다.
+ */
+export async function setCardSettled(input: { id: string; settledKrw: number | null }): Promise<ActionResult> {
+  try {
+    const { supabase, group, adjustments, today } = await open(input.id);
+    if (group.cancelled_at) return { error: "취소된 단체입니다. 금액을 바꿀 수 없습니다." };
+    const total = settlementFor(group, adjustments, today).total;
+    const charged = cardChargeOf(group.pay_type, total, group.deposit_amount);
+    if (charged == null) return { error: "결제 방식이 카드일 때만 적을 수 있습니다." };
+
+    if (input.settledKrw == null) {
+      const { error } = await supabase
+        .from("group_booking_inquiries")
+        .update({ card_charged_krw: null, card_settled_krw: null, card_settled_at: null, updated_at: new Date().toISOString() })
+        .eq("id", input.id);
+      if (error) return { error: error.message };
+      const summary = "카드 정산 기록 삭제";
+      await addHistory(supabase, input.id, "balance", summary);
+      await writeAuditLog({ action: "group_booking.money_changed", targetType: "group_booking_inquiry", targetId: input.id, summary });
+      refresh(input.id);
+      return { success: true, message: "카드 정산 기록을 삭제했습니다." };
+    }
+
+    const settled = input.settledKrw;
+    if (!Number.isInteger(settled) || settled < 0 || settled > MONEY_MAX) {
+      return { error: "통장에 들어온 금액은 0원 ~ 1억 원 사이 정수로 넣어주세요." };
+    }
+    const { error } = await supabase
+      .from("group_booking_inquiries")
+      .update({ card_charged_krw: charged, card_settled_krw: settled, card_settled_at: new Date().toISOString(), updated_at: new Date().toISOString() })
+      .eq("id", input.id);
+    if (error) return { error: error.message };
+
+    const over = settled > charged;
+    const fee = over ? 0 : charged - settled;
+    const summary = over
+      ? `카드 정산 · 결제 ${won(charged)} · 통장 입금 ${won(settled)} (결제액보다 많음 — 확인 필요)`
+      : `카드 정산 · 결제 ${won(charged)} · 통장 입금 ${won(settled)} · 수수료 ${won(fee)}(${percentLabel(charged > 0 ? fee / charged : null, 1)})`;
+    await addHistory(supabase, input.id, "balance", summary, { detail: { card_charged_krw: charged, card_settled_krw: settled } });
+    await writeAuditLog({
+      action: "group_booking.money_changed",
+      targetType: "group_booking_inquiry",
+      targetId: input.id,
+      summary,
+      detail: { card_charged_krw: charged, card_settled_krw: settled },
+    });
+    refresh(input.id);
+    return {
+      success: true,
+      message: over ? "저장했습니다. 통장에 들어온 금액이 카드로 결제한 금액보다 많습니다 — 금액을 다시 확인해주세요." : `저장했습니다. 카드 수수료는 ${won(fee)}입니다.`,
+    };
   } catch (err) {
     return toActionError(err, "저장에 실패했습니다.");
   }

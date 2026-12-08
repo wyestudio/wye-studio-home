@@ -1,7 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { updateSession } from "@/lib/supabase/middleware";
 import { createServerClient } from "@supabase/ssr";
-import { verifyAdminToken } from "@/lib/adminAuth";
+import { parseAdminToken } from "@/lib/adminAuth";
+import { adminSessionAlive } from "@/lib/adminSessionCheck";
 import { verifySiteGateToken } from "@/lib/siteGateAuth";
 import { verifyGateToken as verifyOydGateToken, getGateCookieName as getOydGateCookieName } from "@/lib/openYourDreamGateAuth";
 import { isAdminHost, isProductionHost } from "@/lib/hosts";
@@ -119,8 +120,9 @@ export async function proxy(request: NextRequest) {
   }
 
   if (!earlyResponse && isAdminProtectedPath(effectivePathname)) {
-    const adminCookie = request.cookies.get("admin_auth")?.value;
-    if (!adminCookie || !verifyAdminToken(adminCookie)) {
+    // 서명 · 만료를 보고, 강제 종료된 세션인지 DB 에서 한 번 더 본다 ← 쿠키가 새도 「보안」 화면에서 끊을 수 있게
+    const parsed = parseAdminToken(request.cookies.get("admin_auth")?.value);
+    if (!parsed || !(await adminSessionAlive(parsed.sessionId))) {
       const loginUrl = onAdminHost
         ? new URL("/login", request.url)
         : new URL(`${ADMIN_PATH}/login`, request.url);

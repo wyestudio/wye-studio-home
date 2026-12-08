@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { cookies } from "next/headers";
-import { verifyAdminToken } from "@/lib/adminAuth";
+import { currentAdminSession } from "@/lib/adminSession";
 import {
   getTrafficSources,
   getCampaignTraffic,
@@ -29,13 +28,12 @@ const DAYS_BY_PERIOD: Record<string, number> = {
 };
 
 export async function GET(request: NextRequest) {
+  // 인증은 try 밖에서 한다 ← 쿠키를 읽는 순간 Next 가 "요청마다 그리는 경로" 로 바꾸는 신호를 던지는데,
+  // try 안에서 그 신호를 잡아 버리면 빌드가 이 경로를 정적으로 굳힐 수 있다.
+  if (!(await currentAdminSession())) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
   try {
-    const cookieStore = await cookies();
-    const adminAuthCookie = cookieStore.get("admin_auth")?.value;
-
-    if (!adminAuthCookie || !verifyAdminToken(adminAuthCookie)) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
 
     const period = request.nextUrl.searchParams.get("period") || "weekly";
     const days = DAYS_BY_PERIOD[period] ?? DAYS_BY_PERIOD.weekly;

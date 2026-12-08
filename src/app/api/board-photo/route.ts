@@ -88,7 +88,8 @@ export async function POST(request: NextRequest) {
     .from(BUCKET)
     .upload(key, file, { contentType: type, upsert: false, cacheControl: "31536000" });
   if (error) {
-    return NextResponse.json({ ok: false, error: `업로드 실패: ${error.message}` }, { status: 500 });
+    console.error("[board-photo] 업로드 실패", error.message);
+    return NextResponse.json({ ok: false, error: "업로드하지 못했어요. 잠시 후 다시 시도해주세요." }, { status: 500 });
   }
 
   const { data } = supabase.storage.from(BUCKET).getPublicUrl(key);

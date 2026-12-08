@@ -11,6 +11,11 @@ type CopyProtectionContextValue = {
 
 const CopyProtectionContext = createContext<CopyProtectionContextValue | null>(null);
 
+// 어드민 서브도메인(admin.* · test.admin.*)은 주소창에 /admin 이 없어 위 경로로는 걸러지지 않는다.
+function isAdminHost() {
+  return typeof window !== "undefined" && /^(test\.)?admin\./.test(window.location.hostname);
+}
+
 function isEditableTarget(target: EventTarget | null) {
   if (!(target instanceof HTMLElement)) return false;
   return !!target.closest("input, textarea, [contenteditable='true']");
@@ -26,11 +31,11 @@ export function CopyProtectionProvider({ children }: { children: ReactNode }) {
   const protectionActive = !routeExcluded && exemptCount === 0;
 
   useEffect(() => {
-    document.documentElement.classList.toggle("copy-protected", protectionActive);
+    document.documentElement.classList.toggle("copy-protected", protectionActive && !isAdminHost());
   }, [protectionActive]);
 
   useEffect(() => {
-    if (!protectionActive) return;
+    if (!protectionActive || isAdminHost()) return;
 
     const handleContextMenu = (e: MouseEvent) => {
       if (!isEditableTarget(e.target)) e.preventDefault();

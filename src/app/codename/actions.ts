@@ -1,7 +1,7 @@
 "use server";
 
 import { createAdminClient } from "@/lib/supabase/admin";
-import { getClientIp, checkRateLimit, recordFailure } from "@/lib/loginRateLimit";
+import { getClientIp, checkRateLimit, recordFailure, subjectOf, takeRateLimit } from "@/lib/loginRateLimit";
 import { CODENAME_LENGTH, currentRound } from "./content";
 import { HINTS } from "./hints";
 
@@ -62,8 +62,11 @@ export async function revealHint(index: number): Promise<string | null> {
 export async function checkExistingCodename(
   phoneInput: string
 ): Promise<{ exists: boolean; at: string | null }> {
-  const key = `codename:${await getClientIp()}`;
+  const ip = await getClientIp();
+  const key = `codename:${ip}`;
   if ((await checkRateLimit(key)).blocked) return { exists: false, at: null };
+  // 남의 번호를 넣어 응모 여부를 훑지 못하게 정상 요청도 센다(10분 30회).
+  if (!(await takeRateLimit("codename-check", subjectOf(ip), 30, 600))) return { exists: false, at: null };
 
   // 마감된 회차는 조회도 받지 않는다. 남의 번호를 넣어 "응모했는지" 를
   // 확인하는 용도로만 남게 된다.
@@ -97,11 +100,16 @@ export async function checkExistingCodename(
 }
 
 export async function submitCodename(input: SubmitInput): Promise<SubmitResult> {
-  const key = `codename:${await getClientIp()}`;
+  const ip = await getClientIp();
+  const key = `codename:${ip}`;
   const { blocked, retryAfterMs } = await checkRateLimit(key);
   if (blocked) {
     const minutes = Math.ceil(retryAfterMs / 60000);
     return { status: "error", message: `요청이 너무 많습니다. ${minutes}분 후 다시 시도해주세요.` };
+  }
+  // 정답을 여러 번호로 돌려 넣지 못하게 정상 제출도 센다(1시간 10회).
+  if (!(await takeRateLimit("codename-submit", subjectOf(ip), 10, 3600))) {
+    return { status: "error", message: "요청이 너무 많습니다. 잠시 후 다시 시도해주세요." };
   }
 
   // ⚠️ 마감. 화면이 폼을 안 그려도 이 액션은 그대로 호출할 수 있으므로

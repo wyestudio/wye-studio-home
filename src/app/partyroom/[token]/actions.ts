@@ -9,6 +9,7 @@ import { currentOwner, logoutOwner, requestOwnerOtp, verifyOwnerOtp } from "@/li
 import { deleteEvent, eventWindow, forOwner, loadEvents, loadLogs, loadRoomByOwnerToken, logsForOwner, newToken, saveEvent } from "@/lib/partyroom/server";
 import type { EventInput, NotifyScope } from "@/lib/partyroom/rules";
 import type { CalendarSaveResult } from "@/components/partyroom/PartyroomCalendar";
+import { UserFacingError, publicErrorMessage } from "@/lib/publicError";
 
 /**
  * 사장님 링크 화면의 서버 액션. 링크(token)로 파티룸을 찾고, 로그인(쿠키)으로 사장님 쪽 번호를 확인한 뒤에만 움직인다.
@@ -19,13 +20,13 @@ const AGAIN = "다시 로그인해주세요. 화면을 새로고침하면 인증
 
 async function ctx(token: string) {
   const room = await loadRoomByOwnerToken(token);
-  if (!room) throw new Error("링크가 만료되었거나 올바르지 않아요.");
+  if (!room) throw new UserFacingError("링크가 만료되었거나 올바르지 않아요.");
   const me = await currentOwner(room.id);
-  if (!me) throw new Error(AGAIN);
+  if (!me) throw new UserFacingError(AGAIN);
   return { room, me };
 }
 
-const fail = (err: unknown) => ({ error: err instanceof Error ? err.message : "잠시 뒤 다시 해주세요." });
+const fail = (err: unknown) => ({ error: publicErrorMessage(err, "잠시 뒤 다시 해주세요.", "partyroom") });
 
 async function ownerEvents(roomId: string) {
   const w = eventWindow();

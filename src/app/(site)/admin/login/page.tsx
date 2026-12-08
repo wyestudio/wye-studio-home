@@ -13,6 +13,7 @@ export default function AdminLoginPage() {
   const redirect = safeRedirectPath(searchParams.get("redirect"));
 
   const [password, setPassword] = useState("");
+  const [otp, setOtp] = useState("");
   const [error, setError] = useState("");
   const [isLoading, setIsLoading] = useState(false);
 
@@ -22,7 +23,7 @@ export default function AdminLoginPage() {
     setError("");
 
     try {
-      const result = await verifyAdminPassword(password);
+      const result = await verifyAdminPassword(password, otp);
       if (result.error) {
         setError(result.error);
       } else {
@@ -58,6 +59,26 @@ export default function AdminLoginPage() {
                 className="w-full px-3 py-2 border border-border rounded-md focus:outline-none focus:ring-2 focus:ring-glow disabled:opacity-50"
                 placeholder="비밀번호 입력"
               />
+            </div>
+
+            <div>
+              <label htmlFor="otp" className="block text-body-sm font-semibold mb-2">
+                인증 코드
+              </label>
+              <input
+                id="otp"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                maxLength={6}
+                value={otp}
+                onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))}
+                disabled={isLoading}
+                className="w-full px-3 py-2 border border-border rounded-md focus:outline-none focus:ring-2 focus:ring-glow disabled:opacity-50"
+                placeholder="OTP 앱의 6자리"
+              />
+              <p className="text-body-sm text-muted mt-1">
+                코드로 한 번 로그인한 브라우저는 30일 동안 비워 둬도 됩니다.
+              </p>
             </div>
 
             {error && <div className="text-body-sm text-red-500">{error}</div>}

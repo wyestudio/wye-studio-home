@@ -10,7 +10,7 @@ import {
   sendWaitlistPromotedSmsV2,
   buildSessionCancelledTextV2,
 } from "@/lib/smsV2";
-import { requireAdminAuth } from "@/lib/adminAuth";
+import { requireAdminAuth } from "@/lib/adminSession";
 import { sendSmsBulk, type BulkMessage } from "@/lib/smsBulk";
 import { writeAuditLog } from "@/lib/auditLog";
 import { sendRefundNeededSlackAlertV2, sendBulkRefundNeededSlackAlertV2 } from "@/lib/slackV2";
@@ -21,6 +21,7 @@ import { isEligibleBirthYearForMinAge } from "@/lib/eligibility";
 import { isValidPhoneDigits, phoneDigits } from "@/lib/phone";
 import { isValidKoreanName, isValidNickname, isValidExperienceRange, type ExperienceRange } from "@/lib/validation";
 import type { Application, Gender } from "@/types/domain";
+import { moneyAdjustError, moneyReasonLabel } from "@/lib/financeRevenue";
 
 async function getRepresentative(supabase: ReturnType<typeof createAdminClient>, applicationId: string) {
   const { data, error } = await supabase
@@ -391,7 +392,10 @@ export async function promoteWaitlistApplicant(applicationId: string, sessionId:
 
 // 취소된 신청의 환불이 실제로 처리된 뒤 어드민이 "환불 완료" 버튼으로
 // 기록만 남기는 용도. 별도 SMS는 없음(환불 안내는 취소 시점 문자4/7에 이미 포함됨).
-export async function markRefundCompleted(applicationId: string, sessionId: string) {
+//
+// refundAmountKrw — 실제로 돌려준 금액(2026-12-08 대표님, 재무). 화면이 규정 금액을 미리 채워 보내고,
+// 다를 때만 고친다. 매출 화면의 「취소 수입」 = 받은 금액 − 이 금액. 비워 보내면 규정으로 계산한다.
+export async function markRefundCompleted(applicationId: string, sessionId: string, refundAmountKrw?: number | null) {
   const cookieStore = await cookies();
   const adminCookie = cookieStore.get("admin_auth")?.value;
   await requireAdminAuth(adminCookie);
@@ -412,6 +416,32 @@ export async function markRefundCompleted(applicationId: string, sessionId: stri
     return { error: "취소된 신청만 환불 완료 처리할 수 있습니다." };
   }
 
+  if (refundAmountKrw != null) {
+    // 받은 금액 — 금액 조정이 있으면 그 금액, 없으면 예약 금액. 화면이 보낸 값을 믿지 않고 여기서 다시 읽는다.
+    const { data: money, error: moneyError } = await supabase
+      .from("application_money")
+      .select("received_krw")
+      .eq("application_id", applicationId)
+      .maybeSingle<{ received_krw: number | null }>();
+    if (moneyError) {
+      return { error: "금액 조정 조회 실패: " + moneyError.message };
+    }
+    const received = money?.received_krw ?? (application.amount_krw as number | null) ?? 0;
+    if (!Number.isInteger(refundAmountKrw) || refundAmountKrw < 0 || refundAmountKrw > received) {
+      return { error: `환불한 금액은 0원 ~ ${received.toLocaleString("ko-KR")}원(받은 금액) 사이로 넣어주세요.` };
+    }
+    // 금액을 먼저 적는다 — 실패했는데 「환불 완료」 만 찍히면 금액 없이 끝난 것처럼 보인다.
+    const { error: amountError } = await supabase
+      .from("application_money")
+      .upsert(
+        { application_id: applicationId, refund_amount_krw: refundAmountKrw, updated_at: new Date().toISOString() },
+        { onConflict: "application_id" }
+      );
+    if (amountError) {
+      return { error: "환불 금액 저장 실패: " + amountError.message };
+    }
+  }
+
   const { error: updateError } = await supabase
     .from("applications")
     .update({ refund_completed_at: new Date().toISOString() })
@@ -427,11 +457,12 @@ export async function markRefundCompleted(applicationId: string, sessionId: stri
     action: "application.refund_completed",
     targetType: "application",
     targetId: applicationId,
-    summary: `환불 완료 처리 (접수번호 ${application.confirmation_code})`,
-    detail: { session_id: sessionId, confirmation_code: application.confirmation_code },
+    summary: `환불 완료 처리 (접수번호 ${application.confirmation_code}${refundAmountKrw != null ? `, 환불 ${refundAmountKrw.toLocaleString("ko-KR")}원` : ""})`,
+    detail: { session_id: sessionId, confirmation_code: application.confirmation_code, refund_amount_krw: refundAmountKrw ?? null },
   });
 
   revalidateSession(sessionId);
+  revalidatePath("/admin/finance");
   return { success: true };
 }
 
@@ -726,13 +757,24 @@ export async function adminManualApply(
   depositorName: string,
   markPaid: boolean,
   notes: string | null,
-  attendees: ManualAttendeeInput[]
+  attendees: ManualAttendeeInput[],
+  /**
+   * 금액 조정(2026-12-08 대표님, 재무) — 협찬 · 지인 할인 손님을 등록하면서 바로 표시한다.
+   * 신청 함수(submit_application_v3)는 그대로 정가로 등록하고, 등록이 끝난 뒤 application_money 에 한 줄 적는다.
+   */
+  money?: { reason: string; receivedKrw: number; refundableKrw: number } | null
 ): Promise<{ error: string } | { success: true; confirmationCode: string; status: string }> {
   const cookieStore = await cookies();
   const adminCookie = cookieStore.get("admin_auth")?.value;
   await requireAdminAuth(adminCookie);
 
   const adminClient = createAdminClient();
+
+  // 금액 조정이 틀렸으면 신청을 만들기 전에 막는다 — 만든 뒤에 실패하면 정가로 잡힌 채 남는다.
+  if (money) {
+    const bad = moneyAdjustError({ reason: money.reason, receivedKrw: money.receivedKrw, refundableKrw: money.refundableKrw, note: "" });
+    if (bad) return { error: bad };
+  }
 
   const { data: session, error: sessError } = await adminClient
     .from("sessions")
@@ -844,18 +886,32 @@ export async function adminManualApply(
     }
   }
 
+  if (money) {
+    const { error: moneyError } = await adminClient.from("application_money").insert({
+      application_id: application.id,
+      reason: money.reason,
+      received_krw: money.receivedKrw,
+      refundable_krw: money.refundableKrw,
+    });
+    if (moneyError) {
+      return { error: `신청은 등록됐지만 금액 조정 저장에 실패했습니다(접수번호 ${application.confirmation_code}): ${moneyError.message}` };
+    }
+  }
+
   console.log(`[admin] 수동 등록됨: ${application.id} (${application.confirmation_code}), 안내 문자 발송 안 함`);
 
+  const moneyNote = money ? `, ${moneyReasonLabel(money.reason)} · 받은 ${money.receivedKrw.toLocaleString("ko-KR")}원` : "";
   await writeAuditLog({
     action: "application.manual_created",
     targetType: "application",
     targetId: application.id,
-    summary: `수동 등록 (접수번호 ${application.confirmation_code}${markPaid ? ", 입금 확인 표시" : ""})`,
+    summary: `수동 등록 (접수번호 ${application.confirmation_code}${markPaid ? ", 입금 확인 표시" : ""}${moneyNote})`,
     detail: {
       session_id: sessionId,
       confirmation_code: application.confirmation_code,
       headcount: attendees.length,
       marked_paid: markPaid,
+      money: money ?? null,
     },
   });
 
