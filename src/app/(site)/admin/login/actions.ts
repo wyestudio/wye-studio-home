@@ -4,6 +4,7 @@ import { secretEquals } from "@/lib/secretEquals";
 import { getClientIp, checkRateLimit, recordFailure, recordSuccess } from "@/lib/loginRateLimit";
 import { endAdminSession, startAdminSession, trustThisBrowser, trustedDeviceId } from "@/lib/adminSession";
 import { ADMIN_TRUST_DAYS } from "@/lib/adminAuth";
+import { closeFinance } from "@/lib/financeGuard";
 import { matchTotp } from "@/lib/totp";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { writeAuditLog } from "@/lib/auditLog";
@@ -88,5 +89,7 @@ export async function verifyAdminPassword(password: string, otp = "") {
 }
 
 export async function logoutAdmin() {
+  // 재무 잠금 쿠키는 이 로그인에 묶여 있어 로그아웃하면 어차피 통하지 않지만, 브라우저에 남겨 두지 않는다.
+  await closeFinance();
   await endAdminSession();
 }

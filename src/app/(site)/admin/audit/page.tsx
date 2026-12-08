@@ -29,7 +29,9 @@ type Kind = "application" | "session" | "group" | "marketing" | "content" | "sec
  * `Record<AuditAction, …>` 라서 auditLog.ts 에 작업을 더하면 여기에도 적어야 빌드가 된다 —
  * 이름 없이 영문 코드로 보이거나 어느 탭에도 안 나오는 기록이 생기지 않게 한다.
  */
-const ACTIONS: Record<AuditAction, { label: string; kind: Kind }> = {
+// 재무 기록(finance.*)은 이 화면에서 빼고, 재무 잠금 안 「기록 보기」 에서만 보인다(2026-12-08 대표님).
+type ShownAction = Exclude<AuditAction, `finance.${string}`>;
+const ACTIONS: Record<ShownAction, { label: string; kind: Kind }> = {
   "application.payment_confirmed": { label: "입금 확인", kind: "application" },
   "application.cancelled": { label: "신청 취소(문자 발송)", kind: "application" },
   "application.cancelled_silent": { label: "신청 취소(문자 없음)", kind: "application" },
@@ -125,7 +127,7 @@ const TABS: { key: "all" | Kind; label: string }[] = [
 ];
 
 const actionsOf = (kind: Kind): string[] =>
-  (Object.keys(ACTIONS) as AuditAction[]).filter((a) => ACTIONS[a].kind === kind);
+  (Object.keys(ACTIONS) as ShownAction[]).filter((a) => ACTIONS[a].kind === kind);
 
 /** 되돌리기 어렵거나 고객에게 문자가 나가는 액션은 눈에 띄게 한다. */
 const HEAVY = new Set([
@@ -175,7 +177,8 @@ export default async function AuditLogPage({ searchParams }: PageProps<"/admin/a
   const fromIso = from ? `${from}T00:00:00+09:00` : null;
   const toIso = to ? `${to}T23:59:59.999+09:00` : null;
   const listQuery = (k: "all" | Kind) => {
-    let q = supabase.from("audit_logs").select("*", { count: "exact" });
+    // 「전체」 에도 재무 기록은 넣지 않는다(잠금 안에서만 본다).
+    let q = supabase.from("audit_logs").select("*", { count: "exact" }).not("action", "like", "finance.%");
     if (k !== "all") q = q.in("action", actionsOf(k));
     if (fromIso) q = q.gte("created_at", fromIso);
     if (toIso) q = q.lte("created_at", toIso);
@@ -183,7 +186,7 @@ export default async function AuditLogPage({ searchParams }: PageProps<"/admin/a
   };
   // 다른 탭의 건수(같은 기간). 줄은 받지 않고 개수만 센다.
   const countQuery = (k: "all" | Kind) => {
-    let q = supabase.from("audit_logs").select("id", { count: "exact", head: true });
+    let q = supabase.from("audit_logs").select("id", { count: "exact", head: true }).not("action", "like", "finance.%");
     if (k !== "all") q = q.in("action", actionsOf(k));
     if (fromIso) q = q.gte("created_at", fromIso);
     if (toIso) q = q.lte("created_at", toIso);

@@ -28,6 +28,14 @@ function sign(payload: string): string {
   return createHmac("sha256", getHmacKey()).update(payload).digest("hex");
 }
 
+/**
+ * 다른 용도의 쿠키(재무 잠금 등)가 같은 키로 서명할 때 쓴다. scope 를 앞에 붙여 로그인 쿠키와 바꿔 쓸 수 없게 한다.
+ * ⚠️ scope 는 "login" · "trust" 가 아닌 새 이름을 쓴다(둘은 이 파일이 쓴다).
+ */
+export function signScoped(scope: string, payload: string): string {
+  return sign(`${scope}|${payload}`);
+}
+
 export function signAdminToken(sessionId: string, expiresAt: number): string {
   const payload = `${expiresAt}.${sessionId}`;
   return `${payload}.${sign(payload)}`;

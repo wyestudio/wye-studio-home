@@ -369,6 +369,8 @@ export type CheckKind =
 export type CheckItem = {
   kind: CheckKind;
   target: "application" | "group";
+  /** 어느 모드의 건인가 — 매출 현황의 모드 탭이 그 모드 것만 보여 준다(2026-12-08 대표님). 단체는 항상 group. */
+  mode: FinanceMode;
   id: string;
   /** 신청이면 그 회차. */
   sessionId: string | null;
@@ -415,7 +417,7 @@ export function summarizeRevenue(input: { apps: readonly AppInput[]; groups: rea
   for (const a of input.apps) {
     const date = kstDateOf(a.startAt);
     const r = appRevenue(a);
-    const base = { target: "application" as const, id: a.id, sessionId: a.sessionId, label: a.label, date };
+    const base = { target: "application" as const, mode: a.mode, id: a.id, sessionId: a.sessionId, label: a.label, date };
     if (r.kind === "cancel") {
       at(monthOf(date)).cancelIncome += r.cancelIncome;
       if (r.refundUnverified) checks.push({ ...base, kind: "refund_unverified", amount: r.received });
@@ -457,7 +459,7 @@ export function summarizeRevenue(input: { apps: readonly AppInput[]; groups: rea
     if (r.kind === "none") continue;
     // 취소하고 전액 돌려준 단체는 남는 돈이 없다 — 날짜가 없어도 확인할 것이 없다.
     if (r.kind === "cancel" && r.cancelIncome === 0) continue;
-    const base = { target: "group" as const, id: g.id, sessionId: null, label: g.label, date: g.date };
+    const base = { target: "group" as const, mode: "group" as const, id: g.id, sessionId: null, label: g.label, date: g.date };
     if (!g.date) {
       // 날짜가 없으면 어느 달에도 넣을 수 없다 — 조용히 빼지 않고 확인 목록에 올린다.
       checks.push({ ...base, kind: "no_date", amount: r.kind === "cancel" ? r.cancelIncome : r.total });
