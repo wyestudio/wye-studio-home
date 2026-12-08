@@ -24,9 +24,11 @@ import {
   savePayType,
   saveStudent,
   setBalancePaid,
+  setCardSettled,
   setDepositReturned,
   unconfirmDeposit,
 } from "../groupActions";
+import { cardInfo, percentLabel } from "@/lib/financeRevenue";
 import { ActionNote, useGroupAction } from "./GroupDetailClient";
 
 const won = (n: number) => `${n.toLocaleString("ko-KR")}원`;
@@ -53,6 +55,11 @@ export type MoneyTabProps = {
   required: { amount: number; full: boolean };
   daysLeft: number | null;
   refund: { deposit: number; amount: number; label: string; daysLeft: number | null };
+  /**
+   * 카드 정산(재무). 카드로 받는 확정 단체일 때만 온다.
+   * charged 는 통장 입금액을 적은 그때의 카드 결제액(안 적었으면 지금 계산값), chargedNow 는 지금 계산값.
+   */
+  card: { chargedNow: number; charged: number; settled: number | null; settledAt: string | null } | null;
   history: { id: number; summary: string; reason: string | null; actor: string; at: string }[];
 };
 
@@ -87,6 +94,7 @@ export function MoneyTab(p: MoneyTabProps) {
         <div className="flex flex-col gap-4">
           <PayBlock p={p} />
           <DepositBlock p={p} />
+          {p.card && <CardBlock p={p} card={p.card} />}
         </div>
       </div>
 
@@ -544,6 +552,102 @@ function PayBlock({ p }: { p: MoneyTabProps }) {
 }
 
 /** 예약금 입금 확인(= 예약 확정)과 잔금 확인. */
+/**
+ * 카드 정산(2026-12-08 대표님, 재무) — 카드사가 수수료를 떼고 통장에 넣어 준 금액을 적으면 수수료가 거꾸로 계산된다.
+ * 매출은 수수료를 떼기 전 금액(총 이용 금액) 그대로다. 수수료는 지출 쪽에서 쓴다.
+ */
+function CardBlock({ p, card }: { p: MoneyTabProps; card: NonNullable<MoneyTabProps["card"]> }) {
+  const { pending, note, run } = useGroupAction();
+  const [value, setValue] = useState(card.settled != null ? String(card.settled) : "");
+  const info = cardInfo(card.charged, card.settled);
+  const typed = /^\d{1,9}$/.test(value.trim()) ? Number(value.trim()) : null;
+  // 통장 입금액을 적은 뒤 총액이 바뀌었다 — 그때 저장한 카드 결제액과 지금 계산이 다르다.
+  const stale = card.settled != null && card.charged !== card.chargedNow;
+  // 같은 금액이라도 총액이 바뀐 뒤면 다시 저장할 수 있어야 카드 결제액이 맞춰진다.
+  const dirty = typed != null && (typed !== card.settled || stale);
+  // 저장하기 전에 수수료를 미리 보여 준다 — 오타(자릿수 실수)를 바로 알아챌 수 있다.
+  const preview = dirty && typed != null ? cardInfo(card.chargedNow, typed) : null;
+  return (
+    <AdminCard title="카드 정산">
+      <dl>
+        <Row label="카드로 결제한 금액" value={won(card.charged)} />
+        {info.settled != null && !info.over && (
+          <Row label="카드 수수료" value={`${won(info.fee ?? 0)} (${percentLabel(info.rate, 1)})`} />
+        )}
+      </dl>
+      <form
+        className="mt-3 flex flex-col gap-3"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (typed == null) return;
+          run(() => setCardSettled({ id: p.id, settledKrw: typed }));
+        }}
+      >
+        <AdminField
+          label="통장에 들어온 금액 (원)"
+          htmlFor="card-settled"
+          hint="카드사가 수수료를 떼고 넣어 준 금액입니다. 여러 번 나뉘어 들어왔으면 합계를 적습니다."
+        >
+          <input
+            id="card-settled"
+            type="number"
+            inputMode="numeric"
+            min={0}
+            value={value}
+            onChange={(e) => setValue(e.target.value)}
+            disabled={pending}
+            className={adminInputClass}
+          />
+        </AdminField>
+        {preview && (
+          <p className={`rounded-md bg-fill px-3 py-2 text-body-sm ${preview.over ? "text-danger" : "text-foreground"}`}>
+            {preview.over ? (
+              "카드로 결제한 금액보다 많습니다. 금액을 다시 확인해주세요."
+            ) : (
+              <>
+                저장하면 카드 수수료는{" "}
+                <strong className="font-semibold tabular-nums">
+                  {won(preview.fee ?? 0)} ({percentLabel(preview.rate, 1)})
+                </strong>
+                로 잡힙니다.
+              </>
+            )}
+          </p>
+        )}
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="submit" disabled={pending || !dirty} className={adminButtonClass("primary")}>
+            {pending ? "저장 중…" : "저장"}
+          </button>
+          {card.settled != null && (
+            <button
+              type="button"
+              disabled={pending}
+              onClick={() => run(() => setCardSettled({ id: p.id, settledKrw: null }), () => setValue(""))}
+              className={adminButtonClass("secondary")}
+            >
+              기록 삭제
+            </button>
+          )}
+          {card.settledAt && <span className="text-body-sm text-muted">적은 때: {card.settledAt}</span>}
+        </div>
+      </form>
+      {info.over && (
+        <p role="alert" className="mt-3 text-body-sm text-danger">
+          통장에 들어온 금액이 카드로 결제한 금액보다 많습니다. 금액을 다시 확인해주세요.
+        </p>
+      )}
+      {stale && (
+        <p className="mt-3 text-body-sm text-muted">
+          적은 뒤에 총액이 바뀌었습니다. 지금 계산으로는 카드 결제액이 {won(card.chargedNow)}입니다 — 통장 입금액을 다시 저장하면 맞춰집니다.
+        </p>
+      )}
+      <div className="mt-1">
+        <ActionNote note={note} />
+      </div>
+    </AdminCard>
+  );
+}
+
 function DepositBlock({ p }: { p: MoneyTabProps }) {
   const { pending, note, run } = useGroupAction();
   const paid = p.deposit.amount != null;

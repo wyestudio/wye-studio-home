@@ -29,6 +29,9 @@ export type AuditAction =
   | "application.manual_created"
   | "application.updated"
   | "application.phones_viewed"
+  // 재무 — 예약 금액과 실제 받은 돈이 다른 건(협찬 · 지인 할인)과 돌려준 예약금. 매출 계산이 이 값을 읽는다
+  | "application.money_set"
+  | "application.deposit_returned"
   // 회차
   | "session.deactivated"
   | "session.reminder_sent"

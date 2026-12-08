@@ -28,6 +28,11 @@ export const ADMIN_MENU: AdminMenuGroup[] = [
     ],
   },
   {
+    // 재무(2026-12-08 대표님) — 매출은 예약에서 계산한다. 지출 · 순이익은 다음 단계에 이 묶음에 더한다.
+    label: "재무",
+    items: [{ href: "/finance", label: "매출 현황" }],
+  },
+  {
     // 단체 예약에 쓰는 원본들 — 여기서 고치면 앞으로 만드는 것부터 적용된다.
     label: "단체 도구",
     items: [

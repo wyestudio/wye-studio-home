@@ -42,6 +42,8 @@ import {
 } from "@/lib/groupStage";
 import { ContactReveal, GroupNameEditor, HeadActions, MemoEditor } from "./GroupDetailClient";
 import { MoneyTab } from "./MoneyTab";
+import { loadGroupFinance } from "@/lib/financeGroup";
+import { cardChargeOf } from "@/lib/financeRevenue";
 import { MessagesTab, type FormLinkView, type MessageView } from "./MessagesTab";
 import { Checklist, OrganizerNameEditor, StageBackButton } from "./OverviewClient";
 import { ContactEditor, LeaderCard } from "./LeaderCard";
@@ -120,6 +122,18 @@ export default async function AdminGroupBookingDetailPage({
   const confirmed = isConfirmed(g);
   const payType = isPayType(g.pay_type) ? g.pay_type : "transfer";
   const deposit = g.deposit_amount ?? 0;
+  // 카드 정산(재무) — 금액 탭에서, 카드로 받는 확정 단체일 때만 읽는다.
+  const cardChargeNow = cardChargeOf(payType, s.total, g.deposit_amount);
+  const finance = tab === "money" && confirmed && !cancelled && cardChargeNow != null ? await loadGroupFinance(id) : null;
+  const cardView =
+    finance && cardChargeNow != null
+      ? {
+          chargedNow: cardChargeNow,
+          charged: finance.cardSettledKrw != null ? (finance.cardChargedKrw ?? cardChargeNow) : cardChargeNow,
+          settled: finance.cardSettledKrw,
+          settledAt: finance.cardSettledAt ? formatDateTimeFull(finance.cardSettledAt) : null,
+        }
+      : null;
   const refund = sch.date ? groupRefund({ depositPaid: deposit, eventDate: sch.date, today }) : null;
   const refundView = {
     deposit,
@@ -480,6 +494,7 @@ export default async function AdminGroupBookingDetailPage({
           required={required}
           daysLeft={left}
           refund={refundView}
+          card={cardView}
           history={history.map((h) => ({ id: h.id, summary: h.summary, reason: h.reason, actor: h.actor, at: formatDateTimeFull(h.created_at) }))}
         />
       ) : (

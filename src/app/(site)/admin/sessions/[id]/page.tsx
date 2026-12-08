@@ -4,7 +4,7 @@ import { loadSessionScriptView } from "@/lib/sessionScriptView";
 import { backLabel, safeBack, withBack } from "@/lib/adminBack";
 import { AdminBadge, AdminCard, AdminNotice, AdminTabs, adminButtonClass, type AdminTone } from "@/components/admin/ui";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { formatDateTimeFull, formatKrw } from "@/lib/format";
+import { formatDateTimeFull } from "@/lib/format";
 import { DeactivateSessionButton } from "./DeactivateSessionButton";
 import { SessionStatusToggle } from "@/components/admin/SessionStatusToggle";
 import { SendReminderButton } from "./SendReminderButton";
@@ -12,6 +12,9 @@ import { ManualApplyButton } from "./ManualApplyButton";
 import { ApplicationDetailDialog } from "./ApplicationDetailDialog";
 import { ApplicationActionMenu } from "./ApplicationActionMenu";
 import { RefundCompleteButton } from "./RefundCompleteButton";
+import { MoneyCell } from "./MoneyCell";
+import { isMoneyReason, receivedOf, ruleRefundKrw, type AppMoney } from "@/lib/financeRevenue";
+import { toRefundPolicy, type RefundPolicy } from "@/lib/refundPolicy";
 import { getInternalApplicationIds } from "@/lib/internalTraffic";
 import { getSessionStats } from "@/lib/sessions";
 import { formatHeadcountLine, countUnpaidConfirmed, type SessionDisplayRow } from "@/lib/sessionStatsFormat";
@@ -50,6 +53,10 @@ type App = {
   refund_account_holder: string | null;
   refund_completed_at: string | null;
   amount_krw: number | null;
+  /** 취소한 때 — 환불 규정 금액을 계산하는 데 쓴다. 2026-09-13 이전 취소분은 비어 있다. */
+  cancelled_at: string | null;
+  /** 금액 조정(application_money). 없으면 예약 금액이 그대로 받은 금액이다. */
+  money: AppMoney | null;
   is_internal: boolean;
 };
 
@@ -119,17 +126,32 @@ function AppCard({
   focused: boolean;
   app: App;
   atts: Att[];
-  session: { id: string; min_age: number | null };
+  session: { id: string; min_age: number | null; start_at: string; refundPolicy: RefundPolicy };
   /** 파티모드 확정 건 — 대기에서 올라온 건인지 보여 준다. */
   showPromoted: boolean;
 }) {
   const cancelled = app.status === "cancelled";
   const people = atts.length;
+  // 환불 완료 창에 미리 채울 금액 — 받은 금액과, 환불 규정대로 계산한 금액(재무).
+  const received = app.amount_krw != null || app.money?.receivedKrw != null ? receivedOf({ amountKrw: app.amount_krw ?? 0, money: app.money }) : null;
+  const ruleRefund = received != null ? ruleRefundKrw(received, session.start_at, app.cancelled_at, session.refundPolicy) : null;
   // 신청 건에 대한 것(인원 · 금액 · 입금자 …)과 사람에 대한 것(이름 · 성별 · 출생 · 전화)을
   // 칸을 나눠 적는다 — 가운데점으로 이어 붙이면 어디까지가 누구 정보인지 안 보였다(2026-10-30 대표님).
   const info: [string, React.ReactNode][] = [
     ["인원", `${people}명`],
-    ["금액", app.amount_krw != null ? formatKrw(app.amount_krw) : "-"],
+    [
+      "금액",
+      <MoneyCell
+        key="money"
+        applicationId={app.id}
+        sessionId={session.id}
+        amountKrw={app.amount_krw}
+        money={app.money}
+        editable={app.status !== "waiting"}
+        askRefund={cancelled && needsRefund(app) && received != null && received > 0}
+        ruleRefundKrw={ruleRefund}
+      />,
+    ],
     ["입금자", app.depositor_name || "-"],
     ["신청", formatDateTimeFull(app.created_at)],
   ];
@@ -181,7 +203,9 @@ function AppCard({
         <span className="ml-auto">
           {cancelled ? (
             needsRefund(app) &&
-            !app.refund_completed_at && <RefundCompleteButton applicationId={app.id} sessionId={session.id} />
+            !app.refund_completed_at && (
+              <RefundCompleteButton applicationId={app.id} sessionId={session.id} receivedKrw={received} ruleKrw={ruleRefund} />
+            )
           ) : (
             <ApplicationActionMenu
               applicationId={app.id}
@@ -339,12 +363,63 @@ export default async function AdminSessionDetailPage(props: {
 
   // 우리 기기에서 넣은 신청에 '테스트' 배지를 단다. 정원·명단에는 그대로 포함된다.
   const internalIds = await getInternalApplicationIds((applications ?? []).map((a) => a.id as string));
-  // 금액은 admin_application_view 에 없어 표에서 따로 읽는다.
-  const { data: amountRows } = await supabase.from("applications").select("id, amount_krw").eq("session_id", params.id);
-  const amountById = new Map(((amountRows ?? []) as { id: string; amount_krw: number | null }[]).map((r) => [r.id, r.amount_krw]));
+  // 금액 · 취소한 때는 admin_application_view 에 없어 표에서 따로 읽는다. 금액 조정 · 환불 규정도 같이(재무, 2026-12-08).
+  const appIds = (applications ?? []).map((a) => a.id as string);
+  const [amountRes, moneyRes, themeRes] = await Promise.all([
+    supabase.from("applications").select("id, amount_krw, cancelled_at").eq("session_id", params.id),
+    appIds.length > 0
+      ? supabase
+          .from("application_money")
+          .select("application_id, reason, received_krw, refundable_krw, returned_at, refund_amount_krw, note")
+          .in("application_id", appIds)
+      : Promise.resolve({ data: [], error: null }),
+    session.theme_id
+      ? supabase.from("themes").select("refund_policy").eq("id", session.theme_id).maybeSingle()
+      : Promise.resolve({ data: null, error: null }),
+  ]);
+  // 금액 조정을 못 읽었는데 「조정 없음」 으로 보여 주면 정가로 잘못 읽힌다 — 화면을 멈추고 알린다.
+  if (amountRes.error || moneyRes.error) {
+    return (
+      <div className="mx-auto w-full max-w-3xl p-4 md:p-6">
+        <p role="alert" className="text-body-sm text-danger">
+          신청 금액을 불러올 수 없습니다: {amountRes.error?.message || moneyRes.error?.message}
+        </p>
+      </div>
+    );
+  }
+  if (themeRes.error) console.error(`[admin] 테마 환불 규정 조회 실패: ${session.id}`, themeRes.error.message);
+  // 못 읽으면 standard — 더 엄격한 쪽이다(refundPolicy.ts). 환불 창의 추천 금액에만 쓰인다.
+  const refundPolicy = toRefundPolicy((themeRes.data as { refund_policy?: string } | null)?.refund_policy);
+  const amountById = new Map(
+    ((amountRes.data ?? []) as { id: string; amount_krw: number | null; cancelled_at: string | null }[]).map((r) => [r.id, r])
+  );
+  type MoneyDbRow = {
+    application_id: string;
+    reason: string | null;
+    received_krw: number | null;
+    refundable_krw: number;
+    returned_at: string | null;
+    refund_amount_krw: number | null;
+    note: string | null;
+  };
+  const moneyById = new Map<string, AppMoney>(
+    ((moneyRes.data ?? []) as MoneyDbRow[]).map((r) => [
+      r.application_id,
+      {
+        reason: isMoneyReason(r.reason) ? r.reason : null,
+        receivedKrw: r.received_krw,
+        refundableKrw: r.refundable_krw,
+        returnedAt: r.returned_at,
+        refundAmountKrw: r.refund_amount_krw,
+        note: r.note,
+      },
+    ])
+  );
   const allApplications: App[] = (applications ?? []).map((a) => ({
-    ...(a as Omit<App, "is_internal" | "amount_krw">),
-    amount_krw: amountById.get(a.id as string) ?? null,
+    ...(a as Omit<App, "is_internal" | "amount_krw" | "cancelled_at" | "money">),
+    amount_krw: amountById.get(a.id as string)?.amount_krw ?? null,
+    cancelled_at: amountById.get(a.id as string)?.cancelled_at ?? null,
+    money: moneyById.get(a.id as string) ?? null,
     is_internal: internalIds.has(a.id as string),
   }));
 
@@ -402,7 +477,14 @@ export default async function AdminSessionDetailPage(props: {
   const cards = (apps: App[], showPromoted = false) => (
     <ul className="flex flex-col gap-3">
       {apps.map((app) => (
-        <AppCard key={app.id} app={app} atts={attsOf(app.id)} session={session} showPromoted={showPromoted} focused={app.id === focusId} />
+        <AppCard
+          key={app.id}
+          app={app}
+          atts={attsOf(app.id)}
+          session={{ id: session.id, min_age: session.min_age, start_at: session.start_at, refundPolicy }}
+          showPromoted={showPromoted}
+          focused={app.id === focusId}
+        />
       ))}
     </ul>
   );
