@@ -113,7 +113,21 @@ export type AuditAction =
   | "admin.login"
   | "admin.session_revoked"
   | "admin.mfa_device_added"
-  | "admin.mfa_device_removed";
+  | "admin.mfa_device_removed"
+  // 재무(2026-12-08 대표님) — 잠금 열기 · 잠그기, 지출 입력 · 수정 · 지움 · 복구, 내역 반영(Claude · DB 함수), 엑셀 내려받기.
+  // ⚠️ 이 기록들은 /admin/audit 에서 빼고 잠금 안 「기록 보기」 에서만 보인다. 요약에 금액을 넣지 않는다.
+  | "finance.unlock"
+  | "finance.unlock_failed"
+  | "finance.lock"
+  | "finance.expense_created"
+  | "finance.expense_updated"
+  | "finance.expense_deleted"
+  | "finance.expense_restored"
+  | "finance.import"
+  | "finance.export";
+
+/** 재무 기록인가(/admin/audit 에서 빼고, 잠금 안 「기록 보기」 에서만 보인다). */
+export const isFinanceAction = (action: string): boolean => action.startsWith("finance.");
 
 export type AuditTargetType =
   | "application"
@@ -139,7 +153,8 @@ export type AuditTargetType =
   | "group_booking_closure"
   | "xmas_game"
   | "partyroom"
-  | "admin";
+  | "admin"
+  | "finance";
 
 /** 요청한 브라우저의 IP·UA. 공유 계정이라 이거라도 남겨야 구분이 된다. */
 async function requestContext(): Promise<{ ip: string | null; ua: string | null }> {
