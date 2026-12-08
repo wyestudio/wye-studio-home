@@ -30,6 +30,7 @@ export function backLabel(back: string): string {
   if (back.startsWith("/visitors/")) return "방문자";
   if (back.startsWith("/visitors")) return "방문 발자취";
   if (back.startsWith("/customers")) return "고객 목록";
+  if (back.startsWith("/finance")) return "매출 현황";
   // 예전 이름은 「대시보드」. 관리자 개편(2026-11-27)으로 메뉴 이름이 「홈」 이 됐다.
   return "홈";
 }
