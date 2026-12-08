@@ -28,10 +28,12 @@ export const ADMIN_MENU: AdminMenuGroup[] = [
     ],
   },
   {
-    // 재무(2026-12-08 대표님) — 매출은 예약에서 계산한다. 지출 관리는 재무 잠금(두 번째 비밀번호) 안이다. 순이익은 3단계에 더한다.
+    // 재무(2026-12-08 대표님) — 매출은 예약에서 계산한다. 지출 관리 · 순이익 · 회차당 비용은 재무 잠금(두 번째 비밀번호) 안이다.
+    // 재무 홈(/finance)은 잠금 상태에 따라 다르게 보인다 — 직원은 매출만, 열면 순이익까지(토스 식 재설계, 2026-12-08 대표님).
     label: "재무",
     items: [
-      { href: "/finance", label: "매출 현황" },
+      { href: "/finance", label: "재무 홈" },
+      { href: "/finance/revenue", label: "매출 현황" },
       { href: "/finance/expenses", label: "지출 관리" },
       { href: "/finance/profit", label: "순이익" },
       { href: "/finance/per-session", label: "회차당 비용" },
@@ -78,6 +80,8 @@ export const ADMIN_MENU: AdminMenuGroup[] = [
       { href: "/visitors", label: "방문 발자취" },
       // 단체 페이지를 본 사람을 견적서에서 어디까지 해 봤는지로 점수(2026-11-30 대표님)
       { href: "/leads", label: "유력 고객" },
+      // 단체가 어디서 들어와 신청 · 예약하는지 — 매체별 투자 판단 · 블로그 검색어(2026-12-08 대표님)
+      { href: "/channels", label: "단체 유입 경로" },
       { href: "/customers", label: "고객" },
       { href: "/analytics", label: "GA4 상세" },
     ],
@@ -111,7 +115,11 @@ export const ADMIN_QUICK: AdminMenuItem[] = [ADMIN_HOME, ...ADMIN_MENU[0].items]
 /** 지금 화면이 이 메뉴인가. 홈("/")은 정확히 같을 때만. rewrite 전 주소(/admin/…)도 받는다. */
 export function isAdminMenuActive(pathname: string, href: string): boolean {
   const p = pathname.replace(/^\/admin(?=\/|$)/, "") || "/";
-  return href === "/" ? p === "/" : p === href || p.startsWith(`${href}/`);
+  if (href === "/") return p === "/";
+  if (p === href) return true;
+  if (!p.startsWith(`${href}/`)) return false;
+  // 재무 홈(/finance) 아래에 매출 현황(/finance/revenue)이 있듯 메뉴가 겹치면, 더 긴 쪽만 켠다.
+  return !ADMIN_MENU.some((g) => g.items.some((i) => i.href !== href && i.href.startsWith(`${href}/`) && (p === i.href || p.startsWith(`${i.href}/`))));
 }
 
 /** 지금 화면이 속한 대분류 이름. 홈이거나 메뉴에 없는 화면이면 null. */

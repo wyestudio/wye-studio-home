@@ -1,44 +1,58 @@
-import { AdminPage } from "@/components/admin/ui";
-import { loadRevenueSummary, type RevenueData } from "@/lib/financeRevenueData";
-import { RevenueView } from "./RevenueView";
+import { FinPage, FinSection } from "@/components/admin/finance/ui";
+import { financeState } from "@/lib/financeGuard";
+import { loadRevenueSummary } from "@/lib/financeRevenueData";
+import { loadProfitData } from "@/lib/financeProfitData";
+import { monthOf } from "@/lib/financeRevenue";
+import { expenseCoverage, profitMonths } from "@/lib/financeProfit";
+import { importStatuses } from "@/lib/financeExpense";
+import { FinanceHome } from "./FinanceHome";
 
 export const dynamic = "force-dynamic";
 
+type HomeProps = React.ComponentProps<typeof FinanceHome>;
+
 /**
- * 재무 › 매출 현황(2026-12-08 대표님).
+ * 재무 홈(토스 식 재설계, 2026-12-08 대표님 — 「직원들이 볼 수 있는 게 매출밖에 없어서 접근성을 어떻게 해야 할지」).
  *
- * 탭 전체 → 단체 → 파티 → 노말(처음은 전체, 2026-12-08 대표님). 탭마다 그 모드의 금액 · 월별 추이 · 확인이 필요한 것.
- * 매출은 저장한 숫자가 아니라 예약에서 그때그때 계산한다(financeRevenue.ts) — 예약을 고치면 여기도 따라간다.
- *
- * ⚠️ 이 화면에는 지출 · 순이익 · 예상 부가세 · 수수료 합계를 싣지 않는다(관리자 누구나 보는 화면이라).
- * ⚠️ 기간을 바꿔도 서버를 다시 부르지 않는다 — 전체 달을 한 번 내려보내고 화면에서 고른다(wye-server-cost).
+ * 잠금 상태에 따라 두 모습이다(FinanceHome). 매출 현황은 /finance/revenue 로 옮겼다.
+ * ⚠️ 지출 · 순이익 숫자는 잠금이 열렸을 때만 읽는다(loadProfitData 는 그때만 부른다).
  */
-export default async function FinancePage({ searchParams }: PageProps<"/admin/finance">) {
-  const params = await searchParams;
-  const period = typeof params.p === "string" ? params.p : "";
-  // 모드 탭(전체 · 단체 · 파티 · 노말). 주소에 없으면 「전체」 — 화면(RevenueView)이 검증한다.
-  const mode = typeof params.m === "string" ? params.m : "";
-
-  // 못 읽은 것을 0원으로 보여 주면 「못 벌었다」 로 읽힌다 — 못 읽었다고 그대로 알린다.
-  let data: RevenueData | null = null;
-  let loadError: string | null = null;
+async function loadHome(): Promise<{ props: HomeProps } | { error: string }> {
   try {
-    data = await loadRevenueSummary();
+    const state = await financeState();
+    const revenue = await loadRevenueSummary();
+    let unlocked: HomeProps["unlocked"] = null;
+    if (state) {
+      const data = await loadProfitData();
+      const thisMonth = monthOf(data.today);
+      unlocked = {
+        expiresAt: state.expiresAt,
+        profit: profitMonths({ range: [thisMonth], months: data.months, expenses: data.expenses, cardFees: new Map(data.cardFees) })[0] ?? null,
+        coverage: expenseCoverage(data.imports, thisMonth, data.today),
+        stale: importStatuses(data.imports, data.today).filter((s) => s.stale && s.daysAgo != null),
+      };
+    }
+    return { props: { months: revenue.summary.months, checks: revenue.summary.checks, today: revenue.today, unlocked } };
   } catch (err) {
-    loadError = err instanceof Error ? err.message : String(err);
+    // 못 읽은 것을 0원으로 보여 주면 「못 벌었다」 로 읽힌다 — 못 읽었다고 그대로 알린다.
+    return { error: err instanceof Error ? err.message : String(err) };
   }
+}
 
-  return (
-    <AdminPage title="매출 현황" description="행사가 열린 날 기준입니다. 카드 수수료를 떼기 전 금액이고, 예약을 고치면 여기 숫자도 따라 바뀝니다.">
-      {loadError || !data ? (
-        <div role="alert" className="rounded-xl border border-danger bg-danger-soft p-6">
-          <p className="text-body font-semibold text-danger">매출 자료를 불러오지 못했습니다.</p>
-          <p className="mt-1 text-body-sm text-foreground">{loadError}</p>
+export default async function FinanceHomePage() {
+  const loaded = await loadHome();
+  if ("error" in loaded) {
+    return (
+      <FinPage title="재무">
+        <FinSection tone="warn">
+          <p role="alert" className="text-body font-semibold text-danger">
+            재무 자료를 불러오지 못했습니다.
+          </p>
+          <p className="mt-1 text-body-sm text-foreground">{loaded.error}</p>
           <p className="mt-3 text-body-sm text-foreground">0원이 아니라 「못 읽은 것」 입니다. 잠시 뒤 새로 고쳐도 같으면 알려주세요.</p>
-        </div>
-      ) : (
-        <RevenueView months={data.summary.months} checks={data.summary.checks} today={data.today} initialPeriod={period} initialMode={mode} />
-      )}
-    </AdminPage>
-  );
+        </FinSection>
+      </FinPage>
+    );
+  }
+  return <FinanceHome {...loaded.props} />;
 }
