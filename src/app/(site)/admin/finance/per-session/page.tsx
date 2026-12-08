@@ -1,4 +1,4 @@
-import { AdminPage } from "@/components/admin/ui";
+import { FinPage, FinSection } from "@/components/admin/finance/ui";
 import { requireFinancePage } from "@/lib/financeGuard";
 import { loadPerSessionData, type PerSessionData } from "@/lib/financeProfitData";
 import { LockNowButton } from "../expenses/LockNowButton";
@@ -7,10 +7,10 @@ import { PerSessionView } from "./PerSessionView";
 export const dynamic = "force-dynamic";
 
 /**
- * 재무 › 회차당 비용(재무 3단계, 2026-12-08 대표님 1 ~ 4차 답). **재무 잠금 안.**
+ * 재무 › 회차당 비용(재무 3단계, 2026-12-08 대표님 1 ~ 4차 답 · 토스 식 재설계). **재무 잠금 안.**
  *
  * 소모품 · 대관료 · 광고비를 실제로 돌린 회차에 나눠 붙인 추정값. 소모품은 인원수로, 대관료 · 광고비는 회차 수로.
- * 「분류마다 어느 모드가 쓰나」 는 한 번만 체크해 둔다(finance_cost_shares).
+ * 「분류마다 어느 모드가 쓰나」 는 바텀 시트에서 한 번만 체크해 둔다(finance_cost_shares).
  * ⚠️ 달 · 기준을 바꿔도 서버를 다시 부르지 않는다 — 전체를 한 번 내려보내고 화면에서 계산한다(wye-server-cost).
  */
 export default async function FinancePerSessionPage({ searchParams }: PageProps<"/admin/finance/per-session">) {
@@ -29,20 +29,18 @@ export default async function FinancePerSessionPage({ searchParams }: PageProps<
   }
 
   return (
-    <AdminPage
-      title="회차당 비용 (추정)"
-      description="소모품 · 대관료 · 광고비를 실제로 돌린 회차에 나눠 붙입니다. 소모품은 인원수로, 대관료 · 광고비는 회차 수로 나눕니다."
-      action={<LockNowButton expiresAt={state.expiresAt} backTo={back} />}
-    >
+    <FinPage title="회차당 비용" back={{ href: "/finance", label: "재무" }} aside={<LockNowButton expiresAt={state.expiresAt} backTo={back} />}>
       {loadError || !data ? (
-        <div role="alert" className="rounded-xl border border-danger bg-danger-soft p-6">
-          <p className="text-body font-semibold text-danger">회차당 비용 자료를 불러오지 못했습니다.</p>
+        <FinSection tone="warn">
+          <p role="alert" className="text-body font-semibold text-danger">
+            회차당 비용 자료를 불러오지 못했습니다.
+          </p>
           <p className="mt-1 text-body-sm text-foreground">{loadError}</p>
           <p className="mt-3 text-body-sm text-foreground">0원이 아니라 「못 읽은 것」 입니다. 잠시 뒤 새로 고쳐도 같으면 알려주세요.</p>
-        </div>
+        </FinSection>
       ) : (
         <PerSessionView events={data.events} expenses={data.expenses} shares={data.shares} today={data.today} initialMonth={month} initialBasis={basis} />
       )}
-    </AdminPage>
+    </FinPage>
   );
 }
