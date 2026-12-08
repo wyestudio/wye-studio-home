@@ -23,7 +23,8 @@ import {
   type ModeStat,
   type MonthStat,
 } from "@/lib/financeRevenue";
-import { saveMissingGroupTotals } from "./actions";
+import { downloadCsv } from "@/lib/csv";
+import { exportRevenueCsv, saveMissingGroupTotals } from "./actions";
 
 /**
  * 매출 현황 — 화면(2026-12-08 대표님).
@@ -162,6 +163,17 @@ export function RevenueView({
   const shownChecks = tab === "all" ? checks : checks.filter((c) => c.mode === tab);
   const tabLabel = TABS.find((t) => t.key === tab)?.label ?? "전체";
 
+  // 엑셀(재무 3단계) — 고른 기간의 달별 · 모드별 매출. 서버가 다시 계산해 내려준다.
+  const [exporting, startExport] = useTransition();
+  const [exportNote, setExportNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const exportCsv = () =>
+    startExport(async () => {
+      const res = await exportRevenueCsv(period === "year" ? year : period);
+      if ("error" in res) return setExportNote({ ok: false, text: res.error });
+      downloadCsv(res.filename, res.csv);
+      setExportNote({ ok: true, text: "엑셀 파일을 내려받았습니다." });
+    });
+
   return (
     <div className="flex flex-col gap-4">
       {/* ── 기간 ── 월을 고르거나 올해 · 전체 */}
@@ -189,6 +201,16 @@ export function RevenueView({
         <button type="button" aria-pressed={period === "all"} onClick={() => setPeriod("all")} className={adminButtonClass(period === "all" ? "primary" : "secondary")}>
           전체
         </button>
+        <span className="ml-auto flex flex-wrap items-center gap-2">
+          {exportNote && (
+            <span role={exportNote.ok ? "status" : "alert"} className={`text-body-sm ${exportNote.ok ? "text-confirm" : "text-danger"}`}>
+              {exportNote.text}
+            </span>
+          )}
+          <button type="button" onClick={exportCsv} disabled={exporting} className={adminButtonClass("secondary")}>
+            {exporting ? "만드는 중…" : "엑셀 내려받기"}
+          </button>
+        </span>
       </div>
 
       {/* ── 모드 탭 ── 전체 → 단체 → 파티 → 노말 */}

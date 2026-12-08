@@ -20,6 +20,7 @@ const LABEL: Record<string, string> = {
   "finance.expense_restored": "지출 복구",
   "finance.import": "내역 반영(Claude)",
   "finance.export": "엑셀 내려받기",
+  "finance.cost_shares_updated": "회차당 비용 체크표 저장",
 };
 
 type Row = { id: number; actor_name: string; action: string; summary: string | null; detail: Record<string, unknown> | null; created_at: string };
