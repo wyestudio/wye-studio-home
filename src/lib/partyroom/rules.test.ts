@@ -3,7 +3,9 @@ import { closureSlots, overlapsBusy } from "@/lib/groupPricing";
 import { test } from "node:test";
 import {
   CLOSURE_BUFFER_MS,
+  GCAL_KINDS,
   gcalEventBody,
+  gcalHolds,
   ownerClosureOf,
   ownerClosureRow,
   MINUTE,
@@ -327,4 +329,12 @@ test("구글 캘린더 본문 — 메모 없이 누가 · 상태 · 시간, id �
   assert.equal(body.end.dateTime, new Date(fromKst("2026-12-21", "23:00")).toISOString());
   assert.ok(!body.description.includes("비밀") && !body.description.includes("우리끼리"));
   assert.equal(gcalEventBody({ ...e, side: "us", status: "confirmed" }, "어바웃모브").summary, "[파티룸] 우주이스케이프 확정");
+});
+
+test("구글 캘린더 두 가지 — 전체는 양쪽 다, 「우리 일정만」 은 사장님 쪽 일정을 넣지 않는다", () => {
+  assert.deepEqual([...GCAL_KINDS], ["all", "us"]);
+  assert.equal(gcalHolds("all", "us"), true);
+  assert.equal(gcalHolds("all", "owner"), true);
+  assert.equal(gcalHolds("us", "us"), true);
+  assert.equal(gcalHolds("us", "owner"), false);
 });
