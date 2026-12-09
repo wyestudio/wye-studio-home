@@ -100,7 +100,13 @@ export const NAMETAG_MODES: { code: NametagMode; label: string; desc: string }[]
 ];
 export const isNametagMode = (v: string): v is NametagMode => v === "beginner" || v === "experienced";
 
-/** 색 이름과 그 색의 상한(방수). 명찰 제작기(강아지_명찰_제작기.html)의 기준과 같아야 한다. */
+/**
+ * 색 이름과 그 색의 상한(방수). ⚠️ 구간을 바꾸면 같은 표를 따로 가진 두 곳도 함께 바꾼다
+ *   ← 이 파일만 바꿔 명찰 제작기 색이 옛 구간으로 나간 적이 있다.
+ *   1. 명찰 제작기 HTML 의 `EXPERIENCE_RULES` — Supabase 비공개 버킷 admin-tools/nametag-maker.html(테스트 · 운영 각각).
+ *      받아서 그 한 줄만 고치고 scripts/admin-tools/upload-admin-tool.mjs 로 다시 올린다
+ *   2. BAR-O(wye-studio-webapp) client/src/lib/nametag.js
+ */
 export const NAMETAG_COLORS = ["흰색", "베이지색", "갈색", "연회색", "검회색"] as const;
 const LIMITS: Record<NametagMode, readonly number[]> = {
   experienced: [50, 100, 200, 500, Infinity],
