@@ -136,7 +136,7 @@ async function LinkTab({
         ownerContactCount={ownerContactCount}
         ownerDeviceCount={count ?? 0}
       />
-      <GoogleCard roomId={room.id} status={await googleStatus(room.id)} />
+      <GoogleCard roomId={room.id} ownerLabel={room.ownerLabel} status={await googleStatus(room.id)} />
       <CreateRoomForm compact />
     </div>
   );

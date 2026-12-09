@@ -562,6 +562,19 @@ export function ownerClosureRow(e: Shape, trimMinutes = 0): { date: string; time
  */
 export const gcalEventId = (eventId: string) => eventId.replace(/-/g, "").toLowerCase();
 
+/**
+ * 파티룸 하나에 구글 캘린더가 두 가지다(2026-12-09 대표님 — 팀원마다 보고 싶은 범위가 다르다).
+ *   all  양쪽 일정 전부(가예약 포함). 처음부터 있던 캘린더
+ *   us   우리 일정만(가예약 포함). 사장님 쪽 일정은 한 번도 넣지 않는다
+ * 일정 본문 · id 는 두 캘린더가 같다(gcalEventBody).
+ */
+export type GcalKind = "all" | "us";
+export const GCAL_KINDS: readonly GcalKind[] = ["all", "us"];
+export const GCAL_KIND_LABEL: Record<GcalKind, string> = { all: "전체 일정", us: "우리 일정만" };
+
+/** 이 일정이 그 캘린더에 들어가는가. */
+export const gcalHolds = (kind: GcalKind, side: PartyroomSide) => kind === "all" || side === "us";
+
 export function gcalEventBody(e: PartyroomEvent, ownerLabel: string) {
   const b = blockOf(e);
   return {
