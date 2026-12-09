@@ -3,6 +3,7 @@ import { revalidateTag } from "next/cache";
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { RANKINGS_TAG } from "@/lib/themes";
+import { cleanBaroRunTeams, parseSealedAt } from "@/lib/baroGroupResult";
 import { RANKING_GRADES, type RankingGrade } from "@/types/catalog";
 
 export const dynamic = "force-dynamic";
@@ -19,6 +20,10 @@ export const dynamic = "force-dynamic";
  *    실패하면 다시 보내므로 그렇게 돼야 한다.
  * ⚠️ hidden 은 보내지도 덮어쓰지도 않는다 — 어드민에서 숨긴 기록이 다시 보내질 때
  *    되살아나면 안 된다.
+ * ⚠️ 문제별 기록(푼 순서 · 힌트 · 정답 보기와 그 시각)은 theme_rankings 가 아니라 baro_runs 에 둔다
+ *    ← theme_rankings 는 공개 화면이 모든 칸을 읽는다. 두 표는 run_id 로 잇는다.
+ *    sealedAt 을 보내 오면 늦게 도착한 옛 전송(더 이른 sealedAt)은 저장하지 않고 성공으로 답한다.
+ * ⚠️ 모르는 칸은 무시한다. 4xx 는 다시 보내도 같은 답이라 BAR-O 가 그 결과를 버린다.
  */
 
 /**
@@ -63,7 +68,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ ok: false, error: "인증 실패" }, { status: 401 });
   }
 
-  let body: { runId?: unknown; playMode?: unknown; date?: unknown; teams?: unknown };
+  let body: { runId?: unknown; playMode?: unknown; date?: unknown; startTime?: unknown; sealedAt?: unknown; teams?: unknown };
   try {
     body = await request.json();
   } catch {
@@ -74,6 +79,8 @@ export async function POST(request: NextRequest) {
   const playMode = body.playMode === "normal" ? "normal" : body.playMode === "party" ? "party" : null;
   const date = typeof body.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(body.date) ? body.date : null;
   const teams = Array.isArray(body.teams) ? (body.teams as TeamIn[]) : null;
+  const startTime = typeof body.startTime === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(body.startTime) ? body.startTime : null;
+  const sealedAt = parseSealedAt(body.sealedAt);
   if (!runId || runId.length > 64 || !playMode || !date || !teams) {
     return NextResponse.json({ ok: false, error: "runId · playMode · date · teams 가 필요합니다." }, { status: 400 });
   }
@@ -92,6 +99,7 @@ export async function POST(request: NextRequest) {
   }
 
   const rows = [];
+  const runTeams = [];
   for (const t of teams) {
     const name = typeof t?.name === "string" ? t.name.trim().slice(0, 30) : "";
     const seat = typeof t?.seat === "string" ? t.seat.trim().slice(0, 8) : "";
@@ -101,19 +109,48 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ ok: false, error: `팀 기록 형식이 맞지 않습니다 (${seat || "?"}).` }, { status: 400 });
     }
     const remaining = Number(t?.remainingSec);
+    const remainingSec = t?.remainingSec == null || !Number.isFinite(remaining) || remaining < 0 ? null : Math.round(remaining);
+    runTeams.push({ raw: t, seat, name, points, grade, remainingSec, hintFree: t?.hintFree === true });
     rows.push({
       theme_id: theme.id,
       played_on: date,
       team_name: name,
       points,
-      remaining_sec: t?.remainingSec == null || !Number.isFinite(remaining) || remaining < 0 ? null : Math.round(remaining),
+      remaining_sec: remainingSec,
       grade,
       group_size: playMode === "normal" ? sizeGroup(Number(t?.headcount) || 0) : null,
       hint_free: t?.hintFree === true,
       source: "baro" as const,
       external_ref: `${runId}:${seat}`,
+      run_id: runId,
       updated_at: new Date().toISOString(),
     });
+  }
+
+  // 회차 기록(문제별) — 늦게 도착한 옛 전송이면 순위표도 건드리지 않는다.
+  const { data: prev, error: pErr } = await supabase.from("baro_runs").select("sealed_at").eq("run_id", runId).maybeSingle();
+  if (pErr) {
+    console.error("[baro-result] 기존 회차 조회 실패", pErr.message);
+    return NextResponse.json({ ok: false, error: "저장 실패" }, { status: 500 });
+  }
+  if (prev?.sealed_at && sealedAt && new Date(prev.sealed_at as string).getTime() > new Date(sealedAt).getTime()) {
+    return NextResponse.json({ ok: true, saved: 0, reason: "더 새 기록이 이미 있습니다." });
+  }
+  const { error: runErr } = await supabase.from("baro_runs").upsert(
+    {
+      run_id: runId,
+      play_mode: playMode,
+      played_on: date,
+      start_time: startTime,
+      sealed_at: sealedAt,
+      payload: { teams: cleanBaroRunTeams(runTeams) },
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: "run_id" }
+  );
+  if (runErr) {
+    console.error("[baro-result] 회차 저장 실패", runErr.message);
+    return NextResponse.json({ ok: false, error: "저장 실패" }, { status: 500 });
   }
 
   if (rows.length > 0) {
