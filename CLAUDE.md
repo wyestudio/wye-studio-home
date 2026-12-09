@@ -93,6 +93,7 @@
 | 공개 `page.tsx`(`force-dynamic`), 클라이언트의 `router.replace`·`router.push`·`router.refresh`·`<Link>`, `src/app/api/cron/**`, `opengraph-image.tsx`, `src/proxy.ts` | `wye-server-cost` ← 서버가 쓸데없이 돌면 무료 한도를 넘겨 사이트가 멈춘다 |
 | 글자 크기·간격·투명도·굵기·둥글기·폭을 바꾼다. "좀 작게·넓혀줘·연하게" 요청, `className` 의 `text-`·`p-`·`gap-`·`rounded-`·`max-w-`, 대괄호 수치(`text-[13px]`) — **어드민 포함** | `wye-design-system` |
 | `is_theme_participation_blocked()`, `admin_update_application()`, `check_active_applications_v2()`, `reparticipation_allowances` 표 — 같은 테마 재참여 판정 | `docs/06-decisions.md` D-02 ← 판정이 네 경로(고객 제출·화면 사전안내·어드민 등록·어드민 수정)에 걸쳐 있다. 한 곳만 고치면 "화면엔 안 된다는데 신청은 되는" 상태가 된다 |
+| `"use server"` 파일, `src/app/api/**`, 고객이 입력하는 새 폼, 어드민 새 메뉴, 마이그레이션의 `create function`·`create table`, 쿠키·서명·비밀값 — **새 기능을 만들 때** | `wye-security` ← 공개 키로 함수를 직접, 횟수 제한 없이 부를 수 있던 구멍이 있었다 |
 | **`CLAUDE.md`, `.claude/skills/**`, `docs/` 의 규칙 문서를 고친다** | `~/.claude/CLAUDE.md` 의 「규칙·문서를 고칠 때」 여섯 절 |
 
 # 더 볼 곳
