@@ -138,6 +138,10 @@ export default function XmasGame() {
   */
   const [nick, setNick] = useState(savedNickname);
   const [nickError, setNickError] = useState("");
+  // 서버에서 판을 못 받아 1라운드를 시작하지 못했다 — 게임 방법 화면의 「게임 시작」 위에 띄운다
+  const [startError, setStartError] = useState("");
+  // 몇 번째로 누른 「게임 시작」 인가 — 늦게 온 앞 판의 응답이 새 판에 끼어들지 않게 한다
+  const startToken = useRef(0);
   const nickInput = useRef<HTMLInputElement>(null);
   const nickRef = useRef(nick);
   useEffect(() => {
@@ -305,9 +309,15 @@ export default function XmasGame() {
     game.setEventHandler((e: GameEvent) => {
       if (e.type === "start") {
         // 판 번호와 서버가 정한 문 패 — 문 패는 카운트다운 동안 엔진에 넘긴다(점수를 서버가 다시 센다)
+        // 문 패가 올 때까지 엔진이 START! 앞에서 기다린다(loading). 두 번 해도 못 받으면 시작하지 않고 알린다
+        const token = ++startToken.current;
+        setStartError("");
         run.current = startRun(origin).then((started) => {
-          if (started) game.setDecks(started.decks);
-          return started?.id ?? null;
+          const phase = game.getView().phase;
+          if (token !== startToken.current || (phase !== "countdown" && phase !== "loading")) return null;
+          if (started && game.setDecks(started.decks)) return started.id;
+          if (game.startFailed()) setStartError("연결이 불안정해요. 잠시 후 다시 시작해 주세요.");
+          return null;
         });
         submitted.current = null;
         setRecorded("pending");
@@ -715,6 +725,11 @@ export default function XmasGame() {
               <h2 className={`${s.cardTitle} ${s.display}`}>내 기록</h2>
               <RankBlock board={home} failed={false} before={null} showTop onRegister={register} />
               <div className={s.next}>
+                {startError && (
+                  <p role="alert" className={`${s.warn} text-body-sm font-semibold`}>
+                    {startError}
+                  </p>
+                )}
                 <button type="button" className={`${s.btn} ${s.btnBig}`} onClick={game.begin}>
                   게임 시작
                 </button>
@@ -835,6 +850,11 @@ export default function XmasGame() {
                   )}
                 </div>
               )}
+              {startError && (
+                <p role="alert" className={`${s.warn} text-body-sm font-semibold`}>
+                  {startError}
+                </p>
+              )}
               {/* 자동으로 초점을 주지 않는다 — 창이 뜨자마자 누르지도 않은 버튼에 테두리가 둘러져 있으면 고장처럼 보인다 */}
               <button type="button" className={`${s.btn} ${s.btnBig}`} onClick={home?.me ? game.begin : beginWithNick}>
                 게임 시작
@@ -852,6 +872,8 @@ export default function XmasGame() {
               {view.counter}
             </div>
           )}
+
+          {view.phase === "loading" && <Hiding />}
 
           {view.phase === "fail" && (
             <section className={s.card}>
@@ -1070,6 +1092,30 @@ const Tile = memo(function Tile({
  * 콤보 — 2부터 판 위에 뜬다. 오를 때마다 다시 튀고(key), 5 · 10 · 20 에서 색이 달아오르며 한마디가 붙는다.
  * 끊기면 방금까지의 숫자가 회색으로 떨어지며 사라진다.
  */
+/**
+ * 1라운드 START! 직전, 서버 문 패를 기다리는 동안 — 「산타가 숨는 중…」 처럼 문 뒤에 숨는 캐릭터를 바꿔 가며 보여 준다
+ * (2026-12-09 대표님 — 기다리는 티가 나지 않게). 같은 캐릭터가 두 번 연달아 나오지 않는다.
+ */
+const HIDERS = [
+  { svg: SANTA, text: "산타가 숨는 중…" },
+  { svg: RUDOLPH, text: "루돌프가 숨는 중…" },
+  { svg: SNOWMAN, text: "눈사람이 숨는 중…" },
+];
+function Hiding() {
+  const [at, setAt] = useState(() => Math.floor(Math.random() * HIDERS.length));
+  useEffect(() => {
+    const id = setInterval(() => setAt((i) => (i + 1 + Math.floor(Math.random() * (HIDERS.length - 1))) % HIDERS.length), 1200);
+    return () => clearInterval(id);
+  }, []);
+  const hider = HIDERS[at];
+  return (
+    <div key={at} className={s.hiding} role="status">
+      <span aria-hidden dangerouslySetInnerHTML={{ __html: hider.svg }} />
+      <p className={`${s.display} text-h2`}>{hider.text}</p>
+    </div>
+  );
+}
+
 function ComboBadge({ combo, seq }: { combo: number; seq: number }) {
   const [last, setLast] = useState({ combo: 0, broke: 0 });
   if (combo !== last.combo) setLast({ combo, broke: combo === 0 ? last.combo : 0 });
