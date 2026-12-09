@@ -2,7 +2,9 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { adminButtonClass } from "@/components/admin/ui";
-import { openNametagMaker, saveNametagState, type NametagOpen } from "../groupActions";
+import { openNametagMaker, saveNametagState } from "@/app/(site)/admin/group-bookings/groupActions";
+import { openSessionNametagMaker, saveSessionNametagState } from "@/app/(site)/admin/sessions/[id]/nametagActions";
+import type { NametagOpen } from "@/lib/groupNametag";
 
 /**
  * 명찰 제작기 — 화면 가득 여는 창(관리자 개편 docs/02 9장).
@@ -15,8 +17,22 @@ import { openNametagMaker, saveNametagState, type NametagOpen } from "../groupAc
  * 주고받는 것은 메시지뿐이고, 내용은 닉네임 · 방수 · 글자 위치/크기뿐이다(이름 · 연락처는 넘기지 않는다).
  * 받는 쪽은 그 틀이 보낸 메시지인지(event.source) 확인한다.
  *
- * 고친 내용은 「고친 내용 저장」 을 누르거나 창을 닫을 때 단체별로 저장된다. 설문 원본은 바뀌지 않는다.
+ * 고친 내용은 「고친 내용 저장」 을 누르거나 창을 닫을 때 단체(또는 회차)별로 저장된다. 설문 · 신청 원본은 바뀌지 않는다.
+ *
+ * 쓰는 곳: 단체 상세 › 참가자 탭(kind="group", 명단 = 설문 응답) · 파티모드 회차 상세(kind="session", 명단 = 확정 신청자).
  */
+
+const SOURCES = {
+  group: { open: openNametagMaker, save: saveNametagState, label: "설문", newcomer: "응답", loaded: (n: number) => `설문 ${n}명의 닉네임과 방수를 넣었어요.` },
+  session: {
+    open: openSessionNametagMaker,
+    save: saveSessionNametagState,
+    label: "신청",
+    newcomer: "확정 신청자",
+    loaded: (n: number) => `확정 신청자 ${n}명을 넣었어요(닉네임이 없으면 이름). 방수는 신청 때 고른 구간의 가운데 값이에요.`,
+  },
+} as const;
+export type NametagSourceKind = keyof typeof SOURCES;
 
 const CACHE_NAME = "wye-admin-tools";
 
@@ -50,7 +66,8 @@ async function loadMakerFile(url: string, version: string, onProgress: (text: st
 
 type Phase = "idle" | "loading" | "ready" | "error";
 
-export function NametagMaker({ id, disabled }: { id: string; disabled?: boolean }) {
+export function NametagMaker({ id, kind = "group", disabled }: { id: string; kind?: NametagSourceKind; disabled?: boolean }) {
+  const source = SOURCES[kind];
   const [isOpen, setIsOpen] = useState(false);
   const [phase, setPhase] = useState<Phase>("idle");
   const [status, setStatus] = useState("");
@@ -110,7 +127,7 @@ export function NametagMaker({ id, disabled }: { id: string; disabled?: boolean 
       setPhase("loading");
       setNote(null);
       setStatus("명단을 불러오는 중…");
-      const data = await openNametagMaker({ id, fresh });
+      const data = await source.open({ id, fresh });
       if ("error" in data) {
         setPhase("error");
         setStatus(data.error);
@@ -133,7 +150,7 @@ export function NametagMaker({ id, disabled }: { id: string; disabled?: boolean 
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [id, src]
+    [id, src, kind]
   );
 
   /** 제작기에게 지금 상태를 달라고 한다. 2초 안에 답이 없으면 null. */
@@ -156,7 +173,7 @@ export function NametagMaker({ id, disabled }: { id: string; disabled?: boolean 
       setNote({ ok: false, text: "제작기에서 내용을 받지 못했습니다. 잠시 뒤 다시 눌러주세요." });
       return false;
     }
-    const res = await saveNametagState({ id, state });
+    const res = await source.save({ id, state });
     setBusy(false);
     if ("error" in res) {
       setNote({ ok: false, text: `저장하지 못했습니다 — ${res.error}` });
@@ -188,7 +205,7 @@ export function NametagMaker({ id, disabled }: { id: string; disabled?: boolean 
   };
 
   const refill = () => {
-    if (!window.confirm("설문 명단으로 다시 채울까요? 여기서 고친 닉네임 · 글자 크기 · 위치는 사라집니다.")) return;
+    if (!window.confirm(`${source.label} 명단으로 다시 채울까요? 여기서 고친 닉네임 · 글자 크기 · 위치는 사라집니다.`)) return;
     void load(true);
   };
 
@@ -209,8 +226,8 @@ export function NametagMaker({ id, disabled }: { id: string; disabled?: boolean 
                   <>
                     {" "}
                     {info.fromSaved
-                      ? `저장해 둔 명찰을 불러왔어요${info.added > 0 ? ` · 그 뒤 들어온 응답 ${info.added}명을 뒤에 더했어요` : ""}.`
-                      : `설문 ${info.surveyCount}명의 닉네임과 방수를 넣었어요.`}
+                      ? `저장해 둔 명찰을 불러왔어요${info.added > 0 ? ` · 그 뒤 들어온 ${source.newcomer} ${info.added}명을 뒤에 더했어요` : ""}.`
+                      : source.loaded(info.surveyCount)}
                   </>
                 )}
               </p>
@@ -218,7 +235,7 @@ export function NametagMaker({ id, disabled }: { id: string; disabled?: boolean 
             </div>
             <div className="flex flex-wrap gap-2">
               <button type="button" onClick={refill} disabled={phase !== "ready" || busy} className={adminButtonClass("secondary")}>
-                설문 명단으로 다시 채우기
+                {source.label} 명단으로 다시 채우기
               </button>
               <button type="button" onClick={() => void save()} disabled={phase !== "ready" || busy} className={adminButtonClass("secondary")}>
                 {busy ? "저장 중…" : "고친 내용 저장"}

@@ -8,6 +8,7 @@ import { formatDateTimeFull } from "@/lib/format";
 import { DeactivateSessionButton } from "./DeactivateSessionButton";
 import { SessionStatusToggle } from "@/components/admin/SessionStatusToggle";
 import { SendReminderButton } from "./SendReminderButton";
+import { NametagMaker } from "@/components/admin/NametagMaker";
 import { ManualApplyButton } from "./ManualApplyButton";
 import { ApplicationDetailDialog } from "./ApplicationDetailDialog";
 import { ApplicationActionMenu } from "./ApplicationActionMenu";
@@ -529,6 +530,8 @@ export default async function AdminSessionDetailPage(props: {
                 label={formatDateTimeFull(session.start_at)}
                 size="md"
               />
+              {/* 명찰 — 파티모드만(대표님 결정 2026-12-09). 확정 신청자가 없으면 누를 일이 없다. */}
+              {!isNormal && <NametagMaker id={session.id} kind="session" disabled={confirmedApps.length === 0} />}
             </div>
           )}
         </header>

@@ -339,8 +339,13 @@ export default function XmasGame() {
       submitted.current = (async () => {
         const id = await run.current;
         // 점수가 아니라 누른 기록을 보낸다 — 서버가 다시 센다. 서버 문 패로 하지 못한 판(ranked 아님)은 보내지 않는다
-        let next = id && e.ranked ? await submitRun(id, round, e.log) : null;
-        if (e.type === "five") setRecorded(!id || !e.ranked || next?.ok === false ? "failed" : next?.ok ? "ok" : "unknown");
+        // 통신이 끊기면 submitRun 이 두 번 더 보낸다. 기록이 없다고 단정하는 것은 서버가 첫 요청에 ok:false 로 답했을 때뿐이다
+        const sent = id && e.ranked ? await submitRun(id, round, e.log) : null;
+        let next = sent?.board ?? null;
+        if (e.type === "five")
+          setRecorded(
+            !sent ? "failed" : next?.ok ? "ok" : next?.ok === false && !sent.retried ? "failed" : "unknown",
+          );
         // 시작 전에 닉네임을 적어 뒀고 아직 랭킹에 없으면 여기서 바로 올린다
         const name = cleanNickname(nickRef.current);
         if (id && next?.ok && !next.me && !nicknameError(name)) {

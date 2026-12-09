@@ -114,9 +114,27 @@ export function fetchBoard(): Promise<Board | null> {
   return rpc<Board>("xmas_game_board", { p_player: playerId() });
 }
 
-/** 누른 기록을 남기고 랭킹을 받는다. round 는 마친 라운드(5~20), log 는 1라운드부터 그 라운드까지. 점수는 서버가 센다. */
-export function submitRun(run: string, round: number, log: RoundLog[]): Promise<Board | null> {
-  return rpc<Board>("xmas_game_submit2", { p_run: run, p_player: playerId(), p_round: round, p_log: log });
+/**
+ * 누른 기록을 남기고 랭킹을 받는다. round 는 마친 라운드(5~20), log 는 1라운드부터 그 라운드까지. 점수는 서버가 센다.
+ * 답을 못 받으면(통신 끊김) 1초 · 2초 쉬고 두 번 더 보낸다 — 판을 다 하고 기록이 안 남으면 선물을 못 받는다(2026-12-09 대표님).
+ * retried: 다시 보내서 받은 답인가. 앞서 보낸 것이 실제로는 서버에 닿았으면 다시 보낸 것은 "이미 적힌 판" 이라
+ * ok:false 로 온다 — 그러니 retried 인 ok:false 는 "기록이 없다" 가 아니라 "모른다" 로 읽어야 한다.
+ */
+const SUBMIT_TIMEOUT_MS = 8000;
+const SUBMIT_TRIES = 3;
+
+export async function submitRun(
+  run: string,
+  round: number,
+  log: RoundLog[],
+): Promise<{ board: Board | null; retried: boolean }> {
+  const args = { p_run: run, p_player: playerId(), p_round: round, p_log: log };
+  for (let i = 0; i < SUBMIT_TRIES; i++) {
+    if (i > 0) await new Promise((r) => setTimeout(r, i * 1000));
+    const board = await rpc<Board>("xmas_game_submit2", args, SUBMIT_TIMEOUT_MS);
+    if (board) return { board, retried: i > 0 };
+  }
+  return { board: null, retried: true };
 }
 
 /** 공유하고 재도전 — 떨어진 라운드의 새 문 패. 서버가 안 주면 null(그 라운드 기록은 랭킹에 안 올라간다). */
