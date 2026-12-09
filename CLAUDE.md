@@ -40,6 +40,9 @@
   꼭 써야 하면 **먼저 묻는다** ← 여러 세션이 동시에 작업하고 서로의 미저장 편집을 못 본다
 - 커밋 전후 비교는 작업 트리를 건드리지 말고 `git show <커밋>:<경로>` 로 한다
 - 스테이징 후 `git status` 로 목록을 눈으로 확인하고 커밋한다
+- **push 는 커밋 해시나 브랜치 이름을 그대로 적는다(`$변수` 금지). push 전 검사 훅이 막으면 우회하지 않는다**
+  ← 훅은 명령에서 올리는 커밋을 읽어 따로 풀어 검사하는데, 못 읽으면 작업 폴더 전체를 검사해서
+  다른 세션의 미완성 편집 때문에 막힌다
 - **`develop` 에 있는 커밋 중 올려야 할 것과 올리면 안 될 것을 분류·확인한 뒤 `main` 에
   올린다. 같은 작업을 양쪽에 따로 커밋하지 않는다** ← 따로 커밋하면 내용이 같아도 두 갈래로
   갈려서, 통째로 못 올리고 커밋을 하나씩 옮겨야 한다
@@ -90,6 +93,7 @@
 | 공개 `page.tsx`(`force-dynamic`), 클라이언트의 `router.replace`·`router.push`·`router.refresh`·`<Link>`, `src/app/api/cron/**`, `opengraph-image.tsx`, `src/proxy.ts` | `wye-server-cost` ← 서버가 쓸데없이 돌면 무료 한도를 넘겨 사이트가 멈춘다 |
 | 글자 크기·간격·투명도·굵기·둥글기·폭을 바꾼다. "좀 작게·넓혀줘·연하게" 요청, `className` 의 `text-`·`p-`·`gap-`·`rounded-`·`max-w-`, 대괄호 수치(`text-[13px]`) — **어드민 포함** | `wye-design-system` |
 | `is_theme_participation_blocked()`, `admin_update_application()`, `check_active_applications_v2()`, `reparticipation_allowances` 표 — 같은 테마 재참여 판정 | `docs/06-decisions.md` D-02 ← 판정이 네 경로(고객 제출·화면 사전안내·어드민 등록·어드민 수정)에 걸쳐 있다. 한 곳만 고치면 "화면엔 안 된다는데 신청은 되는" 상태가 된다 |
+| `"use server"` 파일, `src/app/api/**`, 고객이 입력하는 새 폼, 어드민 새 메뉴, 마이그레이션의 `create function`·`create table`, 쿠키·서명·비밀값 — **새 기능을 만들 때** | `wye-security` ← 공개 키로 함수를 직접, 횟수 제한 없이 부를 수 있던 구멍이 있었다 |
 | **`CLAUDE.md`, `.claude/skills/**`, `docs/` 의 규칙 문서를 고친다** | `~/.claude/CLAUDE.md` 의 「규칙·문서를 고칠 때」 여섯 절 |
 
 # 더 볼 곳
