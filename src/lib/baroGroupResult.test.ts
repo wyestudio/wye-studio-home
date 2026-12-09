@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { baroTeamsToHome, cleanBaroGroupResult, minigameScores, readBaroGroupResult, seatIndex } from "@/lib/baroGroupResult";
+import { baroTeamsToHome, cleanBaroGroupResult, cleanBaroRunTeams, minigameScores, parseSealedAt, readBaroGroupResult, seatIndex, solvedEvents, timedEvents } from "@/lib/baroGroupResult";
 
 const base = {
   runId: "run-1",
@@ -109,4 +109,57 @@ test("BAR-O 팀 → 홈페이지 팀 편성: 자리 순서, 닉네임으로 찾�
   ]);
   assert.deepEqual(out.unmatched, ["현장이름"]);
   assert.equal(out.left, 2);
+});
+
+const T = Date.UTC(2026, 11, 1, 11, 0, 0);
+
+test("문제별 시각: 맞는 줄만 남기고, 틀린 줄은 결과를 거절하지 않고 버린다", () => {
+  const r = cleanBaroGroupResult({
+    ...base,
+    teams: [
+      {
+        ...base.teams[0],
+        solvedOrder: [{ number: 1, at: T, reward: 10 }, { number: 1, at: T + 5, reward: 10 }, { number: 2, at: 1764583200, reward: 5 }, { number: "3", at: T }, null],
+        hintLog: [{ number: 4, at: T + 1000 }, { number: 4, at: null }, { number: 0, at: T }],
+        answerLog: "엉뚱한 값",
+        nickname: "실명이 여기 와도",
+      },
+      base.teams[1],
+    ],
+  });
+  assert.ok("result" in r);
+  const [a, b] = r.result.teams;
+  assert.deepEqual(a.solvedOrder, [{ number: 1, at: T, reward: 10 }, { number: 2, at: null, reward: 5 }], "같은 문제는 처음 것만, 초 단위 시각은 null");
+  assert.deepEqual(a.hintLog, [{ number: 4, at: T + 1000 }, { number: 4, at: null }], "힌트는 여러 번 열 수 있다 · 11/12 이전은 at null");
+  assert.deepEqual(a.answerLog, []);
+  assert.deepEqual(b.solvedOrder, [], "칸이 없으면 빈 배열");
+  assert.ok(!JSON.stringify(r.result).includes("실명이 여기 와도"), "모르는 칸은 저장하지 않는다");
+});
+
+test("시각 칸 상한 — 300줄까지만", () => {
+  const many = Array.from({ length: 400 }, (_, i) => ({ number: (i % 50) + 1, at: T + i }));
+  assert.equal(timedEvents(many).length, 300);
+  assert.equal(solvedEvents(many).length, 50);
+});
+
+test("개인 회차: 순위표 값과 문제별 기록을 함께 남긴다", () => {
+  const [t] = cleanBaroRunTeams([
+    {
+      raw: { solvedNumbers: [1, 2], hintProblems: [2], answerProblems: [], solvedOrder: [{ number: 1, at: T, reward: 10 }], hintLog: [{ number: 2, at: T + 60_000 }] },
+      seat: "1",
+      name: "개인팀",
+      points: 90,
+      grade: "B",
+      remainingSec: null,
+      hintFree: false,
+    },
+  ]);
+  assert.deepEqual(t.solved, [1, 2]);
+  assert.deepEqual(t.hints, [2]);
+  assert.deepEqual(t.solvedOrder, [{ number: 1, at: T, reward: 10 }]);
+  assert.deepEqual(t.hintLog, [{ number: 2, at: T + 60_000 }]);
+  assert.deepEqual(t.answerLog, []);
+  assert.equal(parseSealedAt("2026-12-01T20:10:00+09:00"), "2026-12-01T11:10:00.000Z");
+  assert.equal(parseSealedAt("언제"), null);
+  assert.equal(parseSealedAt(undefined), null);
 });
