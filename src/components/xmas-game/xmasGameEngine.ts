@@ -192,6 +192,9 @@ export function createGame(music: GameMusic) {
   let remaining = 0;
   let next: (() => void) | null = null;
   let suspended = false;
+  // 화면이 가려진 시각 — 돌아오면 그만큼 roundT0 를 미룬다. 안 미루면 다른 앱에 다녀온 시간이 기록에 섞여
+  // 서버가 "열린 시간보다 늦게 누름" 으로 판 전체를 버리고, 정답을 낼 수 없게 된다
+  let suspendedAt = 0;
 
   let view: GameView = {
     phase: "rules",
@@ -365,7 +368,12 @@ export function createGame(music: GameMusic) {
     const shown = view.tiles[pos];
     if (!shown || shown.hit) return;
     const { card } = shown;
-    log[r].h.push([shown.idx, Math.round(performance.now() - roundT0)]);
+    const at = Math.round(performance.now() - roundT0);
+    // 서버(xmas_game_submit2)가 받지 않는 누름은 화면에서도 받지 않는다 — 하나만 섞여도 판 전체가 버려진다.
+    // 문이 열리고 0.1초 안(위치를 찍어 두고 연타) · 닫혔어야 할 시각을 넘김(휴대폰이 버벅여 닫는 시계가 늦게 돈 경우)
+    const late = at - log[r].o[shown.idx];
+    if (late < 100 || late > ROUNDS[r].show + 30) return;
+    log[r].h.push([shown.idx, at]);
     const santa = card.kind === "santa";
     const combo = santa ? 0 : view.combo + 1;
     music.hit(card.kind, combo);
@@ -510,7 +518,8 @@ export function createGame(music: GameMusic) {
     /** 화면이 가려졌다(다른 앱 · 탭) — 시계와 음악을 세운다. */
     suspend() {
       if ((view.phase !== "play" && view.phase !== "countdown") || suspended) return;
-      remaining = Math.max(0, due - performance.now());
+      suspendedAt = performance.now();
+      remaining = Math.max(0, due - suspendedAt);
       clearTimeout(timer);
       music.stop();
       suspended = true;
@@ -518,6 +527,7 @@ export function createGame(music: GameMusic) {
     resume() {
       if (!suspended) return;
       suspended = false;
+      roundT0 += performance.now() - suspendedAt;
       music.start();
       if (next) schedule(next, remaining);
     },
