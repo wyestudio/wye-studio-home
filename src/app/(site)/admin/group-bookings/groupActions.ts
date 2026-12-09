@@ -50,7 +50,7 @@ import { REPORT_FILE, buildReportFill, cleanReportState, reportTeams, type Repor
 import { loadSavedTeams } from "@/lib/groupPeople";
 import { reconcileTeams, suggestTeams, teamCountFor } from "@/lib/groupTeams";
 import { REPORT_DEFAULTS_KEY, cleanReportDefaults } from "@/lib/groupToolRules";
-import { NAMETAG_BUCKET, NAMETAG_FILE, cleanNametagState, nametagRoster, type NametagPerson, type NametagState } from "@/lib/groupNametag";
+import { NAMETAG_BUCKET, NAMETAG_FILE, cleanNametagState, nametagRoster, type NametagOpen, type NametagState } from "@/lib/groupNametag";
 import { charCount, cleanLine } from "@/lib/textClean";
 import { syncGroupTotal } from "@/lib/financeGroup";
 import { cardChargeOf, percentLabel } from "@/lib/financeRevenue";
@@ -1451,21 +1451,6 @@ export async function saveTeams(input: { id: string; teams: Team[] | null }): Pr
 
 // ── 명찰 제작기 ──────────────────────────────────────────────────
 
-export type NametagOpen = {
-  /** 제작기 파일의 임시 주소(5분). 브라우저가 저장소에서 직접 받는다 — 서버를 지나지 않는다. */
-  url: string;
-  /** 파일이 바뀌면 달라지는 값. 브라우저가 받아 둔 파일을 다시 쓸지 정한다. */
-  version: string;
-  group: string;
-  mode: "beginner" | "experienced";
-  edition: "regular" | "christmas" | null;
-  people: NametagPerson[];
-  /** 저장해 둔 명찰을 불러왔는가. */
-  fromSaved: boolean;
-  /** 저장한 뒤 들어와 뒤에 더한 설문 응답 수. */
-  added: number;
-  surveyCount: number;
-};
 
 /**
  * 「명찰 생성」 — 제작기 파일의 임시 주소와 넘길 명단(닉네임 · 방수)을 돌려준다. 이름 · 연락처는 싣지 않는다.

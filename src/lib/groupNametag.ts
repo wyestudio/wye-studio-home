@@ -15,6 +15,24 @@ export const NAMETAG_MAX_PEOPLE = 300;
 export type NametagBox = { x: number; y: number; w: number; h: number };
 export type NametagPerson = { name: string; count: number; box: NametagBox | null; manualSize: number | null };
 export type NametagEdition = "regular" | "christmas";
+export type NametagOpen = {
+  /** 제작기 파일의 임시 주소(5분). 브라우저가 저장소에서 직접 받는다 — 서버를 지나지 않는다. */
+  url: string;
+  /** 파일이 바뀌면 달라지는 값. 브라우저가 받아 둔 파일을 다시 쓸지 정한다. */
+  version: string;
+  /** 제작기 위에 띄울 이름 — 단체명, 또는 회차(테마 · 일시). */
+  group: string;
+  mode: "beginner" | "experienced";
+  edition: "regular" | "christmas" | null;
+  people: NametagPerson[];
+  /** 저장해 둔 명찰을 불러왔는가. */
+  fromSaved: boolean;
+  /** 저장한 뒤 들어와 뒤에 더한 설문 응답 수. */
+  added: number;
+  /** 원본 명단 수 — 단체는 설문 응답, 회차는 확정 신청자. */
+  surveyCount: number;
+};
+
 export type NametagState = {
   edition: NametagEdition;
   experience: NametagMode;

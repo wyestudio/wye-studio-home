@@ -7,7 +7,7 @@ import { AdminBadge, AdminCard, AdminEmpty, AdminNotice, adminButtonClass } from
 import { NAMETAG_MODES, nametagColor, nametagTier, type NametagMode } from "@/lib/groupTeams";
 import { exportParticipantsCsv, logParticipantsCopied, revealParticipantPhone, saveHeadcount, setNametagMode } from "../groupActions";
 import { ActionNote, useGroupAction } from "./GroupDetailClient";
-import { NametagMaker } from "./NametagMaker";
+import { NametagMaker } from "@/components/admin/NametagMaker";
 
 /**
  * 단체 상세 › 참가자 탭(관리자 개편 docs/02 9장).
