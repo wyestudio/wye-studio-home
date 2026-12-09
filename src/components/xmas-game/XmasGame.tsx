@@ -109,6 +109,13 @@ export default function XmasGame() {
   const submitted = useRef<Promise<void> | null>(null);
   const [board, setBoard] = useState<Board | null>(null);
   const [boardFailed, setBoardFailed] = useState(false);
+  /*
+   * 다섯 라운드 기록이 서버에 남았는가 — 정답 입력칸은 화면이 센 점수로 뜨지만, 정답은 서버에 적힌 점수(35점 이상)가
+   * 있어야 받는다. 기록이 안 남은 판(문 패를 늦게 받음 · 서버가 기록을 버림)에서 입력칸을 보여 주면 몇 번을 내도
+   * "확인할 수 없어요" 만 뜬다(2026-12-07 손님 신고). failed 면 입력칸 대신 새 판을 시작하라고 알린다.
+   * unknown 은 기록 요청의 응답을 못 받은 경우 — 남았을 수도 있으니 입력칸은 그대로 둔다.
+   */
+  const [recorded, setRecorded] = useState<"pending" | "ok" | "failed" | "unknown">("pending");
   // 이번 판을 시작할 때의 내 자리(등록한 적이 없으면 null) — 끝났을 때 순위가 올랐는지 이것과 견준다
   const [before, setBefore] = useState<BoardRow | null>(null);
   const [code, setCode] = useState<string | null>(savedGiftCode);
@@ -303,6 +310,7 @@ export default function XmasGame() {
           return started?.id ?? null;
         });
         submitted.current = null;
+        setRecorded("pending");
         setBoard(null);
         setBoardFailed(false);
         setBefore(null);
@@ -322,6 +330,7 @@ export default function XmasGame() {
         const id = await run.current;
         // 점수가 아니라 누른 기록을 보낸다 — 서버가 다시 센다. 서버 문 패로 하지 못한 판(ranked 아님)은 보내지 않는다
         let next = id && e.ranked ? await submitRun(id, round, e.log) : null;
+        if (e.type === "five") setRecorded(!id || !e.ranked || next?.ok === false ? "failed" : next?.ok ? "ok" : "unknown");
         // 시작 전에 닉네임을 적어 뒀고 아직 랭킹에 없으면 여기서 바로 올린다
         const name = cleanNickname(nickRef.current);
         if (id && next?.ok && !next.me && !nicknameError(name)) {
@@ -438,6 +447,12 @@ export default function XmasGame() {
       setResponse("");
       pushGa4Event(XMAS_GAME_EVENT.gift, { themeLabel: origin });
       game.win();
+      return;
+    }
+    // 서버에 이 판의 35점 기록이 없다 — 몇 번을 내도 안 되니 입력칸을 거두고 새 판을 시작하라고 알린다
+    if (claim?.reason === "score") {
+      setRecorded("failed");
+      setResponse("");
       return;
     }
     setResponse(
@@ -878,40 +893,51 @@ export default function XmasGame() {
               <p className={`${s.ribbon} text-label font-extrabold`}>LAST MISSION</p>
               <div className={s.santaGift} aria-hidden dangerouslySetInnerHTML={{ __html: SANTA_WITH_STAR }} />
               <h2 className={`${s.cardTitle} ${s.display}`}>산타가 하려는 말은?</h2>
-              <p className={`${s.muted} text-body`}>선물에 적혀 있던 글자를 라운드 순서대로 이어 보세요.</p>
-              <div className={s.answerLine} role="group" aria-label="정답 제출">
-                <input
-                  className="text-input font-extrabold"
-                  value={answer}
-                  onChange={(e) => setAnswer(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (isSubmitKey(e)) {
-                      e.preventDefault();
-                      submitAnswer();
-                    }
-                  }}
-                  maxLength={50}
-                  aria-label="산타가 하려는 말"
-                  placeholder="정답 입력"
-                  autoComplete="off"
-                  autoCapitalize="off"
-                  enterKeyHint="done"
-                />
-                <button type="button" className={s.btn} onClick={submitAnswer} disabled={checking}>
-                  제출하기
-                </button>
-              </div>
-              <p role="status" className={`${s.warn} text-body-sm font-semibold`}>
-                {response}
-              </p>
+              {recorded === "failed" ? (
+                <p role="status" className={`${s.warn} text-body font-semibold`}>
+                  이번 판 기록을 확인하지 못해 정답을 낼 수 없어요. 다시하기로 새 판을 시작해 주세요.
+                </p>
+              ) : (
+                <>
+                  <p className={`${s.muted} text-body`}>선물에 적혀 있던 글자를 라운드 순서대로 이어 보세요.</p>
+                  <div className={s.answerLine} role="group" aria-label="정답 제출">
+                    <input
+                      className="text-input font-extrabold"
+                      value={answer}
+                      onChange={(e) => setAnswer(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (isSubmitKey(e)) {
+                          e.preventDefault();
+                          submitAnswer();
+                        }
+                      }}
+                      maxLength={50}
+                      aria-label="산타가 하려는 말"
+                      placeholder="정답 입력"
+                      autoComplete="off"
+                      autoCapitalize="off"
+                      enterKeyHint="done"
+                    />
+                    <button type="button" className={s.btn} onClick={submitAnswer} disabled={checking}>
+                      제출하기
+                    </button>
+                  </div>
+                  <p role="status" className={`${s.warn} text-body-sm font-semibold`}>
+                    {response}
+                  </p>
+                </>
+              )}
               <div className={s.actions}>
                 <button type="button" className={`${s.btn} ${s.btnPaper}`} onClick={replay}>
                   다시하기
                 </button>
-                {/* 초록으로 눈에 띄게 — 정답을 모르겠으면 이것을 눌러 랭킹에는 남기라고(2026-11-27 대표님) */}
-                <button type="button" className={`${s.btn} ${s.btnGreen}`} onClick={game.skipPuzzle}>
-                  기록만 남기기
-                </button>
+                {/* 초록으로 눈에 띄게 — 정답을 모르겠으면 이것을 눌러 랭킹에는 남기라고(2026-11-27 대표님).
+                    기록이 안 남은 판이면 남길 것이 없어 뺀다 */}
+                {recorded !== "failed" && (
+                  <button type="button" className={`${s.btn} ${s.btnGreen}`} onClick={game.skipPuzzle}>
+                    기록만 남기기
+                  </button>
+                )}
               </div>
             </section>
           )}
