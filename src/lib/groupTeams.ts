@@ -96,7 +96,7 @@ export function teamsText(teams: readonly Team[], people: readonly TeamPerson[])
 export type NametagMode = "beginner" | "experienced";
 export const NAMETAG_MODES: { code: NametagMode; label: string; desc: string }[] = [
   { code: "experienced", label: "숙련자", desc: "흰 0~50 · 베이지 51~100 · 갈색 101~200 · 연회색 201~500 · 검회색 501 이상" },
-  { code: "beginner", label: "초심자", desc: "흰 0 · 베이지 1~10 · 갈색 11~20 · 연회색 21~50 · 검회색 51 이상" },
+  { code: "beginner", label: "초심자", desc: "흰 0 · 베이지 1~5 · 갈색 6~10 · 연회색 11~20 · 검회색 21 이상" },
 ];
 export const isNametagMode = (v: string): v is NametagMode => v === "beginner" || v === "experienced";
 
@@ -104,7 +104,7 @@ export const isNametagMode = (v: string): v is NametagMode => v === "beginner" |
 export const NAMETAG_COLORS = ["흰색", "베이지색", "갈색", "연회색", "검회색"] as const;
 const LIMITS: Record<NametagMode, readonly number[]> = {
   experienced: [50, 100, 200, 500, Infinity],
-  beginner: [0, 10, 20, 50, Infinity],
+  beginner: [0, 5, 10, 20, Infinity],
 };
 
 /** 방수 → 명찰 색의 순번(0 흰색 … 4 검회색). */
