@@ -963,6 +963,28 @@
   animation: arrive 0.2s ease-out;
 }
 
+/* START! 앞에서 서버 문 패를 기다리는 동안 — 숨는 캐릭터와 한 줄 글. 바뀔 때마다 카운트다운 숫자처럼 톡 나타난다 */
+.hiding {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  color: var(--x-snow);
+  text-shadow: 0 3px 0 var(--x-shadow);
+  animation: arrive 0.2s ease-out;
+}
+
+.hiding > span {
+  display: block;
+  width: clamp(88px, 22vw, 128px);
+}
+
+.hiding > span > svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
 /* 'ROUND 3' · '6라운드 통과!' — 숫자보다 작게. 한 줄에 들어가야 한다 */
 .counterRound {
   font-size: clamp(40px, 9.5vw, 96px);
@@ -1547,6 +1569,7 @@
   .pop,
   .bump,
   .counter,
+  .hiding,
   .celebrate,
   .shakeA,
   .shakeB,

@@ -71,7 +71,8 @@ const BEST_KEY = "wye.advent.personalBest.v1";
 export type Card = { kind: Kind; letter?: string };
 /** idx: 그 라운드 문 패에서 몇 번째 문인가 — 누른 기록에 싣는다 */
 export type Shown = { card: Card; hit: boolean; idx: number };
-export type Phase = "rules" | "countdown" | "play" | "fail" | "charge" | "puzzle" | "result";
+/** loading: 1라운드 START! 직전인데 서버 문 패가 아직 안 왔다 — 올 때까지 기다린다(setDecks 가 이어 준다) */
+export type Phase = "rules" | "countdown" | "loading" | "play" | "fail" | "charge" | "puzzle" | "result";
 
 export type GameView = {
   phase: Phase;
@@ -182,6 +183,8 @@ export function createGame(music: GameMusic) {
   // 서버가 정한 문 패로 하고 있는가 — 1라운드가 시작되기 전에 받아야 한다
   let ranked = false;
   let started = false;
+  // 1라운드 START! 를 문 패가 올 때까지 미뤄 둔 카운트다운의 다음 걸음
+  let waiting: (() => void) | null = null;
   let last = -1;
   let roundStart = 0;
   let best = 0;
@@ -265,6 +268,7 @@ export function createGame(music: GameMusic) {
     clearTimeout(timer);
     clearTimeout(badgeTimer);
     next = null;
+    waiting = null;
     suspended = false;
     r = 0;
     last = -1;
@@ -306,6 +310,13 @@ export function createGame(music: GameMusic) {
     const step = () => {
       if (index === words.length) {
         startRound();
+        return;
+      }
+      // 서버 문 패 없이 1라운드를 시작하면 그 판은 점수가 안 남는다 — 다 하고 나서야 선물을 못 받는다는 걸 알게 된다.
+      // 그래서 START! 앞에서 멈추고 문 패를 기다린다(2026-12-09 대표님). 못 받으면 화면이 startFailed 로 판을 거둔다
+      if (words[index] === "START!" && !started && !ranked) {
+        waiting = step;
+        set({ phase: "loading" });
         return;
       }
       const word = words[index++];
@@ -455,10 +466,25 @@ export function createGame(music: GameMusic) {
      * 서버가 정한 문 패 — 판을 시작하며 받는다(xmas_game_start2). 1라운드가 열리기 전(카운트다운 동안)에 와야 쓴다.
      * 늦게 오거나 짜임이 안 맞으면 버리고, 그 판은 이 브라우저에서 짠 문 패로 하되 랭킹에 올리지 않는다.
      */
-    setDecks(server: unknown) {
-      if (started || !Array.isArray(server) || server.length !== ROUNDS.length || !server.every((d, i) => validDeck(d, i))) return;
+    /** 서버가 정한 문 패를 받는다. 받아 들였으면 true — 이미 시작했거나 모양이 틀리면 false */
+    setDecks(server: unknown): boolean {
+      if (started || !Array.isArray(server) || server.length !== ROUNDS.length || !server.every((d, i) => validDeck(d, i)))
+        return false;
       decks = server.map((d) => [...d]);
       ranked = true;
+      if (waiting) {
+        const go = waiting;
+        waiting = null;
+        set({ phase: "countdown" });
+        go();
+      }
+      return true;
+    },
+    /** 서버에서 판을 받지 못했다 — 1라운드를 시작하기 전이면 게임 방법 화면으로 돌린다. 돌렸으면 true */
+    startFailed(): boolean {
+      if (started || (view.phase !== "countdown" && view.phase !== "loading")) return false;
+      reset();
+      return true;
     },
     /** 1라운드 시작. 누른 직후에 불러야 소리가 난다. */
     begin() {

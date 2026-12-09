@@ -9,7 +9,9 @@
  *     date: "2026-12-01", startTime: "18:00", groupName: "…",
  *     sealedAt: "2026-12-01T20:10:00+09:00",   회차를 끝낸 시각
  *     teams: [{ seat: "A", name, members: ["닉네임", …], points, grade, rank, escaped, remainingSec,
- *               solvedNumbers: [1,2], hintProblems: [3], answerProblems: [] }],
+ *               solvedNumbers: [1,2], hintProblems: [3], answerProblems: [],
+ *               solvedOrder: [{ number: 1, at: 1764583200000, reward: 10 }],   푼 순서와 정답 처리 시각(epoch ms)
+ *               hintLog: [{ number: 3, at: 1764583500000 }], answerLog: [] }],  힌트 · 정답 보기를 연 시각. 2026-11-12 이전 회차는 at: null
  *     minigames: [{ number: 5, name: "라면 초성 퀴즈", teams: [{ seat: "A", correct: 9, points: 9 }] }],
  *     adjustments: [{ seat: "A", amount: 10, note: "레크 1등" }]     관리자 보너스 · 시작 포인트 · 레크 보상
  *   }
@@ -33,7 +35,14 @@ export type BaroResultTeam = {
   solved: number[];
   hints: number[];
   answers: number[];
+  /** 문제별 시각 — 2026-12-09 부터 받는다. 그 전에 저장된 기록에는 없다. */
+  solvedOrder?: BaroSolvedEvent[];
+  hintLog?: BaroTimedEvent[];
+  answerLog?: BaroTimedEvent[];
 };
+/** at = epoch ms. 모르면 null(2026-11-12 이전 회차의 힌트 · 정답 보기). */
+export type BaroTimedEvent = { number: number; at: number | null };
+export type BaroSolvedEvent = BaroTimedEvent & { reward: number | null };
 export type BaroResultMinigame = { number: number; name: string; teams: { seat: string; correct: number; points: number }[] };
 export type BaroResultAdjustment = { seat: string; amount: number; note: string };
 export type BaroGroupResult = {
@@ -58,6 +67,51 @@ const int = (v: unknown): number | null => (typeof v === "number" && Number.isIn
 const ints = (v: unknown) => (Array.isArray(v) ? [...new Set(v.filter((n): n is number => Number.isInteger(n) && n > 0 && n < 1000))].slice(0, 200) : []);
 const list = (v: unknown, max: number) => (Array.isArray(v) ? v.slice(0, max) : []);
 const obj = (v: unknown) => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
+
+// epoch ms 로 2020-01-01 ~ 2100-01-01 만 시각으로 본다. 그 밖(초 단위 · 엉뚱한 값)은 null.
+const AT_MIN = Date.UTC(2020, 0, 1);
+const AT_MAX = Date.UTC(2100, 0, 1);
+const at = (v: unknown): number | null => (typeof v === "number" && Number.isInteger(v) && v >= AT_MIN && v < AT_MAX ? v : null);
+const problemNo = (v: unknown): number | null => (typeof v === "number" && Number.isInteger(v) && v > 0 && v < 1000 ? v : null);
+
+/**
+ * 시각 기록(hintLog · answerLog). 형식이 틀린 줄은 버린다 — 이 칸 때문에 결과 전체를 4xx 로 돌려보내지 않는다
+ * (BAR-O 는 4xx 를 받으면 그 결과를 버린다). 같은 문제가 여러 번 와도 순서대로 둔다(힌트를 두 번 연 경우).
+ */
+export function timedEvents(v: unknown): BaroTimedEvent[] {
+  return list(v, 300)
+    .map(obj)
+    .flatMap((e) => {
+      const number = problemNo(e.number);
+      return number == null ? [] : [{ number, at: at(e.at) }];
+    });
+}
+
+/** 푼 순서(solvedOrder). 한 문제는 한 번만 — 처음 것을 남긴다. */
+export function solvedEvents(v: unknown): BaroSolvedEvent[] {
+  const seen = new Set<number>();
+  return list(v, 300)
+    .map(obj)
+    .flatMap((e) => {
+      const number = problemNo(e.number);
+      if (number == null || seen.has(number)) return [];
+      seen.add(number);
+      const reward = int(e.reward);
+      return [{ number, at: at(e.at), reward }];
+    });
+}
+
+/** 팀 하나의 문제별 기록 — 단체 · 개인 결과가 같이 쓴다. */
+function teamTimings(t: Record<string, unknown>) {
+  return {
+    solved: ints(t.solvedNumbers),
+    hints: ints(t.hintProblems),
+    answers: ints(t.answerProblems),
+    solvedOrder: solvedEvents(t.solvedOrder),
+    hintLog: timedEvents(t.hintLog),
+    answerLog: timedEvents(t.answerLog),
+  };
+}
 
 /** 받은 값을 걸러 저장할 모양으로. 꼭 있어야 할 것이 틀리면 오류 문구. */
 export function cleanBaroGroupResult(raw: unknown): { result: BaroGroupResult } | { error: string } {
@@ -95,9 +149,7 @@ export function cleanBaroGroupResult(raw: unknown): { result: BaroGroupResult } 
       rank: rank != null && rank > 0 ? rank : null,
       escaped: t.escaped === true,
       remainingSec: remaining != null && remaining >= 0 ? remaining : null,
-      solved: ints(t.solvedNumbers),
-      hints: ints(t.hintProblems),
-      answers: ints(t.answerProblems),
+      ...teamTimings(t),
     });
   }
   const seats = new Set(teams.map((t) => t.seat));
@@ -190,4 +242,46 @@ export function baroTeamsToHome(
     return { name, slogan: prevSlogans[i] ?? "", members };
   });
   return { teams: out, unmatched, left: pool.filter((p) => !p.used).length };
+}
+
+// ── 개인 회차(파티 · 노말) — POST /api/baro-result 가 baro_runs 에 남기는 팀별 기록 ──────────
+
+export type BaroRunTeam = {
+  seat: string;
+  name: string;
+  points: number;
+  grade: string;
+  remainingSec: number | null;
+  hintFree: boolean;
+  solved: number[];
+  hints: number[];
+  answers: number[];
+  solvedOrder: BaroSolvedEvent[];
+  hintLog: BaroTimedEvent[];
+  answerLog: BaroTimedEvent[];
+};
+
+/**
+ * 순위표 검사를 통과한 팀들의 문제별 기록. 순위표에 이미 실리는 값(팀명 · 점수 · 등급)과 같은 것을 쓴다.
+ * 문제별 칸은 없거나 틀려도 빈 배열 — 개인 결과를 이 칸 때문에 거절하지 않는다.
+ */
+export function cleanBaroRunTeams(
+  teams: readonly { raw: unknown; seat: string; name: string; points: number; grade: string; remainingSec: number | null; hintFree: boolean }[]
+): BaroRunTeam[] {
+  return teams.map((t) => ({
+    seat: t.seat,
+    name: t.name,
+    points: t.points,
+    grade: t.grade,
+    remainingSec: t.remainingSec,
+    hintFree: t.hintFree,
+    ...teamTimings(obj(t.raw)),
+  }));
+}
+
+/** 개인 결과의 sealedAt(ISO). 없거나 틀리면 null — 그때는 받은 순서대로 덮어쓴다. */
+export function parseSealedAt(v: unknown): string | null {
+  if (typeof v !== "string") return null;
+  const d = new Date(v);
+  return Number.isNaN(d.getTime()) ? null : d.toISOString();
 }
