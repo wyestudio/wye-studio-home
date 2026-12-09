@@ -65,34 +65,44 @@ function write(key: string, value: string) {
 /** 전에 등록한 닉네임 — 입력칸에 미리 넣어 준다. */
 export const savedNickname = () => read(NICK_KEY) ?? "";
 
-async function rpc<T>(fn: string, body: Record<string, unknown>): Promise<T | null> {
+/** timeoutMs 를 주면 그 안에 답이 없을 때 요청을 끊고 null — 통신이 멈추면 fetch 는 수십 초씩 매달린다 */
+async function rpc<T>(fn: string, body: Record<string, unknown>, timeoutMs?: number): Promise<T | null> {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
   if (!url || !key) return null;
+  const abort = timeoutMs ? new AbortController() : null;
+  const timer = abort ? setTimeout(() => abort.abort(), timeoutMs) : undefined;
   try {
     const res = await fetch(`${url}/rest/v1/rpc/${fn}`, {
       method: "POST",
       headers: { apikey: key, Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
       body: JSON.stringify(body),
+      signal: abort?.signal,
     });
     if (!res.ok) return null;
     return (await res.json()) as T;
   } catch {
     return null;
+  } finally {
+    clearTimeout(timer);
   }
 }
 
 /**
  * 판을 시작한다 — 번호와, 서버가 정한 20라운드 문 패(0 눈사람 · 1 루돌프 · 2 산타 · 3 글자 든 산타).
  * 점수는 서버가 이 문 패와 누른 기록으로 다시 센다(supabase/migrations/20261127055335_xmas_game_server_check.sql).
- * 못 받으면(null) 그 판은 랭킹 · 선물 없이 진행된다.
+ * 못 받으면(null) 화면이 1라운드를 시작하지 않고 "연결이 불안정해요" 를 띄운다(엔진의 loading · startFailed).
  */
 export type Run = { id: string; decks: number[][] };
 
+const START_TIMEOUT_MS = 5000;
+
 export async function startRun(page: string): Promise<Run | null> {
   const args = { p_player: playerId(), p_page: page };
-  // 한 번 놓쳤다고 한 판이 통째로 기록 없이 가지 않게 한 번만 더 해 본다
-  const run = (await rpc<Run>("xmas_game_start2", args)) ?? (await rpc<Run>("xmas_game_start2", args));
+  // 한 번에 5초까지 기다리고, 못 받으면 한 번만 더 해 본다. 그사이 화면은 START! 앞에서 「숨는 중」 을 보여 준다
+  const run =
+    (await rpc<Run>("xmas_game_start2", args, START_TIMEOUT_MS)) ??
+    (await rpc<Run>("xmas_game_start2", args, START_TIMEOUT_MS));
   return run && typeof run.id === "string" && Array.isArray(run.decks) ? run : null;
 }
 
