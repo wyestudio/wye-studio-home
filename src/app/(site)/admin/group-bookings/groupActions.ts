@@ -8,6 +8,7 @@ import { GROUP_CLOSURES_TAG } from "@/lib/groupClosures";
 import { ensureFormLinks, formUrl } from "@/lib/groupFormLinks";
 import { closeOverlappingSessions, closureLabel } from "@/lib/groupClosureOps";
 import {
+  confirmationInputOf,
   createChecklistIfMissing,
   loadGroup,
   recomputeChecklistDue,
@@ -37,6 +38,7 @@ import { PENDING_KEYS, parsePending, type PendingItem } from "@/lib/groupForms/l
 import { otherKey } from "@/lib/groupForms/schema";
 import { cleanText, cleanValue, isVisible, otherError, pickedOther, questionError, type Answers } from "@/lib/groupForms/validate";
 import { syncEventChecklist } from "@/lib/groupLeader";
+import { buildConfirmationDoc, confirmationBlockedReason, type ConfirmationDoc } from "@/components/group/quote/confirmationDocument";
 import { DEFAULT_DUE, dueAtOf, isChecklistPhase } from "@/lib/groupChecklist";
 import { activityPoints, cleanActivities, reportGamesOf, reportScoresOf, type ActivityResult, type ScoreMode } from "@/lib/groupActivities";
 import { cleanFlags, cleanTimetable } from "@/lib/groupTimetable";
@@ -807,6 +809,41 @@ export async function revealContact(input: {
     return { name: row.organizer_name ?? "", contact: row.contact, method: row.contact_method };
   } catch (err) {
     return toActionError(err, "연락처를 불러오지 못했습니다.");
+  }
+}
+
+// ── 예약확인서 ───────────────────────────────────────────────────
+
+/**
+ * 예약확인서 발급(2026-12-10 대표님) — PDF 에 들어갈 내용을 서버가 **금액 탭의 확정 정산**으로 만들어 내려준다.
+ * PDF 는 브라우저에서 만든다(견적서와 같은 길). 화면이 보낸 금액은 받지 않는다 — 받는 곳 이름만 받는다.
+ * 상세 화면에는 가린 이름만 있으므로 예약자 전체 이름이 든 서류는 이 액션으로만 나간다 — 누가 언제 뽑았는지
+ * 감사로그에 남긴다(개인정보는 넣지 않는다). 아무것도 저장하지 않는다.
+ */
+export async function issueConfirmation(input: { id: string; recipient: string }): Promise<{ doc: ConfirmationDoc } | { error: string }> {
+  try {
+    await requireAdmin();
+    if (typeof input?.id !== "string" || !UUID.test(input.id)) return { error: "단체를 찾을 수 없습니다." };
+    const recipient = cleanLine(input.recipient);
+    if (charCount(recipient) > 40) return { error: "받는 곳 이름은 40자까지 쓸 수 있어요." };
+    const loaded = await loadGroup(input.id);
+    if (!loaded) return { error: "단체를 찾을 수 없습니다." };
+    const today = kstToday();
+    const source = confirmationInputOf(loaded.group, loaded.adjustments, today);
+    const blocked = confirmationBlockedReason(source);
+    if (blocked) return { error: blocked };
+    const doc = buildConfirmationDoc(source, today, recipient);
+    if (!doc) return { error: "품목 합계가 총액과 맞지 않아 만들 수 없습니다. 금액 탭의 조정 줄을 확인해주세요." };
+    await writeAuditLog({
+      action: "group_booking.confirmation_issued",
+      targetType: "group_booking_inquiry",
+      targetId: input.id,
+      summary: `예약확인서 발급 — ${doc.number}`,
+      detail: { number: doc.number, total: doc.total, payment: doc.payment.state },
+    });
+    return { doc };
+  } catch (err) {
+    return toActionError(err, "예약확인서를 만들지 못했습니다.");
   }
 }
 

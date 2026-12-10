@@ -89,7 +89,8 @@ export function adjustmentError(a: Adjustment): string | null {
   return null;
 }
 
-export type SettlementLine = { label: string; detail?: string; amount: number };
+/** unit · qty 는 기본 프로그램 줄에만 있다(1인 요금 · 인원) — 예약확인서 품목 표가 읽는다. */
+export type SettlementLine = { label: string; detail?: string; amount: number; unit?: number; qty?: number };
 
 export type Settlement = {
   /** 요금표가 있는 인원인가(6~24명). 아니면 기본요금 0 — 상담한 금액을 「총액 조정」 줄로 넣는다. */
@@ -144,16 +145,19 @@ export function calcSettlement(input: {
     if (input.studentCount != null && students / headcount >= STUDENT_ALL_RATIO) {
       allStudentPrice = true;
       unit = student;
-      baseLines.push({ label: "기본 프로그램 (학생 단체)", detail: `${won(student)} × ${headcount}명`, amount: student * headcount });
+      baseLines.push({ label: "기본 프로그램 (학생 단체)", detail: `${won(student)} × ${headcount}명`, amount: student * headcount, unit: student, qty: headcount });
     } else if (input.studentCount != null && students > 0) {
-      baseLines.push({ label: "기본 프로그램 (학생)", detail: `${won(student)} × ${students}명`, amount: student * students });
+      // 순서(학생 → 일반)를 예약확인서 품목 이름이 기댄다 — confirmationDocument.ts
+      baseLines.push({ label: "기본 프로그램 (학생)", detail: `${won(student)} × ${students}명`, amount: student * students, unit: student, qty: students });
       baseLines.push({
         label: "기본 프로그램 (일반)",
         detail: `${won(general)} × ${headcount - students}명`,
         amount: general * (headcount - students),
+        unit: general,
+        qty: headcount - students,
       });
     } else {
-      baseLines.push({ label: "기본 프로그램", detail: `${won(general)} × ${headcount}명`, amount: general * headcount });
+      baseLines.push({ label: "기본 프로그램", detail: `${won(general)} × ${headcount}명`, amount: general * headcount, unit: general, qty: headcount });
     }
   }
   const base = baseLines.reduce((s, l) => s + l.amount, 0);
