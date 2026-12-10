@@ -59,6 +59,8 @@ export function LeaderCard({
 }) {
   const { pending, note, run } = useGroupAction();
   const [editing, setEditing] = useState<string | null>(null);
+  // 처리 중인 대기 항목 — 그 줄의 버튼만 잠근다(다른 항목은 이어서 누를 수 있다).
+  const [settling, setSettling] = useState<string | null>(null);
   const a = data.answers;
   const visible = (q: Question) => isVisible(q, a);
   const highlights = EDITABLE.filter((q) => HIGHLIGHT_IDS.includes(q.id) && visible(q) && a[q.id] !== undefined && a[q.id] !== "");
@@ -105,16 +107,22 @@ export function LeaderCard({
                   <span className="flex shrink-0 gap-2">
                     <button
                       type="button"
-                      disabled={pending}
-                      onClick={() => run(() => settleLeaderPending({ id, key: p.key, apply: true }))}
+                      disabled={pending && settling === p.key}
+                      onClick={() => {
+                        setSettling(p.key);
+                        run(() => settleLeaderPending({ id, key: p.key, apply: true }));
+                      }}
                       className={adminButtonClass("primary")}
                     >
                       반영
                     </button>
                     <button
                       type="button"
-                      disabled={pending}
-                      onClick={() => run(() => settleLeaderPending({ id, key: p.key, apply: false }))}
+                      disabled={pending && settling === p.key}
+                      onClick={() => {
+                        setSettling(p.key);
+                        run(() => settleLeaderPending({ id, key: p.key, apply: false }));
+                      }}
                       className={adminButtonClass("secondary")}
                     >
                       넘기기

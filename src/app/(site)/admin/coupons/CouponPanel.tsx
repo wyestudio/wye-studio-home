@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { CampaignEditor, type CampaignRow } from "./CampaignEditor";
 import { issueCoupons, importIssuedHandles } from "./actions";
 import { formatCouponCode } from "@/lib/coupon";
@@ -71,7 +70,6 @@ export function CouponPanel({
   /** 이 탭에 쿠폰이 없을 때의 문구. */
   emptyTitle?: string;
 }) {
-  const router = useRouter();
   const [openId, setOpenId] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [codesFor, setCodesFor] = useState<string | null>(null);
@@ -97,7 +95,6 @@ export function CouponPanel({
     setBusy(false);
     if ("error" in result) return setError(result.error);
     setIssued(result.codes);
-    router.refresh();
   }
 
   /** 골라온 / 끌어다 놓은 파일을 읽어 반영 대기 상태로 만든다. */
@@ -148,7 +145,6 @@ export function CouponPanel({
       setCsvInputs((p) => ({ ...p, [campaignId]: "" }));
       setCsvNames((p) => ({ ...p, [campaignId]: "" }));
     }
-    router.refresh();
   }
 
   return (

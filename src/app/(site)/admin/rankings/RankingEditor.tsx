@@ -112,7 +112,6 @@ export function RankingEditor({
       else {
         setMessage({ kind: "ok", text: res.message ?? "저장했습니다." });
         setEditing(null);
-        router.refresh();
       }
     });
   }
@@ -126,7 +125,6 @@ export function RankingEditor({
     startTransition(async () => {
       const res = await deleteRanking(r.id);
       setMessage("error" in res ? { kind: "err", text: res.error } : { kind: "ok", text: "삭제했습니다." });
-      router.refresh();
     });
   }
 

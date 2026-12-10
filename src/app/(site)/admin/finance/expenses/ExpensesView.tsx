@@ -152,7 +152,6 @@ export function ExpensesView({
     setNote({ ok: true, text });
     setEditing(null);
     setAdding(false);
-    router.refresh();
   };
   const afterError = (res: { error: string; locked?: true }) => {
     setNote({ ok: false, text: res.error });
@@ -455,7 +454,6 @@ function ExpenseForm({
   onSaved: () => void;
   onError: (res: { error: string; locked?: true }) => void;
 }) {
-  const router = useRouter();
   const [pending, start] = useTransition();
   const [more, setMore] = useState(mode === "edit");
   const [amount, setAmount] = useState(row ? String(row.amountKrw) : "");
@@ -512,7 +510,6 @@ function ExpenseForm({
       const res = await deleteExpense(row!.id);
       if ("error" in res) return onError(res);
       onSaved();
-      router.refresh();
     });
 
   const id = (name: string) => `expense-${mode}-${row?.id ?? "new"}-${name}`;

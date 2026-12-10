@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { SITE_SKINS, SITE_SKIN_LABELS, type SiteSkin } from "@/lib/season";
 import { setSiteSkin } from "./actions";
@@ -27,7 +26,6 @@ export function SeasonSkinToggle({
   current: SiteSkin | null;
   updatedAt: string | null;
 }) {
-  const router = useRouter();
   // 확인창에 올린 다음 상태. undefined 면 확인창이 닫혀 있다.
   const [next, setNext] = useState<SiteSkin | null | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
@@ -45,7 +43,6 @@ export function SeasonSkinToggle({
       }
       setNext(undefined);
       setNotice(res.message ?? null);
-      router.refresh();
     });
   }
 

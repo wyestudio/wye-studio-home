@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { AdminField, adminInputClass } from "@/components/admin/ui";
 import { formatKrw } from "@/lib/format";
@@ -26,7 +25,6 @@ export function RefundCompleteButton({
   /** 환불 규정대로면 돌려줄 금액. 취소한 날을 모르면 null. */
   ruleKrw: number | null;
 }) {
-  const router = useRouter();
   const [open, setOpen] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -51,7 +49,6 @@ export function RefundCompleteButton({
       } else {
         setDone(true);
         setOpen(false);
-        router.refresh(); // 목록의 '환불 여부' 와 대시보드 집계를 같이 갱신한다
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "오류가 발생했습니다.");

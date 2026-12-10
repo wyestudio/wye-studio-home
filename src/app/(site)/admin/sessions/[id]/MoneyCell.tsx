@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { AdminBadge, AdminField, adminInputClass } from "@/components/admin/ui";
 import { formatKrw } from "@/lib/format";
@@ -45,7 +44,6 @@ export function MoneyCell({
   /** 환불 규정대로면 돌려줄 금액(안내용). 취소한 날을 모르면 null. */
   ruleRefundKrw: number | null;
 }) {
-  const router = useRouter();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -98,7 +96,6 @@ export function MoneyCell({
         setError(result.error);
       } else {
         setOpen(false);
-        router.refresh(); // 저장 직후 한 번만
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "저장에 실패했습니다.");
@@ -113,7 +110,6 @@ export function MoneyCell({
     try {
       const result = await markSponsorDepositReturned({ applicationId, sessionId, returned });
       if ("error" in result) setReturnError(result.error);
-      else router.refresh();
     } catch (err) {
       setReturnError(err instanceof Error ? err.message : "저장에 실패했습니다.");
     } finally {

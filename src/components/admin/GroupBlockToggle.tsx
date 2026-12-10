@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import { setSessionGroupBlock } from "@/app/(site)/admin/group-bookings/actions";
 
 /**
@@ -12,7 +11,6 @@ import { setSessionGroupBlock } from "@/app/(site)/admin/group-bookings/actions"
  * 일정 마감 목록에도 같이 보인다.
  */
 export function GroupBlockToggle({ sessionId, on }: { sessionId: string; on: boolean }) {
-  const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
@@ -24,7 +22,6 @@ export function GroupBlockToggle({ sessionId, on }: { sessionId: string; on: boo
         setError(res.error);
         return;
       }
-      router.refresh();
     });
 
   return (

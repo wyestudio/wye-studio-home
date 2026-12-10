@@ -1,6 +1,5 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { AdminCard, adminButtonClass, adminInputClass } from "@/components/admin/ui";
 import { STAFF_MAX, STAFF_NAME_MAX } from "@/lib/groupChecklist";
@@ -11,7 +10,6 @@ import { saveStaff } from "../actions";
 type Row = { id: number; name: string };
 
 export function StaffEditor({ initial }: { initial: string[] }) {
-  const router = useRouter();
   const [rows, setRows] = useState<Row[]>(() => initial.map((name, i) => ({ id: i, name })));
   const [nextId, setNextId] = useState(initial.length);
   const [saved, setSaved] = useState(() => JSON.stringify(initial));
@@ -40,7 +38,6 @@ export function StaffEditor({ initial }: { initial: string[] }) {
       setNextId(res.names.length);
       setSaved(JSON.stringify(res.names));
       setNote({ ok: true, text: out.message ?? "저장했습니다." });
-      router.refresh();
     });
   };
 

@@ -55,6 +55,8 @@ export function Checklist({
   const [label, setLabel] = useState("");
   const [owner, setOwner] = useState("");
   const [mine, setMine] = useState("");
+  // 삭제 중인 항목 — 그 줄의 삭제 버튼만 잠근다.
+  const [removing, setRemoving] = useState<string | null>(null);
   // 체크 · 담당은 누른 즉시 화면에 반영하고, 저장은 뒤에서 한다. 목록 전체를 잠그지 않아 연달아 누를 수 있다.
   // router.refresh() 를 따로 부르지 않는다 — 서버 액션의 revalidatePath 가 같은 응답에 새 화면을 실어 보낸다
   // (따로 부르면 페이지 전체를 한 번 더 그려서 두 배로 느려진다).
@@ -182,8 +184,12 @@ export function Checklist({
                 </select>
                 <button
                   type="button"
-                  disabled={pending}
-                  onClick={() => window.confirm(`「${i.label}」 항목을 삭제할까요?`) && run(() => removeChecklistItem({ id, itemId: i.id }))}
+                  disabled={pending && removing === i.id}
+                  onClick={() => {
+                    if (!window.confirm(`「${i.label}」 항목을 삭제할까요?`)) return;
+                    setRemoving(i.id);
+                    run(() => removeChecklistItem({ id, itemId: i.id }));
+                  }}
                   className="min-h-11 rounded-lg px-2 text-body-sm text-muted hover:text-danger"
                 >
                   삭제

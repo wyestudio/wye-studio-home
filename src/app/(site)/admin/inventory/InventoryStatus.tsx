@@ -1,6 +1,5 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { AdminBadge, AdminCard, adminButtonClass, adminInputClass } from "@/components/admin/ui";
 import { MOVE_KINDS, categoryLabel, fmtQty, per20, type MoveKind, type UseBasis } from "@/lib/inventory";
@@ -127,7 +126,6 @@ export function InventoryStatus({ rows, groups, recent, today }: { rows: StatusR
 }
 
 function MoveForm({ row, recent, today, onDone }: { row: StatusRow; recent: { id: string; label: string }[]; today: string; onDone: () => void }) {
-  const router = useRouter();
   const [kind, setKind] = useState<MoveKind>(row.unknown ? "count" : "purchase");
   const [qty, setQty] = useState("");
   const [price, setPrice] = useState("");
@@ -145,7 +143,6 @@ function MoveForm({ row, recent, today, onDone }: { row: StatusRow; recent: { id
       setNote({ ok: true, text: res.message ?? "기록했습니다." });
       setQty("");
       setPrice("");
-      router.refresh();
       onDone();
     });
   };
@@ -219,7 +216,6 @@ function MoveForm({ row, recent, today, onDone }: { row: StatusRow; recent: { id
 }
 
 export function MoveDeleteButton({ id }: { id: string }) {
-  const router = useRouter();
   const [pending, startTransition] = useTransition();
   return (
     <button
@@ -229,7 +225,6 @@ export function MoveDeleteButton({ id }: { id: string }) {
         if (!window.confirm("이 기록을 지울까요? 수량은 되돌리지 않아요 — 맞지 않으면 실사로 맞춰주세요.")) return;
         startTransition(async () => {
           await deleteInventoryMove({ id });
-          router.refresh();
         });
       }}
       className="min-h-9 rounded-lg px-2 text-body-sm text-muted hover:text-danger"

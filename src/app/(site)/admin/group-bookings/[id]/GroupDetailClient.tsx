@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import { AdminField, adminButtonClass, adminInputClass } from "@/components/admin/ui";
 import { TODO_TEXT_MAX } from "@/lib/adminTodos";
 import { charCount } from "@/lib/textClean";
@@ -10,11 +9,11 @@ import { cancelGroup, rescheduleGroup, revealContact, saveGroupName, saveMemo } 
 type Result = { error: string } | { success: true; message?: string };
 
 /**
- * 서버 액션을 부르고 결과 문구를 보여주는 공통 길. 성공하면 화면을 한 번 다시 읽는다(router.refresh).
- * ⚠️ 주기적으로 다시 읽지 않는다 — 저장 직후 한 번뿐이다(wye-server-cost).
+ * 서버 액션을 부르고 결과 문구를 보여주는 공통 길.
+ * router.refresh() 를 부르지 않는다 — 액션이 revalidatePath 를 부르면 Next 가 지금 화면을 다시 그려 같은 응답에 싣는다.
+ * 따로 부르면 페이지 전체를 한 번 더 그려 저장이 두 배로 느려진다. 액션이 revalidate 하지 않는 경우만 화면에서 부른다.
  */
 export function useGroupAction() {
-  const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
   const run = (job: () => Promise<Result>, onDone?: () => void) =>
@@ -23,7 +22,6 @@ export function useGroupAction() {
       if ("error" in res) return setNote({ ok: false, text: res.error });
       setNote({ ok: true, text: res.message ?? "저장했습니다." });
       onDone?.();
-      router.refresh();
     });
   return { pending, note, setNote, run };
 }

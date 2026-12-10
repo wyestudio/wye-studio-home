@@ -1,6 +1,5 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { AdminBadge, AdminCard, adminButtonClass, adminInputClass } from "@/components/admin/ui";
 import { INVENTORY_CATEGORIES, USE_BASES, categoryLabel, fmtQty, type InventoryCategory, type UseBasis } from "@/lib/inventory";
@@ -39,7 +38,6 @@ const draftOf = (i?: ItemRow): Draft => ({
 });
 
 export function InventoryItems({ items }: { items: ItemRow[] }) {
-  const router = useRouter();
   const [editing, setEditing] = useState<string | "new" | null>(null);
   const [showHidden, setShowHidden] = useState(false);
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
@@ -52,7 +50,6 @@ export function InventoryItems({ items }: { items: ItemRow[] }) {
       if ("error" in res) return setNote({ ok: false, text: res.error });
       setNote({ ok: true, text: res.message ?? "저장했습니다." });
       setEditing(null);
-      router.refresh();
     });
   const move = (i: number, d: -1 | 1) => {
     const order = items.filter((x) => !x.hidden).map((x) => x.id);

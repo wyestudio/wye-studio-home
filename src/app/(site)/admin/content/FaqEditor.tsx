@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { saveFaq, deleteFaq, type FaqInput } from "./actions";
 import { RichTextArea } from "../RichTextArea";
 
@@ -17,7 +16,6 @@ export type FaqRow = {
 };
 
 export function FaqEditor({ faq, onDone }: { faq?: FaqRow; onDone?: () => void }) {
-  const router = useRouter();
   const [form, setForm] = useState<FaqInput>({
     id: faq?.id,
     question: faq?.question ?? "",
@@ -38,7 +36,6 @@ export function FaqEditor({ faq, onDone }: { faq?: FaqRow; onDone?: () => void }
       setError(result.error);
       return;
     }
-    router.refresh();
     onDone?.();
   }
 
@@ -51,7 +48,6 @@ export function FaqEditor({ faq, onDone }: { faq?: FaqRow; onDone?: () => void }
       setError(result.error);
       return;
     }
-    router.refresh();
     onDone?.();
   }
 
