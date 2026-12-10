@@ -40,7 +40,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     const html = renderPresenterShell({
       title: c.state.group || c.facts.title,
       state: c.state,
-      boot: { kind, id, api: `/api/admin/presenter/${kind}/${id}`, saveDraw: kind === "group" && !c.cancelled, warnings: c.warnings },
+      boot: { kind, id, api: `/api/admin/presenter/${kind}/${id}`, saveDraw: kind === "group" && !c.cancelled, warnings: c.warnings, epoch: c.state.gameEpoch },
       assets,
     });
     return new NextResponse(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex, nofollow" } });

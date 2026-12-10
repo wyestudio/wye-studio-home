@@ -3,6 +3,7 @@ import { BANK_ACCOUNT_LINE } from "@/lib/bankAccountPrivate";
 import type { AdjustmentRow, GroupRow } from "@/lib/groupAdmin";
 import { settlementFor } from "@/lib/groupAdmin";
 import { addDays, addMinutes, dateLabel } from "@/lib/groupPricing";
+import { TEAM_MAX } from "@/lib/groupTeams";
 import { LATE_BOOKING_DAYS, daysBetween, depositSuggest, isPayType, requiredDeposit } from "@/lib/groupSettlement";
 import { effectiveStage, isConfirmed, maskName, scheduleOf, stageIndex, type GroupStage } from "@/lib/groupStage";
 import type { TemplateBlocks, TemplateVars } from "@/lib/messageTemplate";
@@ -68,8 +69,8 @@ export function timeKo(hhmm: string): string {
   return `${h < 12 ? "오전" : "오후"} ${h12}시${m ? ` ${m}분` : ""}`;
 }
 
-/** 추천 팀 수 — 올림(인원 ÷ 4), 최대 6팀(docs/02 10장). */
-export const teamCountFor = (headcount: number) => Math.min(6, Math.max(1, Math.ceil(headcount / 4)));
+/** 추천 팀 수 — 올림(인원 ÷ 4), 최대 TEAM_MAX 팀(groupTeams.ts 와 같은 규칙). */
+export const teamCountFor = (headcount: number) => Math.min(TEAM_MAX, Math.max(1, Math.ceil(headcount / 4)));
 
 /** 링크를 아직 만들지 못했을 때 링크 자리에 넣는 글. */
 const FORM_LINK_PENDING = "(폼 링크 준비 중)";
