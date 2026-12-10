@@ -55,6 +55,8 @@ import { loadBaroSettings, loadNametagMode, loadParticipants, loadSavedTeams, lo
 import { ParticipantsTab } from "./ParticipantsTab";
 import { TeamsTab } from "./TeamsTab";
 import { BaroCard } from "./BaroCard";
+import { PresenterTab } from "@/components/admin/PresenterTab";
+import { loadPresenterContext } from "@/lib/presenterServer";
 import { ReportTab } from "./ReportTab";
 import { BaroResultTab, type BaroRun } from "./BaroResultTab";
 import { readBaroGroupResult } from "@/lib/baroGroupResult";
@@ -100,7 +102,7 @@ export default async function AdminGroupBookingDetailPage({
   const sp = await searchParams;
   // 들어온 목록(조건 포함) · 홈 달력 날짜로 돌아간다 — adminBack.ts
   const back = safeBack(sp.back, "/group-bookings");
-  const TABS = ["overview", "money", "forms", "people", "teams", "timetable", "script", "report", "baro", "reviews"] as const;
+  const TABS = ["overview", "money", "forms", "people", "teams", "timetable", "script", "presenter", "report", "baro", "reviews"] as const;
   const tab = TABS.find((t) => t === sp.tab) ?? "overview";
 
   const loaded = await loadGroup(id);
@@ -202,6 +204,8 @@ export default async function AdminGroupBookingDetailPage({
       : null;
   // 대본 탭 — 라이브러리 · 이 단체의 대본(저장 또는 자동 조립) · 치환값.
   const scriptView = tab === "script" ? await loadScriptView(id) : null;
+  // 진행 화면 탭 — 열 때 들어갈 상태(일시 · 명단 · 팀 편성은 DB, 나머지는 저장값) · 주의.
+  const presenter = tab === "presenter" ? await loadPresenterContext("group", id) : null;
   // 리포트 탭 — 저장해 둔 내용이 있는지만 본다(내용은 열 때 읽는다).
   const reportSavedAt =
     tab === "report"
@@ -371,6 +375,7 @@ export default async function AdminGroupBookingDetailPage({
           { key: "teams", label: "팀 편성", href: self("teams") },
           { key: "timetable", label: "타임테이블", href: self("timetable") },
           { key: "script", label: "대본", href: self("script") },
+          { key: "presenter", label: "진행 화면", href: self("presenter") },
           { key: "report", label: "리포트", href: self("report") },
           { key: "baro", label: "현장 결과", href: self("baro") },
           { key: "reviews", label: "후기", href: self("reviews"), count: reviewCount ?? undefined },
@@ -481,6 +486,20 @@ export default async function AdminGroupBookingDetailPage({
               },
             };
           })()}
+        />
+      ) : tab === "presenter" && presenter ? (
+        <PresenterTab
+          key={presenter.savedAt ?? "none"}
+          kind="group"
+          id={id}
+          cancelled={cancelled}
+          state={presenter.state}
+          savedAt={presenter.savedAt}
+          warnings={presenter.warnings}
+          peopleCount={presenter.facts.people.length}
+          teams={{ mode: presenter.facts.teamMode, count: presenter.facts.teams?.length ?? null }}
+          teamsHref={self("teams")}
+          timetableHref={self("timetable")}
         />
       ) : tab === "baro" && baroRuns ? (
         <BaroResultTab id={id} runs={baroRuns} timetableHref={self("timetable")} />
