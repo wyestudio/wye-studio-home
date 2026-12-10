@@ -995,17 +995,23 @@ export async function makeChecklist(input: { id: string }): Promise<ActionResult
   }
 }
 
-/** 항목 완료 / 완료 취소. */
+/**
+ * 항목 완료 / 완료 취소.
+ * 체크 · 담당은 자주 누르므로 단체 전체를 읽는 open() 을 거치지 않는다 — 로그인 확인 + 한 줄 저장만 한다.
+ * 그 단체의 항목인지는 inquiry_id 조건으로 거르고, 바뀐 줄이 없으면 실패로 돌린다.
+ */
 export async function setChecklistDone(input: { id: string; itemId: string; done: boolean }): Promise<ActionResult> {
   try {
-    const { supabase } = await open(input.id);
-    if (!UUID.test(input.itemId)) return { error: "항목을 찾을 수 없습니다." };
-    const { error } = await supabase
+    const supabase = await requireAdmin();
+    if (!UUID.test(input.id) || !UUID.test(input.itemId)) return { error: "항목을 찾을 수 없습니다." };
+    const { data, error } = await supabase
       .from("group_checklist_items")
       .update({ done_at: input.done ? new Date().toISOString() : null })
       .eq("id", input.itemId)
-      .eq("inquiry_id", input.id);
+      .eq("inquiry_id", input.id)
+      .select("id");
     if (error) return { error: error.message };
+    if (!data?.length) return { error: "항목을 찾을 수 없습니다. 새로고침해 주세요." };
     refresh(input.id);
     return { success: true };
   } catch (err) {
@@ -1046,16 +1052,18 @@ export async function addChecklistItem(input: { id: string; label: string; owner
 /** 항목의 담당자 수정. */
 export async function setChecklistOwner(input: { id: string; itemId: string; owner: string }): Promise<ActionResult> {
   try {
-    const { supabase } = await open(input.id);
-    if (!UUID.test(input.itemId)) return { error: "항목을 찾을 수 없습니다." };
+    const supabase = await requireAdmin();
+    if (!UUID.test(input.id) || !UUID.test(input.itemId)) return { error: "항목을 찾을 수 없습니다." };
     const owner = cleanLine(input.owner);
     if (charCount(owner) > 20) return { error: "담당자는 20자까지 쓸 수 있어요." };
-    const { error } = await supabase
+    const { data, error } = await supabase
       .from("group_checklist_items")
       .update({ owner: owner || null })
       .eq("id", input.itemId)
-      .eq("inquiry_id", input.id);
+      .eq("inquiry_id", input.id)
+      .select("id");
     if (error) return { error: error.message };
+    if (!data?.length) return { error: "항목을 찾을 수 없습니다. 새로고침해 주세요." };
     refresh(input.id);
     return { success: true, message: "저장했습니다." };
   } catch (err) {
