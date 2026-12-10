@@ -1,0 +1,182 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  buildPresenterState,
+  cleanPresenterSettings,
+  cleanPresenterState,
+  defaultGames,
+  defaultSkinFor,
+  gameOfActivity,
+  kstDateTime,
+  presenterWarnings,
+  teamsFromDraw,
+  validDrawResult,
+  type PresenterFacts,
+  type PresenterPerson,
+} from "@/lib/presenter";
+
+const uuid = (i: number) => `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`;
+const people = (n: number): PresenterPerson[] => Array.from({ length: n }, (_, i) => ({ id: uuid(i), name: `닉${i}`, rooms: i * 7 }));
+const facts = (over: Partial<PresenterFacts> = {}): PresenterFacts => ({
+  kind: "group",
+  title: "문어방 정모",
+  date: "2026-12-20",
+  time: "15:30",
+  welcomeText: null,
+  nametagMode: "beginner",
+  recreations: [],
+  fallbackGames: ["memory", "stop"],
+  people: people(10),
+  teams: null,
+  teamMode: "draw",
+  ...over,
+});
+
+test("12월 행사는 크리스마스 스킨, 그 밖은 일반", () => {
+  assert.equal(defaultSkinFor("2026-12-01"), "christmas");
+  assert.equal(defaultSkinFor("2027-01-09"), "normal");
+  assert.equal(defaultSkinFor(null), "normal");
+});
+
+test("타임테이블 레크 이름 → 진행 화면 게임", () => {
+  assert.equal(gameOfActivity("목격! 기억!"), "memory");
+  assert.equal(gameOfActivity("스톱! 앤 고!"), "stop");
+  assert.equal(gameOfActivity("첫인상 빙고"), "bingo");
+  assert.equal(gameOfActivity("너도?! 나도?!"), null);
+  assert.deepEqual(defaultGames(["스톱! 앤 고!", "목격! 기억!"], ["bingo", "memory"]), ["stop", "memory"]);
+  assert.deepEqual(defaultGames(["너도?! 나도?!"], ["bingo", "memory"]), ["bingo", "memory"]);
+  assert.deepEqual(defaultGames([], ["memory", "stop"]), ["memory", "stop"]);
+  assert.deepEqual(defaultGames(["목격! 기억!", "목격! 기억!"], ["memory", "stop"]), ["memory", "stop"]);
+});
+
+test("현장 추첨 단체: 명단 · 조 수 · 등급 · 스킨이 DB 로 들어간다", () => {
+  const st = buildPresenterState(facts(), null);
+  assert.equal(st.skin, "christmas");
+  assert.equal(st.group, "문어방 정모");
+  assert.equal(st.date, "2026-12-20");
+  assert.equal(st.time, "15:30");
+  assert.equal(st.rewardMode, "beginner");
+  assert.equal(st.drawMode, "beginner");
+  assert.equal(st.onsiteDraw, true);
+  assert.equal(st.teamConfigured, false);
+  assert.equal(st.teamCount, 3); // 10명 ÷ 4 = 3조
+  assert.equal(st.drawPeople.length, 10);
+  assert.deepEqual(st.drawPeople[1], { id: uuid(1), name: "닉1", rooms: 7 });
+  assert.deepEqual(st.stopTeamNames, ["", "", ""]);
+  assert.deepEqual([st.game1, st.game2], ["memory", "stop"]);
+});
+
+test("미리 배정 단체: 편성 · 팀명이 그대로 들어가고 현장 추첨은 꺼진다", () => {
+  const f = facts({
+    teamMode: "preset",
+    teams: [
+      { name: "우쥬", members: [uuid(0), uuid(1), uuid(2)] },
+      { name: "", members: [uuid(3), uuid(4)] },
+      { name: "케이프", members: [uuid(5), uuid(6), uuid(7), uuid(8), uuid(9)] },
+    ],
+  });
+  const st = buildPresenterState(f, { stopTeamNames: ["옛", "이스", "옛"] });
+  assert.equal(st.onsiteDraw, false);
+  assert.equal(st.teamConfigured, true);
+  assert.equal(st.teamCount, 3);
+  assert.equal(st.teams, "닉0, 닉1, 닉2\n닉3, 닉4\n닉5, 닉6, 닉7, 닉8, 닉9");
+  // 관리자 팀명이 우선, 비어 있는 팀은 진행 화면에서 적은 이름
+  assert.deepEqual(st.stopTeamNames, ["우쥬", "이스", "케이프"]);
+  assert.ok(presenterWarnings(f, st).some((w) => w.includes("4명 넘는 팀")));
+});
+
+test("저장한 설정은 DB 기본값보다 우선하고, 날짜 · 명단은 늘 DB 값이다", () => {
+  const st = buildPresenterState(facts(), {
+    skin: "normal",
+    rewardMode: "experienced",
+    game1: "bingo",
+    game2: "bingo",
+    date: "2020-01-01",
+    group: "옛 이름",
+    drawPeople: [{ id: uuid(99), name: "남", rooms: 0 }],
+    teamCount: 5,
+  });
+  assert.equal(st.skin, "normal");
+  assert.equal(st.rewardMode, "experienced");
+  assert.equal(st.game1, "bingo");
+  assert.notEqual(st.game2, "bingo");
+  assert.equal(st.date, "2026-12-20");
+  assert.equal(st.group, "문어방 정모");
+  assert.equal(st.drawPeople.length, 10);
+  assert.equal(st.teamCount, 5);
+});
+
+test("추첨 결과는 명단이 그대로일 때만 되살린다", () => {
+  const f = facts({ people: people(6) });
+  const result = [[0, 1], [2, 3], [4, 5]];
+  const same = buildPresenterState(f, { drawPeople: people(6), drawResult: result, teamCount: 3 });
+  assert.deepEqual(same.drawResult, result);
+  const changed = buildPresenterState(f, { drawPeople: people(5), drawResult: result, teamCount: 3 });
+  assert.equal(changed.drawResult, null);
+  assert.equal(validDrawResult([[0, 1], [2, 3], [4, 4]], 6, 3), false);
+  assert.equal(validDrawResult([[0, 1, 2, 3, 4], [5], []], 6, 3), false);
+});
+
+test("29명 이상이면 미리 알린다(2026-12-10 대표님)", () => {
+  const f = facts({ people: people(29) });
+  const st = buildPresenterState(f, null);
+  assert.equal(st.teamCount, 7);
+  assert.ok(presenterWarnings(f, st).some((w) => w.includes("29명") && w.includes("28명")));
+  assert.equal(presenterWarnings(facts({ people: people(28) }), buildPresenterState(facts({ people: people(28) }), null)).length, 0);
+});
+
+test("회차: 숙련자 · 빙고+목격 기본, 저장값으로 바꿀 수 있다", () => {
+  const f = facts({ kind: "session", nametagMode: "experienced", fallbackGames: ["bingo", "memory"], people: people(12) });
+  const st = buildPresenterState(f, null);
+  assert.equal(st.rewardMode, "experienced");
+  assert.deepEqual([st.game1, st.game2], ["bingo", "memory"]);
+  assert.equal(st.onsiteDraw, true);
+  const b = buildPresenterState(f, { rewardMode: "beginner" });
+  assert.equal(b.rewardMode, "beginner");
+});
+
+test("진행 화면이 보낸 상태는 아는 모양만 남긴다", () => {
+  const c = cleanPresenterState({
+    skin: "christmas",
+    banner: " 문어방 \u0000정모 ",
+    welcome: "안녕\n환영",
+    orderVariant: "nope",
+    rewardMode: "beginner",
+    stopTeamNames: ["A", 3, "아주아주아주아주아주아주아주아주아주아주아주아주아주긴팀명"],
+    drawResult: [[0, 1], [2]],
+    replacements: { "normal:welcome": "data:image/webp;base64,AAAA", "normal:x": "javascript:alert(1)", "bad key!": "data:image/png;base64,AA" },
+    effects: { "normal:order": "fade", "normal:rules": "zoom" },
+    excluded: { "normal:main-3": true, "normal:main-4": false },
+    edits: { "normal:welcome": [{ id: "banner", x: 1 }], "normal:bad": "x" },
+    extra: "버린다",
+  });
+  assert.ok(c);
+  assert.equal(c!.skin, "christmas");
+  assert.equal(c!.banner, "문어방 정모");
+  assert.equal(c!.welcome, "안녕\n환영");
+  assert.equal(c!.orderVariant, undefined);
+  assert.deepEqual(c!.stopTeamNames, ["A", "3", "아주아주아주아주아주아주아주아주아주아주아주아주"]);
+  assert.deepEqual(c!.drawResult, [[0, 1], [2]]);
+  assert.deepEqual(Object.keys(c!.replacements!), ["normal:welcome"]);
+  assert.deepEqual(c!.effects, { "normal:order": "fade" });
+  assert.deepEqual(c!.excluded, { "normal:main-3": true });
+  assert.deepEqual(Object.keys(c!.edits!), ["normal:welcome"]);
+  assert.equal("extra" in c!, false);
+  assert.equal(cleanPresenterState("문자열"), null);
+  assert.deepEqual(cleanPresenterSettings({ skin: "normal", game1: "stop", teams: "a,b", drawResult: null }), { skin: "normal", game1: "stop" });
+});
+
+test("추첨 결과 → 팀 편성: 명단의 모든 사람이 한 번씩", () => {
+  const ps = people(7);
+  const ok = teamsFromDraw([[uuid(0), uuid(1), uuid(2)], [uuid(3), uuid(4)], [uuid(5), uuid(6)]], ps);
+  assert.ok("teams" in ok && ok.teams.length === 3);
+  assert.ok("error" in teamsFromDraw([[uuid(0)], [uuid(1)]], ps));
+  assert.ok("error" in teamsFromDraw([[uuid(0), uuid(0)], [uuid(1)], [uuid(2), uuid(3), uuid(4), uuid(5), uuid(6)]], ps));
+  assert.ok("error" in teamsFromDraw([[uuid(0), uuid(1), uuid(2)], [uuid(3), uuid(4)], [uuid(5)]], ps));
+  assert.ok("error" in teamsFromDraw([[uuid(0), uuid(1), uuid(2)], [uuid(3), uuid(4)], [uuid(5), uuid(77)]], ps));
+});
+
+test("UTC → KST 날짜 · 시각", () => {
+  assert.deepEqual(kstDateTime("2026-12-20T06:30:00.000Z"), { date: "2026-12-20", time: "15:30" });
+  assert.deepEqual(kstDateTime("2026-12-31T16:00:00.000Z"), { date: "2027-01-01", time: "01:00" });
+});

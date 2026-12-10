@@ -1,0 +1,429 @@
+/**
+ * 파티모드 진행 화면(대표님이 만든 WYE Studio 단일 HTML, 2026-12-10)의 상태를 관리자 데이터로 조립하고, 진행 화면이 돌려준 상태를 검사한다.
+ * 전부 순수 함수다 — 어드민 화면("use client")과 서버가 같이 쓴다. 감출 값을 적지 않는다.
+ *
+ * 진행 화면의 상태는 `<script id="session">` JSON 하나다(열쇠 이름은 HTML 의 defaults 와 같다). 여기서 하는 일:
+ *   buildPresenterState   DB 사실(일시 · 단체명 · 명단 · 팀 편성 · 명찰 기준 · 타임테이블 레크) + 저장해 둔 상태 → 열 때 넣을 상태
+ *   cleanPresenterState   진행 화면(브라우저)이 PUT 으로 보낸 상태를 아는 모양만 남겨 저장
+ *   teamsFromDraw         현장 추첨 결과 → 팀 편성 저장용 참가자 id 묶음
+ *
+ * 열 때마다 DB 에서 새로 넣는 값(live): 단체명 · 날짜 · 시간 · 명단(drawPeople) · 팀 편성(teams · teamCount · onsiteDraw) · 팀명.
+ * 저장한 값이 있으면 그것, 없으면 DB 로 기본을 정하는 값: 스킨(12월 = 크리스마스) · 포인트 등급(명찰 기준) · 게임(타임테이블 레크).
+ */
+
+export type PresenterKind = "group" | "session";
+export const isPresenterKind = (v: unknown): v is PresenterKind => v === "group" || v === "session";
+
+export type PresenterSkin = "normal" | "christmas";
+export const PRESENTER_SKINS: { code: PresenterSkin; label: string }[] = [
+  { code: "normal", label: "일반" },
+  { code: "christmas", label: "크리스마스" },
+];
+export type PresenterOrder = "warmup" | "ice" | "team";
+export const PRESENTER_ORDERS: { code: PresenterOrder; label: string }[] = [
+  { code: "warmup", label: "팀워크 워밍업" },
+  { code: "ice", label: "아이스브레이킹 + 조편성" },
+  { code: "team", label: "조편성 + 팀워크 워밍업" },
+];
+/** 진행 화면의 레크 게임. 「너도? 나도!」(same)는 HTML 에서 사용 중지라 고를 수 없다. */
+export type PresenterGame = "bingo" | "memory" | "stop";
+export const PRESENTER_GAMES: { code: PresenterGame; label: string }[] = [
+  { code: "bingo", label: "첫인상 빙고" },
+  { code: "memory", label: "목격! 기억!" },
+  { code: "stop", label: "STOP & GO" },
+];
+export type RewardMode = "beginner" | "experienced";
+export const REWARD_MODES: { code: RewardMode; label: string }[] = [
+  { code: "experienced", label: "숙련자 버전" },
+  { code: "beginner", label: "초심자 버전" },
+];
+
+/** 진행 화면의 팀 배정 페이지 · 현장 추첨 한계(원본 HTML 의 teamAssets · 추첨 규칙). */
+export const DRAW_TEAM_MIN = 3;
+export const DRAW_TEAM_MAX = 7;
+export const DRAW_TEAM_SIZE = 4;
+export const DRAW_PEOPLE_MAX = DRAW_TEAM_MAX * DRAW_TEAM_SIZE; // 28
+export const STOP_NAME_MAX = 24;
+export const PRESENTER_STATE_MAX_BYTES = 8 * 1024 * 1024;
+const REPLACEMENT_MAX_BYTES = 4 * 1024 * 1024;
+const EDITS_MAX_BYTES = 400 * 1024;
+
+export type PresenterPerson = { id: string; name: string; rooms: number; group?: string };
+export type PresenterEvent = { id: string; text: string };
+
+export type PresenterState = {
+  skin: PresenterSkin;
+  group: string;
+  date: string;
+  time: string;
+  weekday: string;
+  banner: string;
+  welcome: string;
+  extraWelcome: boolean;
+  events: PresenterEvent[];
+  orderVariant: PresenterOrder;
+  rewardMode: RewardMode;
+  stopTeamNames: string[];
+  game1: PresenterGame;
+  game2: PresenterGame;
+  teamFirst: boolean;
+  /** 조별 닉네임 — 한 줄에 한 조, 쉼표로 나눈다(HTML 모양 그대로). */
+  teams: string;
+  teamCount: number;
+  teamConfigured: boolean;
+  onsiteDraw: boolean;
+  drawPeople: PresenterPerson[];
+  drawPolicy: "separate" | "keep";
+  drawMode: RewardMode;
+  /** 추첨 결과 — 조마다 drawPeople 의 번호. */
+  drawResult: number[][] | null;
+  showTeams: boolean;
+  /** 페이지 배경 교체(환영 1 · 2 페이지 PNG/PDF). 열쇠 "스킨:페이지" → data:image… */
+  replacements: Record<string, string>;
+  edits: Record<string, unknown[]>;
+  effects: Record<string, string>;
+  excluded: Record<string, boolean>;
+};
+
+/** HTML 의 defaults 와 같다(날짜 · 시간만 비움). */
+export const PRESENTER_DEFAULTS: PresenterState = {
+  skin: "normal",
+  group: "",
+  date: "",
+  time: "",
+  weekday: "",
+  banner: "",
+  welcome: "오늘의 모임에\n오신 걸 환영합니다.",
+  extraWelcome: true,
+  events: [],
+  orderVariant: "ice",
+  rewardMode: "experienced",
+  stopTeamNames: [],
+  game1: "memory",
+  game2: "stop",
+  teamFirst: false,
+  teams: "",
+  teamCount: 0,
+  teamConfigured: false,
+  onsiteDraw: false,
+  drawPeople: [],
+  drawPolicy: "separate",
+  drawMode: "experienced",
+  drawResult: null,
+  showTeams: true,
+  replacements: {},
+  edits: {},
+  effects: {},
+  excluded: {},
+};
+
+/** 관리자 탭에서 고르는 칸. 나머지는 진행 화면에서 고친다. */
+export const SETTING_KEYS = ["skin", "orderVariant", "rewardMode", "game1", "game2", "teamFirst", "showTeams", "extraWelcome", "banner", "welcome"] as const;
+export type PresenterSettings = Pick<PresenterState, (typeof SETTING_KEYS)[number]>;
+
+const isSkin = (v: unknown): v is PresenterSkin => v === "normal" || v === "christmas";
+const isOrder = (v: unknown): v is PresenterOrder => v === "warmup" || v === "ice" || v === "team";
+const isGame = (v: unknown): v is PresenterGame => v === "bingo" || v === "memory" || v === "stop";
+const isReward = (v: unknown): v is RewardMode => v === "beginner" || v === "experienced";
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** 보이지 않는 글자를 빼고 길이를 자른다. 기호는 막지 않는다(화면에 그대로 찍는 값). */
+export function cleanText(v: unknown, max: number, keepNewline = false): string {
+  const s = String(v ?? "")
+    .normalize("NFC")
+    .replace(keepNewline ? /[\u0000-\u0009\u000B-\u001F\u007F]/g : /[\u0000-\u001F\u007F]/g, "")
+    .trim();
+  return Array.from(s).slice(0, max).join("");
+}
+
+/** 행사 월이 12월이면 크리스마스 스킨(2026-12-10 대표님). 날짜가 없으면 일반. */
+export function defaultSkinFor(date: string | null | undefined): PresenterSkin {
+  const m = /^\d{4}-(\d{2})-\d{2}$/.exec(date ?? "");
+  return m && m[1] === "12" ? "christmas" : "normal";
+}
+
+/** 타임테이블 탭의 레크 이름(group_activity_catalog.name) → 진행 화면 게임. 모르는 이름 · 「너도?! 나도?!」 는 null. */
+export function gameOfActivity(name: string | null | undefined): PresenterGame | null {
+  const key = String(name ?? "")
+    .toLowerCase()
+    .replace(/[\s!?·.&,'"()\-_]/g, "");
+  if (!key) return null;
+  if (key.includes("목격") || key.includes("기억") || key === "memory") return "memory";
+  if (key.includes("스톱") || key.includes("스탑") || key.includes("stop")) return "stop";
+  if (key.includes("빙고") || key.includes("bingo")) return "bingo";
+  return null;
+}
+
+/** 레크 기록 → 게임 두 개(서로 다르게). 기록이 없거나 하나뿐이면 기본값으로 채운다. */
+export function defaultGames(recreations: readonly (string | null)[], fallback: readonly [PresenterGame, PresenterGame]): [PresenterGame, PresenterGame] {
+  const picked: PresenterGame[] = [];
+  for (const name of recreations) {
+    const g = gameOfActivity(name);
+    if (g && !picked.includes(g)) picked.push(g);
+    if (picked.length === 2) break;
+  }
+  for (const g of fallback) {
+    if (picked.length === 2) break;
+    if (!picked.includes(g)) picked.push(g);
+  }
+  for (const g of ["memory", "stop", "bingo"] as PresenterGame[]) {
+    if (picked.length === 2) break;
+    if (!picked.includes(g)) picked.push(g);
+  }
+  return [picked[0], picked[1]];
+}
+
+/** UTC 시각(ISO) → KST 날짜 · 시각. */
+export function kstDateTime(iso: string): { date: string; time: string } {
+  const d = new Date(new Date(iso).getTime() + 9 * 60 * 60 * 1000);
+  if (Number.isNaN(d.getTime())) return { date: "", time: "" };
+  const s = d.toISOString();
+  return { date: s.slice(0, 10), time: s.slice(11, 16) };
+}
+
+export const clampTeamCount = (n: number) => Math.min(DRAW_TEAM_MAX, Math.max(DRAW_TEAM_MIN, Math.round(n)));
+
+export type PresenterTeam = { name: string; members: string[] };
+
+/** 열 때 DB 에서 읽어 오는 사실. 이름 · 연락처는 들어오지 않는다(닉네임 · 방수만). */
+export type PresenterFacts = {
+  kind: PresenterKind;
+  /** 모임명(단체) · 회차 이름(회차). */
+  title: string;
+  date: string | null;
+  time: string | null;
+  /** 단체의 환영 문구 칸(group_booking_inquiries.welcome_text). 없으면 null. */
+  welcomeText?: string | null;
+  /** 명찰 기준(참가자 탭) → 포인트 등급 · 코인 기본값. */
+  nametagMode: RewardMode;
+  /** 타임테이블 탭의 레크 이름(진행 순서대로). 회차는 빈 목록. */
+  recreations: readonly (string | null)[];
+  /** 레크 기록이 없을 때의 게임 — 단체 memory+stop(HTML 기본) · 회차 bingo+memory(2026-12-10 대표님). */
+  fallbackGames: readonly [PresenterGame, PresenterGame];
+  people: readonly PresenterPerson[];
+  /** 저장된 팀 편성(단체). 없으면 null. members 는 참가자 id. */
+  teams: readonly PresenterTeam[] | null;
+  /** BAR-O 팀 방식 — preset 이면 편성을 그대로 넣고 현장 추첨을 끈다. */
+  teamMode: "preset" | "draw";
+};
+
+const nameOf = (people: readonly PresenterPerson[]) => new Map(people.map((p) => [p.id, p.name]));
+
+/** 저장된 추첨 결과가 지금 명단 · 조 수에 맞는지. */
+export function validDrawResult(result: unknown, peopleCount: number, teamCount: number): result is number[][] {
+  if (!Array.isArray(result) || result.length !== teamCount) return false;
+  const flat: number[] = [];
+  for (const row of result) {
+    if (!Array.isArray(row) || row.length > DRAW_TEAM_SIZE) return false;
+    for (const i of row) {
+      if (!Number.isInteger(i) || i < 0 || i >= peopleCount) return false;
+      flat.push(i);
+    }
+  }
+  return flat.length === peopleCount && new Set(flat).size === peopleCount;
+}
+
+/**
+ * 열 때 넣을 상태. `saved` 는 전에 저장해 둔 상태(관리자 탭 설정 + 진행 화면 편집). 없으면 null.
+ */
+export function buildPresenterState(facts: PresenterFacts, saved: Partial<PresenterState> | null): PresenterState {
+  const s = saved ?? {};
+  const [g1, g2] = defaultGames(facts.recreations, facts.fallbackGames);
+  const preset = facts.teamMode === "preset" && facts.teams != null && facts.teams.length > 0;
+  const people = facts.people.map((p) => ({ id: p.id, name: p.name, rooms: p.rooms, ...(p.group ? { group: p.group } : {}) }));
+  const names = nameOf(facts.people);
+
+  let teamsText = "";
+  let teamCount: number;
+  let drawResult: number[][] | null = null;
+  if (preset) {
+    const rows = facts.teams!.map((t) => t.members.map((id) => names.get(id)).filter((n): n is string => !!n));
+    teamsText = rows.map((r) => r.join(", ")).join("\n");
+    teamCount = clampTeamCount(facts.teams!.length);
+  } else {
+    const savedCount = Number(s.teamCount);
+    teamCount = Number.isFinite(savedCount) && savedCount > 0 ? clampTeamCount(savedCount) : clampTeamCount(Math.ceil(Math.max(1, people.length) / DRAW_TEAM_SIZE));
+    // 전 추첨 결과는 명단(순서 · 사람)이 그대로일 때만 되살린다.
+    const sameRoster =
+      Array.isArray(s.drawPeople) && s.drawPeople.length === people.length && s.drawPeople.every((p, i) => p && p.id === people[i].id);
+    if (sameRoster && validDrawResult(s.drawResult, people.length, teamCount)) drawResult = s.drawResult;
+  }
+
+  // 팀명: 팀 편성 탭에 적힌 이름이 우선, 비어 있으면 진행 화면에서 적어 둔 이름.
+  const savedNames = Array.isArray(s.stopTeamNames) ? s.stopTeamNames : [];
+  const stopTeamNames = Array.from({ length: teamCount }, (_, i) => {
+    const fromAdmin = facts.teams?.[i]?.name?.trim() ?? "";
+    return cleanText(fromAdmin || savedNames[i] || "", STOP_NAME_MAX);
+  });
+
+  const rewardMode = isReward(s.rewardMode) ? s.rewardMode : facts.nametagMode;
+  const game1 = isGame(s.game1) ? s.game1 : g1;
+  let game2 = isGame(s.game2) ? s.game2 : g2;
+  if (game2 === game1) game2 = (["memory", "stop", "bingo"] as PresenterGame[]).find((g) => g !== game1)!;
+
+  return {
+    ...PRESENTER_DEFAULTS,
+    skin: isSkin(s.skin) ? s.skin : defaultSkinFor(facts.date),
+    group: cleanText(facts.title, 60),
+    date: facts.date ?? "",
+    time: facts.time ?? "",
+    weekday: typeof s.weekday === "string" ? s.weekday : "",
+    banner: typeof s.banner === "string" ? s.banner : "",
+    welcome: typeof s.welcome === "string" ? s.welcome : facts.welcomeText?.trim() || PRESENTER_DEFAULTS.welcome,
+    extraWelcome: typeof s.extraWelcome === "boolean" ? s.extraWelcome : true,
+    events: Array.isArray(s.events) ? s.events : [],
+    orderVariant: isOrder(s.orderVariant) ? s.orderVariant : "ice",
+    rewardMode,
+    stopTeamNames,
+    game1,
+    game2,
+    teamFirst: !!s.teamFirst,
+    teams: teamsText,
+    teamCount,
+    teamConfigured: preset,
+    onsiteDraw: !preset,
+    drawPeople: people,
+    drawPolicy: s.drawPolicy === "keep" ? "keep" : "separate",
+    drawMode: isReward(s.drawMode) ? s.drawMode : rewardMode,
+    drawResult,
+    showTeams: typeof s.showTeams === "boolean" ? s.showTeams : true,
+    replacements: s.replacements && typeof s.replacements === "object" ? s.replacements : {},
+    edits: s.edits && typeof s.edits === "object" ? s.edits : {},
+    effects: s.effects && typeof s.effects === "object" ? s.effects : {},
+    excluded: s.excluded && typeof s.excluded === "object" ? s.excluded : {},
+  };
+}
+
+/** 열 때 · 관리자 탭에 보여줄 주의. 29명 이상(2026-12-10 대표님: 미리 보이게) · 3조 미만 등. */
+export function presenterWarnings(facts: PresenterFacts, state: PresenterState): string[] {
+  const out: string[] = [];
+  const n = facts.people.length;
+  if (state.onsiteDraw && n > DRAW_PEOPLE_MAX) {
+    out.push(`참가자 ${n}명 — 현장 추첨은 ${DRAW_TEAM_MAX}조 × ${DRAW_TEAM_SIZE}명, ${DRAW_PEOPLE_MAX}명까지만 됩니다. 팀 편성 탭에서 「미리 배정」 으로 바꾸거나 명단을 나눠 주세요.`);
+  }
+  if (state.onsiteDraw && n > 0 && n < DRAW_TEAM_MIN) {
+    out.push(`참가자 ${n}명 — 현장 추첨은 ${DRAW_TEAM_MIN}조부터라 사람이 모자랍니다.`);
+  }
+  if (!state.onsiteDraw && facts.teams && facts.teams.length < DRAW_TEAM_MIN) {
+    out.push(`팀 편성이 ${facts.teams.length}팀 — 진행 화면의 팀 배정 페이지는 ${DRAW_TEAM_MIN}~${DRAW_TEAM_MAX}조 그림만 있어 ${DRAW_TEAM_MIN}조 그림에 넣습니다.`);
+  }
+  if (!state.onsiteDraw && facts.teams) {
+    const over = facts.teams.filter((t) => t.members.length > DRAW_TEAM_SIZE).length;
+    if (over) out.push(`${DRAW_TEAM_SIZE}명 넘는 팀이 ${over}팀 — 팀 배정 페이지의 칸이 좁아 글자가 작아집니다.`);
+  }
+  if (n === 0) out.push(facts.kind === "group" ? "참가자 설문 응답이 아직 없습니다 — 명단 없이 열립니다." : "확정 신청자가 아직 없습니다 — 명단 없이 열립니다.");
+  return out;
+}
+
+const bytesOf = (v: unknown) => new TextEncoder().encode(JSON.stringify(v)).length;
+
+function cleanRecord<T>(raw: unknown, each: (v: unknown) => T | null, maxKeys: number): Record<string, T> {
+  const out: Record<string, T> = {};
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>).slice(0, maxKeys)) {
+    if (!/^[\w:\-]{1,60}$/.test(k)) continue;
+    const c = each(v);
+    if (c != null) out[k] = c;
+  }
+  return out;
+}
+
+/**
+ * 진행 화면이 보낸 상태를 저장 전에 **아는 모양만** 남긴다. 브라우저에서 온 값이라 그대로 믿지 않는다.
+ * 모양이 아니면 null. 그림(replacements)은 data:image 만, 한 장 4MB · 전체 8MB 안에서.
+ */
+export function cleanPresenterState(raw: unknown): Partial<PresenterState> | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const s = raw as Record<string, unknown>;
+  const out: Partial<PresenterState> = {};
+  if (isSkin(s.skin)) out.skin = s.skin;
+  if (typeof s.weekday === "string" && /^(|SUN|MON|TUE|WED|THU|FRI|SAT)$/.test(s.weekday)) out.weekday = s.weekday;
+  if (typeof s.banner === "string") out.banner = cleanText(s.banner, 80);
+  if (typeof s.welcome === "string") out.welcome = cleanText(s.welcome, 400, true);
+  if (typeof s.extraWelcome === "boolean") out.extraWelcome = s.extraWelcome;
+  if (Array.isArray(s.events)) {
+    out.events = s.events
+      .slice(0, 20)
+      .filter((e): e is { id: unknown; text: unknown } => !!e && typeof e === "object")
+      .map((e) => ({ id: cleanText(e.id, 20) || "e", text: cleanText(e.text, 400, true) }));
+  }
+  if (isOrder(s.orderVariant)) out.orderVariant = s.orderVariant;
+  if (isReward(s.rewardMode)) out.rewardMode = s.rewardMode;
+  if (Array.isArray(s.stopTeamNames)) out.stopTeamNames = s.stopTeamNames.slice(0, DRAW_TEAM_MAX).map((n) => cleanText(n, STOP_NAME_MAX));
+  if (isGame(s.game1)) out.game1 = s.game1;
+  if (isGame(s.game2)) out.game2 = s.game2;
+  if (typeof s.teamFirst === "boolean") out.teamFirst = s.teamFirst;
+  if (typeof s.teams === "string") out.teams = cleanText(s.teams, 2000, true);
+  if (Number.isFinite(Number(s.teamCount))) out.teamCount = Math.max(0, Math.min(DRAW_TEAM_MAX, Math.round(Number(s.teamCount))));
+  if (typeof s.teamConfigured === "boolean") out.teamConfigured = s.teamConfigured;
+  if (typeof s.onsiteDraw === "boolean") out.onsiteDraw = s.onsiteDraw;
+  if (Array.isArray(s.drawPeople)) {
+    out.drawPeople = s.drawPeople
+      .slice(0, 300)
+      .filter((p): p is Record<string, unknown> => !!p && typeof p === "object")
+      .map((p) => {
+        const person: PresenterPerson = {
+          id: typeof p.id === "string" && UUID.test(p.id) ? p.id : "",
+          name: cleanText(p.name, 40),
+          rooms: Math.max(0, Math.min(9_999_999, Math.floor(Number(p.rooms) || 0))),
+        };
+        const group = cleanText(p.group, 20);
+        return group ? { ...person, group } : person;
+      })
+      .filter((p) => p.name);
+  }
+  if (s.drawPolicy === "keep" || s.drawPolicy === "separate") out.drawPolicy = s.drawPolicy;
+  if (isReward(s.drawMode)) out.drawMode = s.drawMode;
+  if (s.drawResult === null) out.drawResult = null;
+  else if (Array.isArray(s.drawResult) && s.drawResult.length <= DRAW_TEAM_MAX && s.drawResult.every((r) => Array.isArray(r) && r.every((i) => Number.isInteger(i) && i >= 0 && i < 300))) {
+    out.drawResult = s.drawResult as number[][];
+  }
+  if (typeof s.showTeams === "boolean") out.showTeams = s.showTeams;
+  let picBytes = 0;
+  out.replacements = cleanRecord(
+    s.replacements,
+    (v) => {
+      if (typeof v !== "string" || !/^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(v) || v.length > REPLACEMENT_MAX_BYTES) return null;
+      picBytes += v.length;
+      return picBytes <= PRESENTER_STATE_MAX_BYTES - 512 * 1024 ? v : null;
+    },
+    40
+  );
+  const edits = cleanRecord(s.edits, (v) => (Array.isArray(v) && v.every((l) => l && typeof l === "object") ? v : null), 200);
+  out.edits = bytesOf(edits) <= EDITS_MAX_BYTES ? edits : {};
+  out.effects = cleanRecord(s.effects, (v) => (v === "" || v === "fade" || v === "pop" || v === "slide" ? v : null), 200);
+  out.excluded = cleanRecord(s.excluded, (v) => (v === true ? true : null), 200);
+  return bytesOf(out) <= PRESENTER_STATE_MAX_BYTES ? out : null;
+}
+
+/** 관리자 탭이 보낸 설정만 골라 검사한다. */
+export function cleanPresenterSettings(raw: unknown): Partial<PresenterSettings> {
+  const c = cleanPresenterState(raw) ?? {};
+  const out: Partial<PresenterSettings> = {};
+  for (const k of SETTING_KEYS) if (k in c && c[k] !== undefined) (out as Record<string, unknown>)[k] = c[k];
+  return out;
+}
+
+/**
+ * 현장 추첨 결과(조마다 참가자 id) → 팀 편성 저장용. 명단에 있는 사람이 한 번씩, 조당 4명까지, 3~7조.
+ * 모양이 틀리면 이유를 돌려준다.
+ */
+export function teamsFromDraw(raw: unknown, people: readonly PresenterPerson[]): { teams: string[][] } | { error: string } {
+  if (!Array.isArray(raw) || raw.length < DRAW_TEAM_MIN || raw.length > DRAW_TEAM_MAX) return { error: `조는 ${DRAW_TEAM_MIN}~${DRAW_TEAM_MAX}개여야 합니다.` };
+  const ids = new Set(people.map((p) => p.id));
+  const seen = new Set<string>();
+  const teams: string[][] = [];
+  for (const row of raw) {
+    if (!Array.isArray(row) || row.length > DRAW_TEAM_SIZE) return { error: `한 조는 ${DRAW_TEAM_SIZE}명까지입니다.` };
+    const members: string[] = [];
+    for (const id of row) {
+      if (typeof id !== "string" || !UUID.test(id) || !ids.has(id)) return { error: "명단에 없는 참가자가 있습니다. 진행 화면을 다시 열어 주세요." };
+      if (seen.has(id)) return { error: "한 사람이 두 조에 들어 있습니다." };
+      seen.add(id);
+      members.push(id);
+    }
+    teams.push(members);
+  }
+  if (seen.size !== people.length) return { error: "명단의 모든 사람이 조에 들어 있어야 합니다." };
+  return { teams };
+}

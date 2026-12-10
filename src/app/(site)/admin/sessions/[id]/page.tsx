@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { ScriptTab } from "../../group-bookings/[id]/ScriptTab";
 import { loadSessionScriptView } from "@/lib/sessionScriptView";
+import { loadPresenterContext } from "@/lib/presenterServer";
+import { PresenterTab } from "@/components/admin/PresenterTab";
 import { backLabel, safeBack, withBack } from "@/lib/adminBack";
 import { AdminBadge, AdminCard, AdminNotice, AdminTabs, adminButtonClass, type AdminTone } from "@/components/admin/ui";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -100,6 +102,8 @@ const DETAIL_TABS = [
   { key: "sms", label: "문자" },
   // 진행자 대본(2026-11-30 대표님) — 단체 대본과 같은 라이브러리, 파티 기본으로 조립
   { key: "script", label: "대본" },
+  // 파티모드 진행 화면(2026-12-10 대표님) — 노말모드 회차에는 탭을 보이지 않는다
+  { key: "presenter", label: "진행 화면" },
   { key: "settings", label: "설정" },
 ] as const;
 type DetailTab = (typeof DETAIL_TABS)[number]["key"];
@@ -308,6 +312,7 @@ export default async function AdminSessionDetailPage(props: {
   const supabase = createAdminClient();
   // 대본 탭을 볼 때만 대본 재료를 읽는다.
   const scriptView = tab === "script" ? await loadSessionScriptView(params.id) : null;
+  const presenter = tab === "presenter" ? await loadPresenterContext("session", params.id) : null;
 
   const { data: session } = await supabase
     .from("sessions")
@@ -464,7 +469,7 @@ export default async function AdminSessionDetailPage(props: {
           : { label: "마감", tone: "idle" };
   // 탭 주소 — 돌아갈 목록(back)은 지키고, 눌러 들어온 신청 표시(app)는 신청자 탭에서만 쓴다.
   const tabHref = (key: DetailTab) => withBack(`/sessions/${session.id}${key === "people" ? "" : `?tab=${key}`}`, back);
-  const tabs = DETAIL_TABS.map((t) => ({
+  const tabs = DETAIL_TABS.filter((t) => t.key !== "presenter" || !isNormal).map((t) => ({
     key: t.key,
     label: t.label,
     href: tabHref(t.key),
@@ -588,6 +593,25 @@ export default async function AdminSessionDetailPage(props: {
             )}
           </AdminCard>
         )}
+
+        {tab === "presenter" &&
+          (presenter && !presenter.blocked ? (
+            <PresenterTab
+              key={presenter.savedAt ?? "none"}
+              kind="session"
+              id={session.id}
+              cancelled={presenter.cancelled}
+              state={presenter.state}
+              savedAt={presenter.savedAt}
+              warnings={presenter.warnings}
+              peopleCount={presenter.facts.people.length}
+              teams={null}
+              teamsHref={null}
+              timetableHref={null}
+            />
+          ) : (
+            <AdminNotice title="진행 화면을 쓸 수 없는 회차입니다">{presenter?.blocked ?? "노말모드 회차는 진행 화면을 쓰지 않습니다(파티모드만)."}</AdminNotice>
+          ))}
 
         {tab === "settings" && (
           <div className="flex flex-col gap-4">
