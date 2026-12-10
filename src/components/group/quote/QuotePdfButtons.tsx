@@ -5,6 +5,8 @@ import { createPortal } from "react-dom";
 import Image from "next/image";
 import { kstToday, won } from "@/lib/groupPricing";
 import {
+  PROGRAM_NAME,
+  QUOTE_VALID_DAYS,
   SUPPLIER,
   VENUE_ADDRESS,
   buildQuoteDoc,
@@ -12,6 +14,8 @@ import {
   type QuoteDocInput,
   type QuoteDocMode,
 } from "./quoteDocument";
+import { C, cell, h3, head, kv, num, saveA4Pdf, sheet, signed, td, th } from "./pdfSheet";
+import { SealMark } from "./DocSeal";
 
 /*
   신청 화면 · 신청 완료 화면의 「견적서 받기」 — 회사 결재에 첨부할 예상 견적서 PDF(2026-10-26 대표님).
@@ -19,17 +23,8 @@ import {
   왜 브라우저에서 만드는가
     서버가 신청 번호로 PDF 를 만들어 주면, 번호만 알면 남의 담당자 이름 · 연락처가 든 서류를 받을 수
     있다. 방금 신청한 사람의 화면에 있는 값으로만 만들면 그런 통로가 생기지 않는다.
-  어떻게 만드는가
-    A4 크기 견적서를 화면 밖에 잠깐 그려서 그림으로 뜬 뒤(html-to-image) A4 PDF 한 장에 붙인다(jsPDF).
-    두 라이브러리는 버튼을 누를 때만 내려받는다 — 페이지 첫 로딩을 무겁게 하지 않는다.
-  ⚠️ 견적서 안의 크기 · 색은 인쇄물(A4) 기준이라 사이트 디자인 토큰을 쓰지 않고 mm 로 직접 적는다.
+  어떻게 만드는가 — pdfSheet.ts 의 saveA4Pdf(관리자 예약확인서와 같은 길).
 */
-
-const A4_W = 794; // 210mm @96dpi
-const A4_H = 1123; // 297mm @96dpi
-const MM = 96 / 25.4;
-/** 위 12mm · 아래 10mm 여백 안에 들어가야 한다 */
-const CONTENT_H = A4_H - 22 * MM;
 
 /**
  * place — 방문 기록에 남길 자리(2026-12-02 대표님). 신청서 · 완료 화면은 가려진 영역(data-clarity-mask)이라
@@ -50,27 +45,9 @@ export function QuotePdfButtons({ input, place }: { input: QuoteDocInput; place:
     (async () => {
       try {
         if (!node || !doc) throw new Error("견적서를 만들 수 없어요.");
-        await document.fonts.ready;
-        // 상세 견적서에 옵션이 다 붙으면 한 장을 넘는다 — 넘친 만큼만 통째로 줄여 한 장에 담는다
-        const body = node.firstElementChild as HTMLElement | null;
-        if (body && body.scrollHeight > CONTENT_H) {
-          const s = CONTENT_H / body.scrollHeight;
-          body.style.transformOrigin = "top left";
-          body.style.transform = `scale(${s})`;
-          body.style.width = `${100 / s}%`;
-        }
-        const [{ toJpeg }, { jsPDF }] = await Promise.all([import("html-to-image"), import("jspdf")]);
-        const dataUrl = await toJpeg(node, {
-          quality: 0.92,
-          pixelRatio: 2,
-          backgroundColor: "#ffffff",
-          width: A4_W,
-          height: A4_H,
-        });
         if (cancelled) return;
-        const pdf = new jsPDF({ unit: "mm", format: "a4", orientation: "portrait" });
-        pdf.addImage(dataUrl, "JPEG", 0, 0, 210, 297);
-        pdf.save(`우주이스케이프_예상견적서_${mode === "basic" ? "기본" : "상세"}_${doc.number}.pdf`);
+        // 상세 견적서에 옵션이 다 붙으면 한 장을 넘는다 — saveA4Pdf 가 넘친 만큼만 줄여 한 장에 담는다
+        await saveA4Pdf(node, `우주이스케이프_예상견적서_${mode === "basic" ? "기본" : "상세"}_${doc.number}.pdf`);
       } catch {
         if (!cancelled) setError("견적서를 만들지 못했어요. 잠시 후 다시 눌러주세요.");
       } finally {
@@ -127,48 +104,9 @@ export function QuotePdfButtons({ input, place }: { input: QuoteDocInput; place:
   );
 }
 
-const C = { ink: "#1d1a24", muted: "#6b6577", line: "#dcd6e2", soft: "#f6f2f8", accent: "#b43bb9", accentSoft: "#fbeefc" };
-const th: React.CSSProperties = {
-  width: "22mm",
-  textAlign: "left",
-  fontWeight: 600,
-  color: C.muted,
-  background: C.soft,
-  whiteSpace: "nowrap",
-  border: `1px solid ${C.line}`,
-  padding: "1mm 2.4mm",
-  verticalAlign: "top",
-};
-const td: React.CSSProperties = { border: `1px solid ${C.line}`, padding: "1mm 2.4mm", verticalAlign: "top" };
-const kv: React.CSSProperties = { width: "100%", borderCollapse: "collapse", fontSize: "9pt" };
-const h3: React.CSSProperties = { fontSize: "10pt", fontWeight: 700, margin: "4.5mm 0 1.5mm" };
-const num: React.CSSProperties = { textAlign: "right", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" };
-const cell: React.CSSProperties = { padding: "1.4mm 2.4mm", borderBottom: `1px solid ${C.line}`, verticalAlign: "top" };
-const head: React.CSSProperties = {
-  background: C.soft,
-  fontWeight: 700,
-  padding: "1.6mm 2.4mm",
-  textAlign: "left",
-  borderTop: `1.5px solid ${C.ink}`,
-  borderBottom: `1px solid ${C.line}`,
-};
-
 function QuoteSheet({ doc, ref }: { doc: QuoteDoc; ref: React.Ref<HTMLDivElement> }) {
   return (
-    <div
-      ref={ref}
-      style={{
-        width: A4_W,
-        height: A4_H,
-        padding: "12mm 15mm 0",
-        boxSizing: "border-box",
-        background: "#fff",
-        color: C.ink,
-        fontSize: "9.5pt",
-        lineHeight: 1.5,
-        overflow: "hidden",
-      }}
-    >
+    <div ref={ref} style={sheet}>
       <div>
         <header
           style={{
@@ -191,6 +129,9 @@ function QuoteSheet({ doc, ref }: { doc: QuoteDoc; ref: React.Ref<HTMLDivElement
           </span>
           <span>
             견적일<b style={{ color: C.ink, fontWeight: 600, marginLeft: 4 }}>{doc.issuedAt}</b>
+          </span>
+          <span>
+            유효기간<b style={{ color: C.ink, fontWeight: 600, marginLeft: 4 }}>{doc.validUntil}까지</b>
           </span>
         </div>
 
@@ -232,7 +173,17 @@ function QuoteSheet({ doc, ref }: { doc: QuoteDoc; ref: React.Ref<HTMLDivElement
                 ].map(([k, v]) => (
                   <tr key={k}>
                     <th style={th}>{k}</th>
-                    <td style={td}>{v}</td>
+                    <td style={td}>
+                      {k === "대표자" ? (
+                        // 「(인)」 은 칸 오른쪽 끝 빈자리에 — 위아래 칸(상호 · 이메일) 글자를 가리지 않는다
+                        <span style={{ display: "flex", justifyContent: "space-between", alignItems: "center", paddingRight: "3mm" }}>
+                          {v}
+                          <SealMark />
+                        </span>
+                      ) : (
+                        v
+                      )}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -265,7 +216,7 @@ function QuoteSheet({ doc, ref }: { doc: QuoteDoc; ref: React.Ref<HTMLDivElement
         <table style={kv}>
           <tbody>
             {[
-              ["행사명", "단체 팀빌딩 프로그램 (팀 대항 방탈출형, 단독 진행)"],
+              ["행사명", PROGRAM_NAME],
               ["일시", `${doc.eventDate} ${doc.eventTime}`],
               ["인원", `${doc.headcount}명`],
               ["장소", VENUE_ADDRESS],
@@ -386,6 +337,7 @@ function QuoteSheet({ doc, ref }: { doc: QuoteDoc; ref: React.Ref<HTMLDivElement
 
         <ul style={{ margin: "4mm 0 0", padding: 0, listStyle: "none", fontSize: "8.5pt", color: C.muted }}>
           <li>※ 본 견적서는 예약 확정 전의 예상 금액이며, 일정 확인 후 최종 금액을 안내드립니다.</li>
+          <li>※ 본 견적서는 발행일로부터 {QUOTE_VALID_DAYS}일간 유효합니다.</li>
           <li>※ 모든 금액은 부가가치세가 포함된 금액입니다. 세금계산서는 합계 기준으로 공급가액·세액을 분리해 발행됩니다.</li>
           <li>※ 입금 계좌는 일정 확정 후 따로 안내드립니다.</li>
           <li>※ 참가 연령은 만 16세 이상이며, 식사는 제공되지 않습니다.</li>
@@ -395,6 +347,3 @@ function QuoteSheet({ doc, ref }: { doc: QuoteDoc; ref: React.Ref<HTMLDivElement
   );
 }
 
-function signed(n: number): string {
-  return n < 0 ? `-${(-n).toLocaleString("ko-KR")}` : n.toLocaleString("ko-KR");
-}
