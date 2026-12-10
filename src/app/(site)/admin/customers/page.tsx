@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/admin/AdminLink";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { Chevron } from "@/components/ui/Chevron";
 import { formatKrw, formatDateFull } from "@/lib/format";

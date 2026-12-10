@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/admin/AdminLink";
 
 /**
  * 「방문 분석」 과 「페이지 보고서」 가 같이 쓰는 기간 계산과 화면 부품.

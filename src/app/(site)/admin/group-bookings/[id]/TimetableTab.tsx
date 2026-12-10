@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/admin/AdminLink";
 import { useState } from "react";
 import { AdminBadge, AdminCard, adminButtonClass, adminInputClass } from "@/components/admin/ui";
 import {

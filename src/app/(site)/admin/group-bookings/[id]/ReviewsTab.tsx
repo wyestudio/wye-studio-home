@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/admin/AdminLink";
 import { useRouter } from "next/navigation";
 import { AdminBadge, AdminCard, AdminEmpty, adminButtonClass, type AdminTone } from "@/components/admin/ui";
 import { downloadCsv, toCsv } from "@/lib/csv";

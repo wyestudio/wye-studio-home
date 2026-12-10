@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/admin/AdminLink";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { formatDateTimeFull } from "@/lib/format";
 import { AdminBadge, AdminEmpty, AdminPage, AdminTabs, adminButtonClass, adminInputClass } from "@/components/admin/ui";

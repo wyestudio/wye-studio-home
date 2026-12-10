@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/admin/AdminLink";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { withBack } from "@/lib/adminBack";
 import { GRADE, SIGNALS, hotDates, leadDates, scoreLead, signalRates, sortSizes, type Grade, type LeadRow } from "@/lib/groupLeads";

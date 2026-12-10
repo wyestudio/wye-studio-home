@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/admin/AdminLink";
 import { ScriptTab } from "../../group-bookings/[id]/ScriptTab";
 import { loadSessionScriptView } from "@/lib/sessionScriptView";
 import { loadPresenterContext } from "@/lib/presenterServer";
