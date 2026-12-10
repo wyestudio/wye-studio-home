@@ -162,6 +162,8 @@ export type ConfirmationDoc = {
   organizerName: string;
   eventDate: string;
   eventTime: string;
+  /** 행사일이 발급일보다 앞이면 이용 완료 — 회사가 선결제인지 이용 후 정산인지 가른다. */
+  usage: "이용 완료" | "예약 확정 (이용 전)";
   headcount: number;
   rows: ConfirmationRow[];
   /** 최종 이용 금액(부가세 포함) = 정산 총액. */
@@ -247,6 +249,7 @@ export function buildConfirmationDoc(input: ConfirmationInput, issuedYmd: string
     organizerName: input.organizerName?.trim() ?? "",
     eventDate: longDateWithDay(date),
     eventTime: `${time}~${addMinutes(time, schedule.minutes)}, 총 ${durationLabel(schedule.minutes)}`,
+    usage: date < issuedYmd ? "이용 완료" : "예약 확정 (이용 전)",
     headcount: input.headcount,
     rows,
     total,

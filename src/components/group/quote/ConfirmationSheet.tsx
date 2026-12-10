@@ -4,12 +4,14 @@ import Image from "next/image";
 import { PROGRAM_NAME, SUPPLIER, VENUE_ADDRESS } from "./quoteDocument";
 import type { ConfirmationDoc } from "./confirmationDocument";
 import { C, cell, h3, head, kv, num, sheet, signed, td, th } from "./pdfSheet";
+import { SealMark } from "./DocSeal";
 
 /*
   예약확인서 A4 한 장 — 관리자 단체 상세의 금액 탭에서 만든다(2026-12-10 대표님, 회사 경비처리용).
   틀 · 색 · 표는 예상 견적서(QuotePdfButtons 의 QuoteSheet)와 같다(pdfSheet.ts). 첫 발급본(쿠팡 Benefits)을
   대표님이 보고 정한 모양이다: 공급자 칸은 등록번호 · 상호 · 대표자 · 주소(푸터 주소) · 연락처(이메일만),
-  직인은 아직 없다 — 생기면 맨 아래 확인 문구 옆에 넣는다.
+  직인은 맨 아래 「대표 김시온」 끝에 찍는다(DocSeal.tsx). 결제 날짜 · 접수일 · 확정일은 적지 않는다 —
+  DB 시각은 운영자가 「확인」 을 누른 때라 실제와 다를 수 있고, 결제 증빙은 카드 전표 · 세금계산서다.
   ⚠️ 크기 · 색은 인쇄물(A4) 기준이라 사이트 디자인 토큰을 쓰지 않고 mm 로 직접 적는다.
 */
 
@@ -112,6 +114,7 @@ export function ConfirmationSheet({ doc, ref }: { doc: ConfirmationDoc; ref: Rea
             {[
               ["이용 프로그램", PROGRAM_NAME],
               ["이용 일시", `${doc.eventDate} ${doc.eventTime}`],
+              ["이용 상태", doc.usage],
               ["확정 인원", `${doc.headcount}명`],
               ["이용 장소", VENUE_ADDRESS],
             ].map(([k, v]) => (
@@ -201,6 +204,7 @@ export function ConfirmationSheet({ doc, ref }: { doc: ConfirmationDoc; ref: Rea
             <span style={{ display: "inline-block", width: "8mm" }} />
             <span style={{ fontWeight: 400, fontSize: "10pt", color: C.muted, marginRight: "2mm" }}>{SUPPLIER.name}</span>
             대표 {SUPPLIER.owner}
+            <SealMark size="19mm" />
           </p>
         </div>
       </div>

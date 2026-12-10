@@ -1,5 +1,6 @@
 import {
   OPTION,
+  addDays,
   addMinutes,
   durationLabel,
   weekdayOf,
@@ -89,9 +90,14 @@ export function optionDocRows(o: QuoteOptions): QuoteDocRow[] {
   return rows;
 }
 
+/** 견적 유효기간 — 발행일로부터 30일(2026-12-10 대표님). 직인이 찍힌 견적서가 요금이 바뀐 뒤에도 쓰이지 않게. */
+export const QUOTE_VALID_DAYS = 30;
+
 export type QuoteDoc = {
   number: string;
   issuedAt: string;
+  /** 발행일 + 30일 — 「○년 ○월 ○일까지」 */
+  validUntil: string;
   recipient: string;
   organizerName: string;
   contact: string;
@@ -198,6 +204,7 @@ export function buildQuoteDoc(input: QuoteDocInput, issuedYmd: string, mode: Quo
   return {
     number: `WYE-G-${issuedYmd.replace(/-/g, "")}-${input.id.slice(0, 4).toUpperCase()}`,
     issuedAt: longDate(issuedYmd),
+    validUntil: longDate(addDays(issuedYmd, QUOTE_VALID_DAYS)),
     recipient: input.groupName?.trim() || input.organizerName,
     organizerName: input.organizerName,
     contact: input.contact,

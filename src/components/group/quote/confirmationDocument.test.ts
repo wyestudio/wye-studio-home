@@ -75,6 +75,7 @@ test("쿠팡 Benefits 12/1 — 확정 정산 380,700원 · 법인카드 전액 �
   assert.equal(doc.groupName, "쿠팡 Benefits");
   assert.equal(doc.eventDate, "2026년 12월 1일(화)");
   assert.equal(doc.eventTime, "15:00~18:00, 총 3시간");
+  assert.equal(doc.usage, "이용 완료");
   assert.equal(doc.headcount, 9);
   assert.deepEqual(
     doc.rows.map((r) => [r.name, r.qty, r.unit, r.amount]),
@@ -201,4 +202,32 @@ test("견적서 품목은 공용 함수로 옮긴 뒤에도 그대로다", () =>
       ["행사 후 정리 서비스", "", "1", 150000, 150000],
     ]
   );
+});
+
+test("이용 상태 — 행사일이 발급일보다 앞이면 이용 완료, 당일 · 이후면 예약 확정(이용 전)", () => {
+  const src = input({ adjustments: [COUPANG_DISCOUNT] });
+  assert.equal(buildConfirmationDoc(src, "2026-12-02", "")?.usage, "이용 완료");
+  assert.equal(buildConfirmationDoc(src, "2026-12-01", "")?.usage, "예약 확정 (이용 전)");
+  assert.equal(buildConfirmationDoc(src, "2026-11-30", "")?.usage, "예약 확정 (이용 전)");
+});
+
+test("견적서 유효기간 — 발행일로부터 30일(달 · 해 넘김)", () => {
+  const quoteInput = (issued: string) =>
+    buildQuoteDoc(
+      {
+        id: "6e5a77f8-0000-0000-0000-000000000000",
+        quote: calcQuote({ headcount: 9, date: "2026-12-02", time: "15:00", options: { icebreaking: true, character: false, afterPartyHours: 0, cleanup: false } }),
+        options: { icebreaking: true, character: false, afterPartyHours: 0, cleanup: false },
+        headcount: 9,
+        date: "2026-12-02",
+        time: "15:00",
+        organizerName: "",
+        groupName: null,
+        contact: "",
+      },
+      issued,
+      "basic"
+    );
+  assert.equal(quoteInput("2026-12-10")?.validUntil, "2027년 1월 9일");
+  assert.equal(quoteInput("2027-02-01")?.validUntil, "2027년 3월 3일");
 });
