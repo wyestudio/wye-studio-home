@@ -13,13 +13,16 @@ test("인원별 추천 팀 수와 팀당 인원 (시안 시나리오)", () => {
   assert.deepEqual(sizes(14), [3, 3, 4, 4]);
   assert.deepEqual(sizes(17), [3, 3, 3, 4, 4]);
   assert.deepEqual(sizes(24), [4, 4, 4, 4, 4, 4]);
-  assert.deepEqual(sizes(26), [4, 4, 4, 4, 5, 5]);
+  // 2026-12-10 최대 8팀 — 26명은 7팀(전에는 6팀 [4,4,4,4,5,5])
+  assert.deepEqual(sizes(26), [3, 3, 4, 4, 4, 4, 4]);
+  assert.deepEqual(sizes(32), [4, 4, 4, 4, 4, 4, 4, 4]);
+  assert.deepEqual(sizes(40), [5, 5, 5, 5, 5, 5, 5, 5]);
 });
 
-test("팀은 최대 6팀, 인원 차이는 1명 이내, 모두 한 번씩만 들어간다", () => {
+test("팀은 최대 8팀, 인원 차이는 1명 이내, 모두 한 번씩만 들어간다", () => {
   for (const n of [0, 1, 2, 5, 7, 13, 25, 60, 200]) {
     const teams = suggestTeams(people(n));
-    assert.ok(teams.length >= 1 && teams.length <= 6);
+    assert.ok(teams.length >= 1 && teams.length <= 8);
     assert.equal(teams.length, teamCountFor(n));
     const s = teams.map((t) => t.members.length);
     assert.ok(Math.max(...s) - Math.min(...s) <= 1, `${n}명: ${s}`);
@@ -36,7 +39,7 @@ test("팀 수를 정해 다시 나누면 팀명 · 구호는 남는다", () => {
   assert.equal(again[0].name, "탈출 어벤져스 ★");
   assert.equal(again[0].slogan, "나가자! 1등!");
   assert.deepEqual(again.map((t) => t.members.length).sort(), [2, 2, 3, 3, 3]);
-  assert.equal(suggestTeams(people(13), 99).length, 6);
+  assert.equal(suggestTeams(people(13), 99).length, 8);
   assert.equal(suggestTeams(people(13), 0).length, 1);
 });
 

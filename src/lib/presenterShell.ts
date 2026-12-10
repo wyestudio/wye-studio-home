@@ -14,7 +14,7 @@ import type { PresenterAssets } from "@/lib/presenterServer";
  * 중계 창은 원본 코드가 `window.open` + `document.write` 로 같은 문서를 복제한다 — blob 주소는 같은 출처라 그대로 쓸 수 있다.
  */
 
-export type PresenterBoot = { kind: string; id: string; api: string; saveDraw: boolean; warnings: string[] };
+export type PresenterBoot = { kind: string; id: string; api: string; saveDraw: boolean; warnings: string[]; /** 진행 결과 초기화 횟수 — STOP & GO 저장 열쇠에 붙는다. */ epoch: number };
 
 const jsonForScript = (v: unknown) => JSON.stringify(v).replace(/</g, "\\u003c");
 

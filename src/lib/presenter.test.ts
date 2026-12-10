@@ -176,6 +176,27 @@ test("추첨 결과 → 팀 편성: 명단의 모든 사람이 한 번씩", () =
   assert.ok("error" in teamsFromDraw([[uuid(0), uuid(1), uuid(2)], [uuid(3), uuid(4)], [uuid(5), uuid(77)]], ps));
 });
 
+test("STOP & GO 세트 · 진행 결과 초기화 횟수는 저장값을 따르고, 8팀이면 7조 한계를 알린다", () => {
+  const st = buildPresenterState(facts(), { stopSet: "escape", gameEpoch: 3 });
+  assert.equal(st.stopSet, "escape");
+  assert.equal(st.gameEpoch, 3);
+  assert.equal(buildPresenterState(facts(), { stopSet: "nope" as unknown as "ice", gameEpoch: -1 }).stopSet, "ice");
+  assert.equal(buildPresenterState(facts(), null).gameEpoch, 0);
+  const c = cleanPresenterState({ stopSet: "escape", gameEpoch: 2 });
+  assert.equal(c!.stopSet, "escape");
+  assert.equal(c!.gameEpoch, 2);
+  assert.equal("gameEpoch" in cleanPresenterState({ gameEpoch: 1.5 })!, false);
+  const eight = facts({
+    people: people(32),
+    teamMode: "preset",
+    teams: Array.from({ length: 8 }, (_, t) => ({ name: "", members: Array.from({ length: 4 }, (_, i) => uuid(t * 4 + i)) })),
+  });
+  const s8 = buildPresenterState(eight, null);
+  assert.equal(s8.teamCount, 7);
+  assert.equal(s8.teams.split("\n").length, 8);
+  assert.ok(presenterWarnings(eight, s8).some((w) => w.includes("8팀") && w.includes("7조")));
+});
+
 test("UTC → KST 날짜 · 시각", () => {
   assert.deepEqual(kstDateTime("2026-12-20T06:30:00.000Z"), { date: "2026-12-20", time: "15:30" });
   assert.deepEqual(kstDateTime("2026-12-31T16:00:00.000Z"), { date: "2027-01-01", time: "01:00" });

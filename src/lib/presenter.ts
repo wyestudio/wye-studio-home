@@ -33,6 +33,12 @@ export const PRESENTER_GAMES: { code: PresenterGame; label: string }[] = [
   { code: "stop", label: "STOP & GO" },
 ];
 export type RewardMode = "beginner" | "experienced";
+/** STOP & GO 의 문제 세트(게임 안 「세트 선택」). ice = 1 아이스크림 · escape = 2 서울 방탈출 매장명. 열 때 게임이 시작 전이면 미리 고른다(2026-12-10 대표님). */
+export type StopSet = "ice" | "escape";
+export const STOP_SETS: { code: StopSet; label: string }[] = [
+  { code: "ice", label: "세트 1 · 아이스크림" },
+  { code: "escape", label: "세트 2 · 서울 방탈출 매장명" },
+];
 export const REWARD_MODES: { code: RewardMode; label: string }[] = [
   { code: "experienced", label: "숙련자 버전" },
   { code: "beginner", label: "초심자 버전" },
@@ -64,6 +70,7 @@ export type PresenterState = {
   orderVariant: PresenterOrder;
   rewardMode: RewardMode;
   stopTeamNames: string[];
+  stopSet: StopSet;
   game1: PresenterGame;
   game2: PresenterGame;
   teamFirst: boolean;
@@ -83,9 +90,11 @@ export type PresenterState = {
   edits: Record<string, unknown[]>;
   effects: Record<string, string>;
   excluded: Record<string, boolean>;
+  /** 진행 결과 초기화 횟수 — STOP & GO 가 브라우저에 남기는 진행 기록의 열쇠에 들어간다. 올리면 게임이 새로 시작한다. */
+  gameEpoch: number;
 };
 
-/** HTML 의 defaults 와 같다(날짜 · 시간만 비움). */
+/** HTML 의 defaults 와 같다(날짜 · 시간만 비움). stopSet · gameEpoch 는 관리자 쪽에서 더한 열쇠다. */
 export const PRESENTER_DEFAULTS: PresenterState = {
   skin: "normal",
   group: "",
@@ -99,6 +108,7 @@ export const PRESENTER_DEFAULTS: PresenterState = {
   orderVariant: "ice",
   rewardMode: "experienced",
   stopTeamNames: [],
+  stopSet: "ice",
   game1: "memory",
   game2: "stop",
   teamFirst: false,
@@ -115,16 +125,18 @@ export const PRESENTER_DEFAULTS: PresenterState = {
   edits: {},
   effects: {},
   excluded: {},
+  gameEpoch: 0,
 };
 
 /** 관리자 탭에서 고르는 칸. 나머지는 진행 화면에서 고친다. */
-export const SETTING_KEYS = ["skin", "orderVariant", "rewardMode", "game1", "game2", "teamFirst", "showTeams", "extraWelcome", "banner", "welcome"] as const;
+export const SETTING_KEYS = ["skin", "orderVariant", "rewardMode", "game1", "game2", "stopSet", "teamFirst", "showTeams", "extraWelcome", "banner", "welcome"] as const;
 export type PresenterSettings = Pick<PresenterState, (typeof SETTING_KEYS)[number]>;
 
 const isSkin = (v: unknown): v is PresenterSkin => v === "normal" || v === "christmas";
 const isOrder = (v: unknown): v is PresenterOrder => v === "warmup" || v === "ice" || v === "team";
 const isGame = (v: unknown): v is PresenterGame => v === "bingo" || v === "memory" || v === "stop";
 const isReward = (v: unknown): v is RewardMode => v === "beginner" || v === "experienced";
+const isStopSet = (v: unknown): v is StopSet => v === "ice" || v === "escape";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** 보이지 않는 글자를 빼고 길이를 자른다. 기호는 막지 않는다(화면에 그대로 찍는 값). */
@@ -275,6 +287,7 @@ export function buildPresenterState(facts: PresenterFacts, saved: Partial<Presen
     orderVariant: isOrder(s.orderVariant) ? s.orderVariant : "ice",
     rewardMode,
     stopTeamNames,
+    stopSet: isStopSet(s.stopSet) ? s.stopSet : "ice",
     game1,
     game2,
     teamFirst: !!s.teamFirst,
@@ -291,6 +304,7 @@ export function buildPresenterState(facts: PresenterFacts, saved: Partial<Presen
     edits: s.edits && typeof s.edits === "object" ? s.edits : {},
     effects: s.effects && typeof s.effects === "object" ? s.effects : {},
     excluded: s.excluded && typeof s.excluded === "object" ? s.excluded : {},
+    gameEpoch: Number.isInteger(s.gameEpoch) && (s.gameEpoch as number) >= 0 ? (s.gameEpoch as number) : 0,
   };
 }
 
@@ -303,6 +317,9 @@ export function presenterWarnings(facts: PresenterFacts, state: PresenterState):
   }
   if (state.onsiteDraw && n > 0 && n < DRAW_TEAM_MIN) {
     out.push(`참가자 ${n}명 — 현장 추첨은 ${DRAW_TEAM_MIN}조부터라 사람이 모자랍니다.`);
+  }
+  if (!state.onsiteDraw && facts.teams && facts.teams.length > DRAW_TEAM_MAX) {
+    out.push(`팀 편성이 ${facts.teams.length}팀 — 진행 화면의 팀 배정 페이지와 STOP & GO 는 ${DRAW_TEAM_MAX}조까지라 ${DRAW_TEAM_MAX + 1}팀째부터는 들어가지 않습니다. 팀 편성 탭에서 ${DRAW_TEAM_MAX}팀으로 줄여 주세요.`);
   }
   if (!state.onsiteDraw && facts.teams && facts.teams.length < DRAW_TEAM_MIN) {
     out.push(`팀 편성이 ${facts.teams.length}팀 — 진행 화면의 팀 배정 페이지는 ${DRAW_TEAM_MIN}~${DRAW_TEAM_MAX}조 그림만 있어 ${DRAW_TEAM_MIN}조 그림에 넣습니다.`);
@@ -350,6 +367,8 @@ export function cleanPresenterState(raw: unknown): Partial<PresenterState> | nul
   if (isOrder(s.orderVariant)) out.orderVariant = s.orderVariant;
   if (isReward(s.rewardMode)) out.rewardMode = s.rewardMode;
   if (Array.isArray(s.stopTeamNames)) out.stopTeamNames = s.stopTeamNames.slice(0, DRAW_TEAM_MAX).map((n) => cleanText(n, STOP_NAME_MAX));
+  if (isStopSet(s.stopSet)) out.stopSet = s.stopSet;
+  if (Number.isInteger(s.gameEpoch) && (s.gameEpoch as number) >= 0 && (s.gameEpoch as number) <= 1_000_000) out.gameEpoch = s.gameEpoch as number;
   if (isGame(s.game1)) out.game1 = s.game1;
   if (isGame(s.game2)) out.game2 = s.game2;
   if (typeof s.teamFirst === "boolean") out.teamFirst = s.teamFirst;

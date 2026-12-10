@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { requireAdmin, toActionError, type ActionResult } from "@/lib/adminGuard";
 import { cleanPresenterSettings, isPresenterKind } from "@/lib/presenter";
-import { deletePresenter, loadPresenterContext, mergePresenterSettings } from "@/lib/presenterServer";
+import { deletePresenter, loadPresenterContext, mergePresenterSettings, resetPresenterResults } from "@/lib/presenterServer";
 
 /** 진행 화면 탭(단체 · 파티모드 회차)의 서버 액션. 진행 화면 자체는 /api/admin/presenter 로 저장한다. */
 
@@ -28,6 +28,19 @@ export async function savePresenterSettings(input: { kind: string; id: string; s
     return { success: true, message: "저장했습니다. 진행 화면을 열면 이 설정으로 시작합니다." };
   } catch (err) {
     return toActionError(err, "저장에 실패했습니다.");
+  }
+}
+
+/** 진행 결과(추첨 결과 · STOP & GO 진행 기록)만 지운다. 페이지 교체 · 설정 · 팀명 · 팀 편성은 그대로다. */
+export async function resetPresenterRun(input: { kind: string; id: string }): Promise<ActionResult> {
+  try {
+    await requireAdmin();
+    if (!isPresenterKind(input.kind) || !UUID.test(input.id)) return { error: "없는 주소입니다." };
+    await resetPresenterResults(input.kind, input.id);
+    refresh(input.kind, input.id);
+    return { success: true, message: "추첨 결과와 STOP & GO 진행 기록을 지웠습니다. 다음에 열면 새로 시작합니다(페이지 교체는 그대로)." };
+  } catch (err) {
+    return toActionError(err, "초기화하지 못했습니다.");
   }
 }
 

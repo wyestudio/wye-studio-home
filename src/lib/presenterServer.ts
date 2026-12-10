@@ -160,6 +160,18 @@ export async function mergePresenterSettings(kind: PresenterKind, id: string, se
   await savePresenterState(kind, id, { ...(saved.state ?? {}), ...settings });
 }
 
+/**
+ * 진행 결과만 지운다 — 추첨 결과, 그리고 STOP & GO 가 브라우저에 남긴 진행 기록(열쇠의 epoch 를 올려 새 기록으로).
+ * 페이지 교체 · 편집 · 설정 · 팀명은 그대로다(2026-12-10 대표님 — 페이지 변경은 유지).
+ * 팀 편성 탭의 편성은 건드리지 않는다 — 현장 추첨을 다시 하려면 팀 편성 탭에서 BAR-O 팀 방식을 「현장 추첨」 으로 바꾼다.
+ */
+export async function resetPresenterResults(kind: PresenterKind, id: string): Promise<void> {
+  const saved = await loadSaved(kind, id);
+  const prev = saved.state ?? {};
+  const epoch = Number.isInteger(prev.gameEpoch) && (prev.gameEpoch as number) >= 0 ? (prev.gameEpoch as number) : 0;
+  await savePresenterState(kind, id, { ...prev, drawResult: null, teamConfigured: false, gameEpoch: epoch + 1 });
+}
+
 export async function deletePresenter(kind: PresenterKind, id: string): Promise<void> {
   const t = TABLE[kind];
   const { error } = await createAdminClient().from(t.table).delete().eq(t.col, id);
