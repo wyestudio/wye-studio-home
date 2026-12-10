@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { baroSessionsAuth } from "@/lib/baroAuth";
-import { baroMinigames, baroTeams, isBaroTeamMode } from "@/lib/baroGroup";
+import { baroMinigames, baroRecreations, baroTeams, isBaroTeamMode } from "@/lib/baroGroup";
 import { formUrl, readFormLinks } from "@/lib/groupFormLinks";
 import { cleanNametagState } from "@/lib/groupNametag";
 import { loadSavedTeams, loadTeamPeople } from "@/lib/groupPeople";
@@ -125,9 +125,9 @@ async function groupDetail(g: GroupRow, date: string, origin: string) {
     supabase.from("group_nametag_states").select("state").eq("inquiry_id", g.id).maybeSingle(),
     supabase
       .from("group_activities")
-      .select("idx, variant, group_activity_catalog(name, baro_number)")
+      .select("kind, idx, variant, group_activity_catalog(name, baro_number, score_mode, points)")
       .eq("inquiry_id", g.id)
-      .eq("kind", "minigame")
+      .in("kind", ["minigame", "recreation"])
       .order("idx"),
     readFormLinks(g.id),
   ]);
@@ -140,13 +140,20 @@ async function groupDetail(g: GroupRow, date: string, origin: string) {
   const teamMode = isBaroTeamMode(g.baro_team_mode) ? g.baro_team_mode : "draw";
   const preset = teamMode === "preset" ? baroTeams(people, saved) : null;
 
-  type CatRef = { name: string; baro_number: number | null };
-  type ActRow = { variant: string | null; group_activity_catalog: CatRef | CatRef[] | null };
+  type CatRef = { name: string; baro_number: number | null; score_mode: string | null; points: number | null };
+  type ActRow = { kind: string; variant: string | null; group_activity_catalog: CatRef | CatRef[] | null };
+  const actRows = ((acts.data ?? []) as unknown as ActRow[]).map((a) => ({
+    kind: a.kind,
+    variant: a.variant,
+    cat: Array.isArray(a.group_activity_catalog) ? a.group_activity_catalog[0] : a.group_activity_catalog,
+  }));
   const minigames = baroMinigames(
-    ((acts.data ?? []) as unknown as ActRow[]).map((a) => {
-      const c = Array.isArray(a.group_activity_catalog) ? a.group_activity_catalog[0] : a.group_activity_catalog;
-      return { name: c?.name ?? null, variant: a.variant, baroNumber: c?.baro_number ?? null };
-    })
+    actRows.filter((a) => a.kind === "minigame").map((a) => ({ name: a.cat?.name ?? null, variant: a.variant, baroNumber: a.cat?.baro_number ?? null }))
+  );
+  const recreations = baroRecreations(
+    actRows
+      .filter((a) => a.kind === "recreation")
+      .map((a) => ({ name: a.cat?.name ?? null, variant: a.variant, scoreMode: a.cat?.score_mode ?? null, points: a.cat?.points ?? null }))
   );
 
   return {
@@ -162,6 +169,8 @@ async function groupDetail(g: GroupRow, date: string, origin: string) {
     participants: preset ? [] : people.map((p) => ({ name: p.nick, rooms: p.count, gender: p.gender, applicationNo: null })),
     nametagMode,
     minigames,
+    // 레크리에이션(진행 순서) — 레크 옵션이 없거나 아직 안 고른 단체는 []. BAR-O 가 레크별 팀 지급 칸으로 쓴다.
+    recreations,
     characterEdit: !!g.options?.character,
     // 단체 후기 설문 주소(공개 · 로그인 없음). QR 그림이 아니라 주소다 — BAR-O 가 QR 로 그린다. 링크를 아직 안 만들었으면 null.
     surveyUrl: links.review ? formUrl(links.review) : null,

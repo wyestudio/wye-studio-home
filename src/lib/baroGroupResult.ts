@@ -1,3 +1,5 @@
+import { rankingFromScores, type ActivityResult, type ScoreMode } from "@/lib/groupActivities";
+
 /**
  * BAR-O(현장 앱)가 단체 회차를 마칠 때 보내는 결과 — 받는 모양과 거르는 규칙(POST /api/baro-result/group).
  * 저장은 group_baro_results, 보는 곳은 단체 상세 › 현장 결과 탭.
@@ -13,7 +15,9 @@
  *               solvedOrder: [{ number: 1, at: 1764583200000, reward: 10 }],   푼 순서와 정답 처리 시각(epoch ms)
  *               hintLog: [{ number: 3, at: 1764583500000 }], answerLog: [] }],  힌트 · 정답 보기를 연 시각. 2026-11-12 이전 회차는 at: null
  *     minigames: [{ number: 5, name: "라면 초성 퀴즈", teams: [{ seat: "A", correct: 9, points: 9 }] }],
- *     adjustments: [{ seat: "A", amount: 10, note: "레크 1등" }]     관리자 보너스 · 시작 포인트 · 레크 보상
+ *     recreations: [{ slot: 1, name: "목격! 기억!", teams: [{ seat: "A", points: 5 }] }],   레크별 팀 지급(2026-12-10 부터).
+ *                                       slot 은 /api/baro-sessions 단체 상세 recreations 의 slot. 여기 보낸 지급은 adjustments 에 다시 싣지 않는다
+ *     adjustments: [{ seat: "A", amount: 10, note: "보너스" }]     관리자 보너스 · 시작 포인트
  *   }
  *
  * ⚠️ 닉네임 말고 개인정보는 받지 않는다 — members 에 출생년도 등이 실려 와도 닉네임만 남긴다.
@@ -45,6 +49,7 @@ export type BaroTimedEvent = { number: number; at: number | null };
 export type BaroSolvedEvent = BaroTimedEvent & { reward: number | null };
 export type BaroResultMinigame = { number: number; name: string; teams: { seat: string; correct: number; points: number }[] };
 export type BaroResultAdjustment = { seat: string; amount: number; note: string };
+export type BaroResultRecreation = { slot: number; name: string; teams: { seat: string; points: number }[] };
 export type BaroGroupResult = {
   runId: string;
   inquiryId: string | null;
@@ -54,6 +59,8 @@ export type BaroGroupResult = {
   sealedAt: string;
   teams: BaroResultTeam[];
   minigames: BaroResultMinigame[];
+  /** 2026-12-10 전에 저장된 기록에는 없다 — readBaroGroupResult 가 [] 로 채운다. */
+  recreations: BaroResultRecreation[];
   adjustments: BaroResultAdjustment[];
 };
 
@@ -172,6 +179,25 @@ export function cleanBaroGroupResult(raw: unknown): { result: BaroGroupResult } 
     });
   }
 
+  // 레크 — 형식이 틀린 줄은 버린다(결과 전체를 4xx 로 돌려보내지 않는다). 같은 칸이 두 번 오면 처음 것.
+  const recreations: BaroResultRecreation[] = [];
+  for (const g of list(b.recreations, 8).map(obj)) {
+    const slot = int(g.slot);
+    if (slot == null || slot < 1 || slot > 8 || recreations.some((x) => x.slot === slot)) continue;
+    recreations.push({
+      slot,
+      name: text(g.name, 40) || `레크 ${slot}`,
+      teams: list(g.teams, BARO_RESULT_TEAMS_MAX)
+        .map(obj)
+        .flatMap((t) => {
+          const seat = text(t.seat, 8);
+          const points = int(t.points);
+          return seats.has(seat) && points != null && points >= 0 && points <= 999 ? [{ seat, points }] : [];
+        }),
+    });
+  }
+  recreations.sort((a, b) => a.slot - b.slot);
+
   const adjustments: BaroResultAdjustment[] = list(b.adjustments, 200)
     .map(obj)
     .flatMap((a) => {
@@ -181,7 +207,7 @@ export function cleanBaroGroupResult(raw: unknown): { result: BaroGroupResult } 
     });
 
   return {
-    result: { runId, inquiryId, date, startTime, groupName: text(b.groupName, 60), sealedAt: sealed.toISOString(), teams, minigames, adjustments },
+    result: { runId, inquiryId, date, startTime, groupName: text(b.groupName, 60), sealedAt: sealed.toISOString(), teams, minigames, recreations, adjustments },
   };
 }
 
@@ -189,7 +215,7 @@ export function cleanBaroGroupResult(raw: unknown): { result: BaroGroupResult } 
 export function readBaroGroupResult(raw: unknown): BaroGroupResult | null {
   const r = obj(raw);
   if (typeof r.runId !== "string" || !Array.isArray(r.teams) || !Array.isArray(r.minigames) || !Array.isArray(r.adjustments)) return null;
-  return r as unknown as BaroGroupResult;
+  return { ...(r as unknown as BaroGroupResult), recreations: Array.isArray(r.recreations) ? (r.recreations as BaroResultRecreation[]) : [] };
 }
 
 /** BAR-O 자리 → 홈페이지 팀 순서(0부터). A=0, B=1 … 숫자 자리는 1=0. 모르면 null. */
@@ -210,6 +236,26 @@ export function minigameScores(game: BaroResultMinigame, teamCount: number): Rec
     if (i != null && i < teamCount) scores[String(i)] = t.correct;
   }
   return scores;
+}
+
+/**
+ * BAR-O 레크 지급 → 타임테이블 결과 칸. 팀 순서를 모르는 자리는 뺀다. 점수 방식(카탈로그)에 맞춰 바꾼다:
+ *   winner   가장 많이 받은 팀들(0점이면 1등 없음)
+ *   ranking  받은 점수 순으로 순위 묶음(0점 팀은 순위 밖)
+ *   points · custom  받은 점수 그대로
+ * 홈페이지 점수 규칙(1등 5점 · 순위 10/7/5/3/1)으로 다시 세므로 BAR-O 가 준 숫자와 다를 수 있다 — 부르는 쪽이 비교해 알린다.
+ */
+export function recreationResult(mode: ScoreMode, rec: BaroResultRecreation, teamCount: number): ActivityResult {
+  const scores: Record<string, number> = {};
+  for (const t of rec.teams) {
+    const i = seatIndex(t.seat);
+    if (i != null && i < teamCount) scores[String(i)] = t.points;
+  }
+  if (mode === "points" || mode === "custom") return { scores };
+  const positive = Object.fromEntries(Object.entries(scores).filter(([, p]) => p > 0));
+  if (mode === "ranking") return { ranking: rankingFromScores(positive) };
+  const top = Math.max(0, ...Object.values(positive));
+  return { winners: top > 0 ? Object.entries(positive).filter(([, p]) => p === top).map(([t]) => Number(t)).sort((a, b) => a - b) : [] };
 }
 
 const nickKey = (s: string) => s.normalize("NFC").replace(/\s+/g, "").toLowerCase();
