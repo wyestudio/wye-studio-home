@@ -1,6 +1,5 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { AdminBadge, AdminCard, AdminNotice, adminButtonClass, adminInputClass } from "@/components/admin/ui";
 import { resetPresenter, resetPresenterRun, savePresenterSettings } from "@/app/(site)/admin/presenterActions";
@@ -56,7 +55,6 @@ const pick = (s: PresenterState): PresenterSettings => ({
 });
 
 export function PresenterTab(p: PresenterTabProps) {
-  const router = useRouter();
   const [pending, start] = useTransition();
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
   const initial = pick(p.state);
@@ -69,8 +67,8 @@ export function PresenterTab(p: PresenterTabProps) {
     start(async () => {
       const res = await job();
       if ("error" in res) return setNote({ ok: false, text: res.error });
+      // 화면은 다시 부르지 않는다 — 저장 함수의 revalidatePath 가 새 화면을 응답에 실어 보낸다(router.refresh 를 더 부르면 두 번 그린다 · wye-server-cost).
       setNote({ ok: true, text: res.message ?? "저장했습니다." });
-      router.refresh();
     });
 
   const save = () => {
@@ -187,7 +185,7 @@ export function PresenterTab(p: PresenterTabProps) {
             value={stopSetFor(form.skin, form.stopSet)}
             options={stopSetsFor(form.skin)}
             onChange={(v) => set("stopSet", v)}
-            hint={form.skin === "christmas" ? "크리스마스 판은 주제 5개 · 게임이 시작 전일 때 열면 이 주제가 미리 골라집니다." : "일반 판은 주제 2개 · 게임이 시작 전일 때 열면 이 주제가 미리 골라집니다."}
+            hint="게임이 시작 전일 때 열면 이 주제가 미리 골라집니다."
           />
           {p.timetableHref && (
             <p className="-mt-3 text-body-sm text-muted">
