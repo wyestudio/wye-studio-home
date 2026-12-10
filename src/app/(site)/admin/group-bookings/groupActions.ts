@@ -38,7 +38,7 @@ import { otherKey } from "@/lib/groupForms/schema";
 import { cleanText, cleanValue, isVisible, otherError, pickedOther, questionError, type Answers } from "@/lib/groupForms/validate";
 import { syncEventChecklist } from "@/lib/groupLeader";
 import { DEFAULT_DUE, dueAtOf, isChecklistPhase } from "@/lib/groupChecklist";
-import { cleanActivities, reportGamesOf, reportScoresOf } from "@/lib/groupActivities";
+import { activityPoints, cleanActivities, reportGamesOf, reportScoresOf, type ActivityResult, type ScoreMode } from "@/lib/groupActivities";
 import { cleanFlags, cleanTimetable } from "@/lib/groupTimetable";
 import { loadActivityCatalog, loadActivities } from "@/lib/groupRunServer";
 import { STAGE_SEGMENT, cleanEntries, cleanSettings, findBlock, stageOfCode } from "@/lib/groupScript";
@@ -55,7 +55,7 @@ import { charCount, cleanLine } from "@/lib/textClean";
 import { syncGroupTotal } from "@/lib/financeGroup";
 import { cardChargeOf, percentLabel } from "@/lib/financeRevenue";
 import { BARO_TIMER_MAX, isBaroTeamMode } from "@/lib/baroGroup";
-import { baroTeamsToHome, minigameScores, readBaroGroupResult } from "@/lib/baroGroupResult";
+import { baroTeamsToHome, minigameScores, readBaroGroupResult, recreationResult, seatIndex } from "@/lib/baroGroupResult";
 
 /**
  * 단체 예약 운영 — 등록 · 입금 확인 · 일정 변경 · 취소 · 금액(관리자 개편 4단계).
@@ -1656,7 +1656,7 @@ export async function saveActivities(input: { id: string; activities: unknown })
 
 /**
  * 현장 결과(BAR-O) → 타임테이블 미니게임 결과 칸. BAR-O 번호가 같은 「문제당 1점 · 자유 점수」 게임에만 맞힌 수를 넣는다.
- * 팀은 BAR-O 자리 순서(A=1팀)로 맞춘다. 레크는 BAR-O 에 따로 기록이 없어 건드리지 않는다.
+ * 팀은 BAR-O 자리 순서(A=1팀)로 맞춘다. 레크는 applyBaroRecreations 가 따로 넣는다.
  */
 export async function applyBaroMinigames(input: { id: string; runId: string }): Promise<ActionResult> {
   try {
@@ -1701,6 +1701,74 @@ export async function applyBaroMinigames(input: { id: string; runId: string }): 
     refresh(input.id);
     const mismatch = result.teams.length !== homeTeams ? ` BAR-O 는 ${result.teams.length}팀, 홈페이지 팀 편성은 ${homeTeams}팀이에요 — 팀 편성을 맞춰야 점수가 다 보입니다.` : "";
     return { success: true, message: `미니게임 ${done}개에 맞힌 수를 넣었습니다.${missing.length ? ` 타임테이블에 없는 게임: ${missing.join(" · ")}.` : ""}${mismatch}` };
+  } catch (err) {
+    return toActionError(err, "넣지 못했습니다.");
+  }
+}
+
+/**
+ * 현장 결과(BAR-O) 레크 지급 → 타임테이블 레크 결과 칸(리포트 점수표가 그 칸을 읽는다).
+ * BAR-O 의 slot 은 /api/baro-sessions 가 보낸 레크 순서(게임을 고른 칸만, idx 순)다 — 같은 셈으로 짝짓고, 이름이 다르면 넣지 않는다
+ * (BAR-O 로 보낸 뒤 타임테이블 레크를 바꾼 경우). 점수는 카탈로그 점수 방식으로 바꿔 넣는다(recreationResult).
+ */
+export async function applyBaroRecreations(input: { id: string; runId: string }): Promise<ActionResult> {
+  try {
+    const { supabase, group } = await open(input.id);
+    const [{ data: row, error: rErr }, catalog, { data: acts, error: aErr }, people, savedTeams] = await Promise.all([
+      supabase.from("group_baro_results").select("payload").eq("run_id", input.runId).eq("inquiry_id", input.id).maybeSingle(),
+      loadActivityCatalog(true),
+      supabase.from("group_activities").select("id, idx, catalog_id, result").eq("inquiry_id", input.id).eq("kind", "recreation").order("idx"),
+      loadTeamPeople(input.id),
+      loadSavedTeams(input.id),
+    ]);
+    // 타임테이블이 쓰는 팀 수(applyBaroMinigames 와 같은 셈) — 다르면 넘는 팀은 타임테이블 · 리포트에 안 보인다.
+    const homeTeams = savedTeams ? reconcileTeams(savedTeams, people).teams.length : people.length ? suggestTeams(people).length : teamCountFor(group.headcount);
+    if (rErr) return { error: rErr.message };
+    if (aErr) return { error: aErr.message };
+    const result = readBaroGroupResult((row as { payload?: unknown } | null)?.payload);
+    if (!result) return { error: "현장 결과를 찾지 못했습니다." };
+    if (!result.recreations.length) return { error: "이 회차에는 BAR-O 레크 기록이 없습니다." };
+    const byId = new Map(catalog.map((c) => [c.id, c]));
+    // BAR-O 로 보낸 순서와 같게 — 게임을 고른 칸만 세어 1부터.
+    const picked = (acts ?? [])
+      .map((a) => ({ id: a.id as string, result: (a.result ?? {}) as ActivityResult, cat: byId.get(a.catalog_id as string) }))
+      .filter((a) => !!a.cat?.name.trim());
+    if (!picked.length) return { error: "타임테이블에 레크를 먼저 저장해 주세요." };
+    const done: string[] = [];
+    const skipped: string[] = [];
+    const differs: string[] = [];
+    for (const rec of result.recreations) {
+      const target = picked[rec.slot - 1];
+      if (!target?.cat || target.cat.name.trim() !== rec.name.trim()) {
+        skipped.push(`${rec.slot}. ${rec.name}`);
+        continue;
+      }
+      const mode = target.cat.score_mode as ScoreMode;
+      const next = recreationResult(mode, rec, TEAM_MAX);
+      const { error } = await supabase
+        .from("group_activities")
+        .update({ result: { ...target.result, ...next }, updated_at: new Date().toISOString() })
+        .eq("id", target.id);
+      if (error) return { error: error.message };
+      done.push(rec.name);
+      // 홈페이지 점수 규칙으로 다시 센 점수가 BAR-O 가 준 점수와 다르면 알린다(리포트 점수표는 홈페이지 규칙을 따른다).
+      const home = activityPoints(mode, target.cat.points, next, TEAM_MAX);
+      const gave = rec.teams.some((t) => {
+        const i = seatIndex(t.seat);
+        return i != null && i < TEAM_MAX && home[i] !== t.points;
+      });
+      if (gave) differs.push(rec.name);
+    }
+    if (!done.length) return { error: `타임테이블 레크와 맞는 기록이 없습니다(${skipped.join(" · ")}) — 레크 순서 · 이름을 확인해 주세요.` };
+    refresh(input.id);
+    return {
+      success: true,
+      message:
+        `레크 ${done.length}개 결과를 넣었습니다.` +
+        (skipped.length ? ` 타임테이블과 이름 · 순서가 달라 뺀 것: ${skipped.join(" · ")}.` : "") +
+        (differs.length ? ` 점수표는 홈페이지 점수 규칙으로 계산해 BAR-O 지급과 다릅니다: ${differs.join(" · ")}.` : "") +
+        (result.teams.length !== homeTeams ? ` BAR-O 는 ${result.teams.length}팀, 홈페이지 팀 편성은 ${homeTeams}팀이에요 — 팀 편성을 맞춰야 점수가 다 보입니다.` : ""),
+    };
   } catch (err) {
     return toActionError(err, "넣지 못했습니다.");
   }
