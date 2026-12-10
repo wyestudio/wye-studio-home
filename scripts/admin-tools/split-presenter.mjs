@@ -148,6 +148,29 @@ html = html
   );
 //    회차 상태는 서버가 채운다.
 html = html.replace(/<script id="session" type="application\/json">[^<]*<\/script>/, '<script id="session" type="application/json">__WYE_SESSION__</script>');
+//    STOP & GO 가 브라우저(localStorage)에 남기는 진행 기록의 열쇠에 단체(회차) id 와 「진행 결과 초기화」 횟수(epoch)를 붙인다.
+//    원본은 열쇠가 하나라, 관리자 호스트에서 열면 모든 단체가 한 기록을 나눠 쓰게 된다 — 전 단체의 점수가 다음 단체에 나온다.
+//    게임 HTML 은 embeddedGames JSON 안의 문자열이라 " 와 \ 를 쓰지 않는 코드로 끼운다(JSON 이 그대로 유효하게).
+const keyPatch =
+  "const KEY='$1'+(function(){try{var b=window.parent&&window.parent.WYE_BOOT;return b?':'+b.kind+':'+b.id+':'+(b.epoch||0):''}catch(e){return ''}})()";
+const keyCount = (html.match(/const KEY='wye-stopandgo-[a-z]+-v1'/g) || []).length;
+if (keyCount !== 2) {
+  console.error(`STOP & GO 저장 열쇠(const KEY='wye-stopandgo-…')가 2개여야 하는데 ${keyCount}개입니다. 파일을 고치지 않았습니다.`);
+  process.exit(1);
+}
+html = html.replace(/const KEY='(wye-stopandgo-[a-z]+-v1)'/g, keyPatch);
+//    게임 창이 열릴 때 관리자에서 고른 세트(state.stopSet: ice · escape)를 미리 고른다 — 게임이 첫 페이지일 때만(진행 중이면 건드리지 않는다).
+//    원본의 load 처리기: 팀명 → 입장(enter) 순. 그 뒤에 세트를 넣는다. 중계 창도 같은 코드를 복제하므로 양쪽에 다 적용된다.
+const loadMarker = "gameFrame.contentWindow?.WYEStopControl?.names(state.stopTeamNames||[]);gameFrame.contentWindow?.WYEStopControl?.command('enter',wyeGameEntry);";
+if (html.split(loadMarker).length !== 2) {
+  console.error("게임 창 load 처리기(names → enter)를 하나만 찾아야 하는데 다릅니다. 파일을 고치지 않았습니다.");
+  process.exit(1);
+}
+html = html.replace(
+  loadMarker,
+  loadMarker +
+    "try{const wyeSc=gameFrame.contentWindow?.WYEStopControl;const wyeSt=wyeSc?.status?.();if((state.stopSet==='ice'||state.stopSet==='escape')&&wyeSt&&wyeSt.page===0&&!(wyeSt.teams||[]).some(t=>t.score))wyeSc.command('set',state.stopSet)}catch(e){console.warn('세트 미리 선택 실패',e)}"
+);
 //    연동 코드는 본 스크립트 다음, </body> 앞에.
 const bridge = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "presenter-bridge.js"), "utf8");
 const tail = html.lastIndexOf("</script></body></html>");

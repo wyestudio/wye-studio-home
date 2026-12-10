@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { AdminBadge, AdminCard, AdminNotice, adminButtonClass, adminInputClass } from "@/components/admin/ui";
-import { resetPresenter, savePresenterSettings } from "@/app/(site)/admin/presenterActions";
+import { resetPresenter, resetPresenterRun, savePresenterSettings } from "@/app/(site)/admin/presenterActions";
 import {
   DRAW_PEOPLE_MAX,
   PRESENTER_GAMES,
@@ -11,6 +11,7 @@ import {
   PRESENTER_SKINS,
   REWARD_MODES,
   SETTING_KEYS,
+  STOP_SETS,
   type PresenterKind,
   type PresenterSettings,
   type PresenterState,
@@ -45,6 +46,7 @@ const pick = (s: PresenterState): PresenterSettings => ({
   rewardMode: s.rewardMode,
   game1: s.game1,
   game2: s.game2,
+  stopSet: s.stopSet,
   teamFirst: s.teamFirst,
   showTeams: s.showTeams,
   extraWelcome: s.extraWelcome,
@@ -77,6 +79,10 @@ export function PresenterTab(p: PresenterTabProps) {
   const reset = () => {
     if (!window.confirm("진행 화면에서 고친 내용(교체한 그림 · 팀명 · 추첨 결과 포함)과 여기 설정을 모두 지우고 처음 상태로 돌립니다. 명단 · 팀 편성은 그대로입니다. 계속할까요?")) return;
     run(() => resetPresenter({ kind: p.kind, id: p.id }));
+  };
+  const resetRun = () => {
+    if (!window.confirm("추첨 결과와 STOP & GO 진행 기록(점수 · 라운드)을 지웁니다. 교체한 그림 · 설정 · 팀명 · 팀 편성 탭은 그대로입니다. 계속할까요?")) return;
+    run(() => resetPresenterRun({ kind: p.kind, id: p.id }));
   };
 
   const teamLine = !p.teams
@@ -167,6 +173,7 @@ export function PresenterTab(p: PresenterTabProps) {
               </select>
             </label>
           </div>
+          <Radios label="STOP & GO 문제 세트" name="stopset" value={form.stopSet} options={STOP_SETS} onChange={(v) => set("stopSet", v)} hint="게임이 시작 전일 때 열면 이 세트가 미리 골라집니다." />
           {p.timetableHref && (
             <p className="-mt-3 text-body-sm text-muted">
               타임테이블 탭의 레크 게임이 기본값입니다.{" "}
@@ -189,12 +196,15 @@ export function PresenterTab(p: PresenterTabProps) {
           <label className="flex flex-col gap-1">
             <span className="text-label font-semibold text-foreground">환영 문구</span>
             <textarea value={form.welcome} onChange={(e) => set("welcome", e.target.value)} rows={3} maxLength={400} className={`${adminInputClass} max-w-md`} />
-            <span className="text-body-sm text-muted">환영 1 · 2 페이지의 그림(PNG · PDF)은 당분간 진행 화면 안에서 직접 바꿉니다 — 바꾼 그림도 여기에 저장됩니다.</span>
+            <span className="text-body-sm text-muted">환영 1 · 2 페이지의 그림(PNG · PDF)은 당분간 진행 화면 안에서 직접 바꿉니다 — 바꾼 그림 · 편집은 단체별로 저장돼 다음에 열 때 그대로입니다.</span>
           </label>
 
           <div className="flex flex-wrap items-center gap-3">
             <button type="button" onClick={save} disabled={!dirty} className={adminButtonClass("primary")}>
               {pending ? "저장 중…" : "설정 저장"}
+            </button>
+            <button type="button" onClick={resetRun} className={adminButtonClass("secondary")}>
+              진행 결과 초기화
             </button>
             <button type="button" onClick={reset} disabled={!p.savedAt} className={adminButtonClass("danger")}>
               처음 상태로
