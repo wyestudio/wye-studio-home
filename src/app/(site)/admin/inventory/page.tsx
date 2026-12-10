@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/admin/AdminLink";
 import { AdminCard, AdminPage, AdminTabs, adminButtonClass } from "@/components/admin/ui";
 import { formatDateTimeFull } from "@/lib/format";
 import { dateLabel, kstToday } from "@/lib/groupPricing";

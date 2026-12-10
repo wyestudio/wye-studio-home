@@ -1,7 +1,7 @@
 "use client";
 
 import { Fragment, useMemo, useState, useTransition } from "react";
-import Link from "next/link";
+import Link from "@/components/admin/AdminLink";
 import { CopyUrlButton } from "@/components/admin/CopyUrlButton";
 import { formatDateFull, formatDateTimeFull } from "@/lib/format";
 import { SessionStatusToggle } from "@/components/admin/SessionStatusToggle";

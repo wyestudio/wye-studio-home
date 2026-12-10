@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/admin/AdminLink";
 import { Chevron } from "@/components/ui/Chevron";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { GROUP_KINDS } from "@/lib/groupBooking";

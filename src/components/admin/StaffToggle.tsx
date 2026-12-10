@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/admin/AdminLink";
 
 /**
  * 「우리 기기도 보기」 — 방문 발자취 · 방문 분석 · 페이지 보고서 위의 체크(2026-12-01 대표님).

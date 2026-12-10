@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/admin/AdminLink";
 import { AdminPage } from "@/components/admin/ui";
 import { DEFAULT_DUE, isChecklistPhase, isDueKind, type ChecklistTemplateRow } from "@/lib/groupChecklist";
 import { loadStaff } from "@/lib/groupAdmin";

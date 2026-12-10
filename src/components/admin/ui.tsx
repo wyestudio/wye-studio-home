@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/admin/AdminLink";
 
 /**
  * 관리자 공통 부품(2026-11-27 관리자 개편) — 화면마다 따로 디자인하지 않으려고 한곳에 둔다.

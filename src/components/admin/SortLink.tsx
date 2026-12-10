@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/admin/AdminLink";
 import { Chevron } from "@/components/ui/Chevron";
 
 export type SortDir = "asc" | "desc";
