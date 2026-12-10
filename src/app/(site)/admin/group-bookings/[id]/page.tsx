@@ -8,7 +8,9 @@ import { addMinutes, dateLabel, kstToday, won } from "@/lib/groupPricing";
 import { ensureFormLinks, formUrl } from "@/lib/groupFormLinks";
 import { groupRefund, isPayType, requiredDeposit } from "@/lib/groupSettlement";
 import { AdminBadge, AdminCard, AdminPage, AdminTabs, adminButtonClass, type AdminTone } from "@/components/admin/ui";
-import { daysLeftOf, loadGroup, loadGroupTemplates, loadStaff, settlementFor } from "@/lib/groupAdmin";
+import { confirmationInputOf, daysLeftOf, loadGroup, loadGroupTemplates, loadStaff, settlementFor } from "@/lib/groupAdmin";
+import { confirmationBlockedReason, confirmationNumber, paymentSummary } from "@/components/group/quote/confirmationDocument";
+import type { ConfirmationView } from "./ConfirmationCard";
 import { dueView, isChecklistPhase } from "@/lib/groupChecklist";
 import { loadActivities, loadActivityCatalog, loadTimetable } from "@/lib/groupRunServer";
 import { DEFAULT_FLAGS, buildTimetable, mergeTimetable } from "@/lib/groupTimetable";
@@ -133,6 +135,20 @@ export default async function AdminGroupBookingDetailPage({
           settled: finance.cardSettledKrw,
           settledAt: finance.cardSettledAt ? formatDateTimeFull(finance.cardSettledAt) : null,
         }
+      : null;
+  // 예약확인서 칸 — 금액 탭에서만. 이름이 든 서류 내용은 내려보내지 않는다(누를 때 서버 액션이 만든다).
+  const confirmationView: ConfirmationView | null =
+    tab === "money"
+      ? (() => {
+          const src = confirmationInputOf(g, adjustments, today);
+          const pay = paymentSummary(src.settlement.total, src.payment);
+          return {
+            groupName: g.group_name,
+            blocked: confirmationBlockedReason(src),
+            number: sch.fixed && sch.date ? confirmationNumber(id, sch.date) : null,
+            payment: { state: pay.state, label: pay.label },
+          };
+        })()
       : null;
   const refund = sch.date ? groupRefund({ depositPaid: deposit, eventDate: sch.date, today }) : null;
   const refundView = {
@@ -472,7 +488,7 @@ export default async function AdminGroupBookingDetailPage({
         <ReportTab id={id} cancelled={cancelled} savedAt={reportSavedAt ? formatDateTimeFull(reportSavedAt) : null} />
       ) : tab === "forms" ? (
         <MessagesTab id={id} messages={messages} links={links} santaQr={santaQr} />
-      ) : tab === "money" ? (
+      ) : tab === "money" && confirmationView ? (
         <MoneyTab
           id={id}
           cancelled={cancelled}
@@ -496,7 +512,7 @@ export default async function AdminGroupBookingDetailPage({
           refund={refundView}
           card={cardView}
           history={history.map((h) => ({ id: h.id, summary: h.summary, reason: h.reason, actor: h.actor, at: formatDateTimeFull(h.created_at) }))}
-          statement={confirmed && !cancelled ? { notice: statementNotice(payType, g.deposit_amount, g.deposit_returned_at, g.balance_paid_at, s.balance) } : null}
+          confirmation={confirmationView}
         />
       ) : (
         <div className="flex flex-col gap-4">
@@ -658,18 +674,4 @@ function Info({ rows }: { rows: [string, React.ReactNode][] }) {
       ))}
     </dl>
   );
-}
-
-/** 예약내역서가 '미결제' 로 나오거나 결제 줄이 실제와 다르게 나올 때, 누르기 전에 알려 준다. */
-function statementNotice(
-  payType: string,
-  deposit: number | null,
-  returnedAt: string | null,
-  balancePaidAt: string | null,
-  balance: number
-): string | null {
-  const notes: string[] = [];
-  if (payType === "corp_card_full" && (deposit ?? 0) > 0 && !returnedAt) notes.push("예약금을 돌려줬으면 위 「예약금 반환 기록」");
-  if (!balancePaidAt && (payType === "corp_card_full" ? true : balance > 0)) notes.push("결제를 받았으면 「잔금 확인」");
-  return notes.length ? `내역서에 지금 기록대로 나옵니다. ${notes.join(", ")}을 먼저 눌러주세요.` : null;
 }

@@ -30,7 +30,7 @@ import {
 } from "../groupActions";
 import { cardInfo, percentLabel } from "@/lib/financeRevenue";
 import { ActionNote, useGroupAction } from "./GroupDetailClient";
-import { StatementPdfButton } from "./StatementPdfButton";
+import { ConfirmationCard, type ConfirmationView } from "./ConfirmationCard";
 
 const won = (n: number) => `${n.toLocaleString("ko-KR")}원`;
 const signed = (n: number) => `${n < 0 ? "−" : "+"}${Math.abs(n).toLocaleString("ko-KR")}원`;
@@ -62,14 +62,14 @@ export type MoneyTabProps = {
    */
   card: { chargedNow: number; charged: number; settled: number | null; settledAt: string | null } | null;
   history: { id: number; summary: string; reason: string | null; actor: string; at: string }[];
-  /** 예약내역서 — 확정된(취소 안 된) 단체만. notice 는 내역서가 '미결제' 로 나올 때의 안내. */
-  statement: { notice: string | null } | null;
+  /** 예약확인서 — 만들 수 있는지 · 결제 상태. 서류 내용은 누를 때 서버가 만든다. */
+  confirmation: ConfirmationView;
 };
 
 /**
  * 금액 탭(관리자 개편 docs/02 7장 · docs/03).
  *
- * 왼쪽: 금액 내역(인원 · 학생 단체 · 옵션 · 조정 줄 · 총액 직접 수정). 오른쪽: 결제 방식 · 예약금 · 잔금.
+ * 왼쪽: 금액 내역(인원 · 학생 단체 · 옵션 · 조정 줄 · 총액 직접 수정). 오른쪽: 결제 방식 · 예약금 · 잔금 · 예약확인서.
  * 아래: 변경 기록. 휴대폰에서는 한 줄로 쌓인다.
  *
  * ⚠️ 여기 보이는 금액은 전부 서버가 계산해 내려준 값이다. 바꿀 때마다 서버가 다시 계산해 저장하고 기록을 남긴다.
@@ -98,16 +98,7 @@ export function MoneyTab(p: MoneyTabProps) {
           <PayBlock p={p} />
           <DepositBlock p={p} />
           {p.card && <CardBlock p={p} card={p.card} />}
-          {p.statement && (
-            <AdminCard title="예약내역서">
-              <p className="text-body-sm text-muted">
-                회사 경비 처리용으로 보내는 예약 · 이용 내역 PDF 입니다. 담당자 이름이 들어가고, 만들 때마다 기록이 남습니다.
-              </p>
-              <div className="mt-3">
-                <StatementPdfButton id={p.id} unpaidNotice={p.statement.notice} />
-              </div>
-            </AdminCard>
-          )}
+          <ConfirmationCard id={p.id} view={p.confirmation} />
         </div>
       </div>
 

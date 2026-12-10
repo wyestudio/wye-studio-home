@@ -5,6 +5,8 @@ import { createPortal } from "react-dom";
 import Image from "next/image";
 import { kstToday, won } from "@/lib/groupPricing";
 import {
+  PROGRAM_NAME,
+  QUOTE_VALID_DAYS,
   SUPPLIER,
   VENUE_ADDRESS,
   buildQuoteDoc,
@@ -13,6 +15,7 @@ import {
   type QuoteDocMode,
 } from "./quoteDocument";
 import { C, cell, h3, head, kv, num, saveA4Pdf, sheet, signed, td, th } from "./pdfSheet";
+import { SealMark } from "./DocSeal";
 
 /*
   신청 화면 · 신청 완료 화면의 「견적서 받기」 — 회사 결재에 첨부할 예상 견적서 PDF(2026-10-26 대표님).
@@ -20,7 +23,7 @@ import { C, cell, h3, head, kv, num, saveA4Pdf, sheet, signed, td, th } from "./
   왜 브라우저에서 만드는가
     서버가 신청 번호로 PDF 를 만들어 주면, 번호만 알면 남의 담당자 이름 · 연락처가 든 서류를 받을 수
     있다. 방금 신청한 사람의 화면에 있는 값으로만 만들면 그런 통로가 생기지 않는다.
-  어떻게 만드는가 — pdfSheet.ts 의 saveA4Pdf(어드민 예약내역서와 같은 길).
+  어떻게 만드는가 — pdfSheet.ts 의 saveA4Pdf(관리자 예약확인서와 같은 길).
 */
 
 /**
@@ -127,6 +130,9 @@ function QuoteSheet({ doc, ref }: { doc: QuoteDoc; ref: React.Ref<HTMLDivElement
           <span>
             견적일<b style={{ color: C.ink, fontWeight: 600, marginLeft: 4 }}>{doc.issuedAt}</b>
           </span>
+          <span>
+            유효기간<b style={{ color: C.ink, fontWeight: 600, marginLeft: 4 }}>{doc.validUntil}까지</b>
+          </span>
         </div>
 
         <section style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "6mm", marginTop: "4.5mm" }}>
@@ -167,7 +173,17 @@ function QuoteSheet({ doc, ref }: { doc: QuoteDoc; ref: React.Ref<HTMLDivElement
                 ].map(([k, v]) => (
                   <tr key={k}>
                     <th style={th}>{k}</th>
-                    <td style={td}>{v}</td>
+                    <td style={td}>
+                      {k === "대표자" ? (
+                        // 「(인)」 은 칸 오른쪽 끝 빈자리에 — 위아래 칸(상호 · 이메일) 글자를 가리지 않는다
+                        <span style={{ display: "flex", justifyContent: "space-between", alignItems: "center", paddingRight: "3mm" }}>
+                          {v}
+                          <SealMark />
+                        </span>
+                      ) : (
+                        v
+                      )}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -200,7 +216,7 @@ function QuoteSheet({ doc, ref }: { doc: QuoteDoc; ref: React.Ref<HTMLDivElement
         <table style={kv}>
           <tbody>
             {[
-              ["행사명", "단체 팀빌딩 프로그램 (팀 대항 방탈출형, 단독 진행)"],
+              ["행사명", PROGRAM_NAME],
               ["일시", `${doc.eventDate} ${doc.eventTime}`],
               ["인원", `${doc.headcount}명`],
               ["장소", VENUE_ADDRESS],
@@ -321,6 +337,7 @@ function QuoteSheet({ doc, ref }: { doc: QuoteDoc; ref: React.Ref<HTMLDivElement
 
         <ul style={{ margin: "4mm 0 0", padding: 0, listStyle: "none", fontSize: "8.5pt", color: C.muted }}>
           <li>※ 본 견적서는 예약 확정 전의 예상 금액이며, 일정 확인 후 최종 금액을 안내드립니다.</li>
+          <li>※ 본 견적서는 발행일로부터 {QUOTE_VALID_DAYS}일간 유효합니다.</li>
           <li>※ 모든 금액은 부가가치세가 포함된 금액입니다. 세금계산서는 합계 기준으로 공급가액·세액을 분리해 발행됩니다.</li>
           <li>※ 입금 계좌는 일정 확정 후 따로 안내드립니다.</li>
           <li>※ 참가 연령은 만 16세 이상이며, 식사는 제공되지 않습니다.</li>

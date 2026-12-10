@@ -85,7 +85,8 @@ export type AuditAction =
   | "group_booking.cancelled"
   | "group_booking.money_changed"
   | "group_booking.contact_viewed"
-  | "group_booking.statement_issued"
+  // 예약확인서 — 예약자 전체 이름이 든 서류가 화면 밖으로 나가는 일
+  | "group_booking.confirmation_issued"
   // 모임장 신청서 — 운영자가 답을 고치거나 수정을 열어 주거나 연락처를 바꾼 일
   | "group_booking.leader_form_edited"
   | "group_booking.leader_form_unlocked"

@@ -4,7 +4,8 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { kstToday } from "@/lib/groupPricing";
 import { calcSettlement, daysBetween, type Adjustment, type AdjustReason, type Settlement } from "@/lib/groupSettlement";
 import { syncEventChecklist } from "@/lib/groupLeader";
-import { scheduleOf, toSettlementOptions, type GroupCore } from "@/lib/groupStage";
+import { isConfirmed, scheduleOf, toSettlementOptions, type GroupCore } from "@/lib/groupStage";
+import type { ConfirmationInput } from "@/components/group/quote/confirmationDocument";
 import { DEFAULT_DUE, dueAtOf, isChecklistPhase, isDueKind, type ChecklistPhase, type DueKind, type DueRule } from "@/lib/groupChecklist";
 
 /**
@@ -113,6 +114,33 @@ export function settlementFor(g: GroupRow, adjustments: readonly AdjustmentRow[]
     adjustments: adjustments.map(toAdjustment),
     depositPaid: g.deposit_amount,
   });
+}
+
+/**
+ * 예약확인서의 재료 — 금액 탭과 같은 정산(settlementFor)과 결제 기록.
+ * ⚠️ organizerName 은 복호화된 전체 이름이다. 화면(서버 컴포넌트)은 막힘 여부 · 결제 상태만 꺼내 쓰고,
+ *    이름이 든 서류 내용은 발급 액션(issueConfirmation)으로만 내려간다.
+ */
+export function confirmationInputOf(g: GroupRow, adjustments: readonly AdjustmentRow[], today: string = kstToday()): ConfirmationInput {
+  return {
+    id: g.id,
+    cancelled: g.cancelled_at != null,
+    confirmed: isConfirmed(g),
+    groupName: g.group_name,
+    organizerName: g.organizer_name,
+    headcount: g.headcount,
+    schedule: scheduleOf(g),
+    options: toSettlementOptions(g.options),
+    settlement: settlementFor(g, adjustments, today),
+    adjustments: adjustments.map(toAdjustment),
+    payment: {
+      payType: g.pay_type,
+      depositAmount: g.deposit_amount,
+      depositPaidAt: g.deposit_paid_at,
+      depositReturnedAt: g.deposit_returned_at,
+      balancePaidAt: g.balance_paid_at,
+    },
+  };
 }
 
 /** 행사일까지 남은 날. 날짜가 없으면 null. */
