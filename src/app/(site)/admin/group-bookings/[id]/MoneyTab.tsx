@@ -30,6 +30,7 @@ import {
 } from "../groupActions";
 import { cardInfo, percentLabel } from "@/lib/financeRevenue";
 import { ActionNote, useGroupAction } from "./GroupDetailClient";
+import { StatementPdfButton } from "./StatementPdfButton";
 
 const won = (n: number) => `${n.toLocaleString("ko-KR")}원`;
 const signed = (n: number) => `${n < 0 ? "−" : "+"}${Math.abs(n).toLocaleString("ko-KR")}원`;
@@ -61,6 +62,8 @@ export type MoneyTabProps = {
    */
   card: { chargedNow: number; charged: number; settled: number | null; settledAt: string | null } | null;
   history: { id: number; summary: string; reason: string | null; actor: string; at: string }[];
+  /** 예약내역서 — 확정된(취소 안 된) 단체만. notice 는 내역서가 '미결제' 로 나올 때의 안내. */
+  statement: { notice: string | null } | null;
 };
 
 /**
@@ -95,6 +98,16 @@ export function MoneyTab(p: MoneyTabProps) {
           <PayBlock p={p} />
           <DepositBlock p={p} />
           {p.card && <CardBlock p={p} card={p.card} />}
+          {p.statement && (
+            <AdminCard title="예약내역서">
+              <p className="text-body-sm text-muted">
+                회사 경비 처리용으로 보내는 예약 · 이용 내역 PDF 입니다. 담당자 이름이 들어가고, 만들 때마다 기록이 남습니다.
+              </p>
+              <div className="mt-3">
+                <StatementPdfButton id={p.id} unpaidNotice={p.statement.notice} />
+              </div>
+            </AdminCard>
+          )}
         </div>
       </div>
 

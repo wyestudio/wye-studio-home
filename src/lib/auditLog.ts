@@ -85,6 +85,7 @@ export type AuditAction =
   | "group_booking.cancelled"
   | "group_booking.money_changed"
   | "group_booking.contact_viewed"
+  | "group_booking.statement_issued"
   // 모임장 신청서 — 운영자가 답을 고치거나 수정을 열어 주거나 연락처를 바꾼 일
   | "group_booking.leader_form_edited"
   | "group_booking.leader_form_unlocked"

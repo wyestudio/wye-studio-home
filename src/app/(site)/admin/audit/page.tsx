@@ -62,6 +62,7 @@ const ACTIONS: Record<ShownAction, { label: string; kind: Kind }> = {
   "group_booking.cancelled": { label: "단체 예약 취소", kind: "group" },
   "group_booking.money_changed": { label: "단체 금액 변경", kind: "group" },
   "group_booking.contact_viewed": { label: "단체 연락처 열람", kind: "group" },
+  "group_booking.statement_issued": { label: "단체 예약내역서 발급", kind: "group" },
   "group_booking.leader_form_edited": { label: "모임장 신청서 수정", kind: "group" },
   "group_booking.leader_form_unlocked": { label: "모임장 신청서 수정 열어주기", kind: "group" },
   "group_booking.contact_changed": { label: "단체 담당자 연락처 변경", kind: "group" },
