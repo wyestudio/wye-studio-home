@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { baroTeamsToHome, cleanBaroGroupResult, cleanBaroRunTeams, minigameScores, parseSealedAt, readBaroGroupResult, seatIndex, solvedEvents, timedEvents } from "@/lib/baroGroupResult";
+import { baroTeamsToHome, cleanBaroGroupResult, cleanBaroRunTeams, minigameScores, parseSealedAt, readBaroGroupResult, recreationResult, seatIndex, solvedEvents, timedEvents } from "@/lib/baroGroupResult";
 
 const base = {
   runId: "run-1",
@@ -162,4 +162,27 @@ test("개인 회차: 순위표 값과 문제별 기록을 함께 남긴다", () 
   assert.equal(parseSealedAt("2026-12-01T20:10:00+09:00"), "2026-12-01T11:10:00.000Z");
   assert.equal(parseSealedAt("언제"), null);
   assert.equal(parseSealedAt(undefined), null);
+});
+
+test("레크 결과 — 받아 거르고, 점수 방식대로 타임테이블 결과로 바꾼다", () => {
+  const base = { runId: "r1", date: "2026-12-01", startTime: "18:00", sealedAt: "2026-12-01T20:00:00+09:00", teams: [{ seat: "A", points: 0 }, { seat: "B", points: 0 }, { seat: "C", points: 0 }] };
+  const r = cleanBaroGroupResult({
+    ...base,
+    recreations: [
+      { slot: 2, name: "스톱! 앤 고!", teams: [{ seat: "A", points: 7 }, { seat: "B", points: 10 }, { seat: "C", points: 0 }, { seat: "Z", points: 5 }] },
+      { slot: 1, name: "목격! 기억!", teams: [{ seat: "A", points: 5 }, { seat: "C", points: 5 }, { seat: "B", points: -3 }] },
+      { slot: 1, name: "중복", teams: [] },
+      { slot: "x", name: "엉뚱함" },
+    ],
+  });
+  assert.ok("result" in r);
+  assert.deepEqual(r.result.recreations.map((g) => [g.slot, g.name, g.teams.length]), [[1, "목격! 기억!", 2], [2, "스톱! 앤 고!", 3]]);
+  const [winner, ranking] = r.result.recreations;
+  assert.deepEqual(recreationResult("winner", winner, 8), { winners: [0, 2] });
+  assert.deepEqual(recreationResult("ranking", ranking, 8), { ranking: [[1], [0]] });
+  assert.deepEqual(recreationResult("custom", ranking, 8), { scores: { "0": 7, "1": 10, "2": 0 } });
+  assert.deepEqual(recreationResult("winner", { slot: 3, name: "-", teams: [{ seat: "A", points: 0 }] }, 8), { winners: [] });
+  // 레크 칸이 생기기 전에 저장된 기록도 읽는다
+  const old = readBaroGroupResult({ runId: "r", teams: [], minigames: [], adjustments: [] });
+  assert.deepEqual(old?.recreations, []);
 });

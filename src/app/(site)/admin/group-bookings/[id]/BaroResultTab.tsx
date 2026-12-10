@@ -3,13 +3,13 @@
 import { useState } from "react";
 import { AdminBadge, AdminCard, AdminEmpty, adminButtonClass } from "@/components/admin/ui";
 import type { BaroGroupResult } from "@/lib/baroGroupResult";
-import { applyBaroMinigames, applyBaroTeams } from "../groupActions";
+import { applyBaroMinigames, applyBaroRecreations, applyBaroTeams } from "../groupActions";
 import { ActionNote, useGroupAction } from "./GroupDetailClient";
 
 /**
  * 단체 상세 › 현장 결과 탭 — BAR-O 가 회차를 마칠 때 보낸 결과(group_baro_results). 회차마다 카드 하나, 최근 것이 위.
  * 고치는 곳이 아니다 — 현장 기록 그대로 보여 준다. 넘길 수 있는 것은 둘:
- *   팀명 · 팀원 → 팀 편성(설문 닉네임으로 찾는다), 미니게임 맞힌 수 → 타임테이블 결과 칸(리포트 점수표가 그 칸을 읽는다).
+ *   팀명 · 팀원 → 팀 편성(설문 닉네임으로 찾는다), 미니게임 맞힌 수 · 레크 지급 → 타임테이블 결과 칸(리포트 점수표가 그 칸을 읽는다).
  * 상점 구매는 BAR-O 가 기록하지 않아 없다.
  */
 
@@ -135,6 +135,48 @@ export function BaroResultTab({ id, runs, timetableHref }: { id: string; runs: B
                 </ul>
                 <p className="mb-5 text-micro text-muted">
                   저장하면 <a href={timetableHref} className="text-glow underline">타임테이블</a>의 같은 BAR-O 번호 미니게임에 맞힌 수가 들어갑니다. 팀은 자리 순서(A = 1팀)로 맞춥니다.
+                </p>
+              </>
+            ) : (
+              <p className="mb-5 text-body-sm text-muted">기록 없음</p>
+            )}
+
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-label font-semibold text-foreground">레크리에이션</h3>
+              {r.recreations.length > 0 && (
+                <button
+                  type="button"
+                  disabled={pending}
+                  className={adminButtonClass("secondary")}
+                  onClick={() => {
+                    setBusy(`${runId}:recs`);
+                    run(() => applyBaroRecreations({ id, runId }));
+                  }}
+                >
+                  {pending && busy === `${runId}:recs` ? "저장 중…" : "타임테이블 결과에 저장"}
+                </button>
+              )}
+            </div>
+            {r.recreations.length ? (
+              <>
+                <ul className="mb-2 flex flex-col gap-2">
+                  {r.recreations.map((g) => (
+                    <li key={g.slot} className="text-body-sm">
+                      <span className="font-semibold text-foreground">
+                        {g.slot}. {g.name}
+                      </span>{" "}
+                      <span className="text-muted">
+                        {[...g.teams]
+                          .filter((s) => s.points > 0)
+                          .sort((a, b) => b.points - a.points)
+                          .map((s) => `${seatName.get(s.seat) ?? s.seat} ${s.points}P`)
+                          .join(" · ") || "지급 없음"}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+                <p className="mb-5 text-micro text-muted">
+                  저장하면 <a href={timetableHref} className="text-glow underline">타임테이블</a>의 같은 순서 · 같은 이름 레크에 결과가 들어갑니다. 점수표는 그 레크의 점수 방식(1등만 · 순위 · 자유 점수)으로 계산합니다.
                 </p>
               </>
             ) : (
