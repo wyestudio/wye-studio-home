@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import { adminButtonClass, adminInputClass } from "@/components/admin/ui";
 import { FinBar, FinBig, FinChips, FinItem, FinList, FinNote, FinRow, FinSection, MODE_COLOR, ModeDot } from "@/components/admin/finance/ui";
 import { Chevron } from "@/components/ui/Chevron";
@@ -399,7 +398,6 @@ function TrendList({ tab, trend, period, thisMonth, onPick }: { tab: Tab; trend:
 
 /** 확인이 필요한 것 — 종류별로 접어 두고, 줄을 누르면 그 예약으로 간다. 칩에 따라 그 모드의 건만 받는다. */
 function ChecksSection({ checks, back, title }: { checks: CheckItem[]; back: string; title: string }) {
-  const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
   const kinds = CHECK_ORDER.map((kind) => ({ kind, items: checks.filter((c) => c.kind === kind) })).filter((k) => k.items.length > 0);
@@ -409,7 +407,6 @@ function ChecksSection({ checks, back, title }: { checks: CheckItem[]; back: str
       const res = await saveMissingGroupTotals();
       if ("error" in res) return setNote({ ok: false, text: res.error });
       setNote({ ok: true, text: res.message ?? "저장했습니다." });
-      router.refresh(); // 저장 직후 한 번만
     });
 
   return (

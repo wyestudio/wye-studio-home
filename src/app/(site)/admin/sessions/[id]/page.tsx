@@ -310,35 +310,26 @@ export default async function AdminSessionDetailPage(props: {
   const focusId = typeof sp.app === "string" && /^[0-9a-f-]{36}$/i.test(sp.app) ? sp.app : "";
   const tab: DetailTab = DETAIL_TABS.some((t) => t.key === sp.tab) ? (sp.tab as DetailTab) : "people";
   const supabase = createAdminClient();
-  // 대본 탭을 볼 때만 대본 재료를 읽는다.
-  const scriptView = tab === "script" ? await loadSessionScriptView(params.id) : null;
-  const presenter = tab === "presenter" ? await loadPresenterContext("session", params.id) : null;
-
-  const { data: session } = await supabase
-    .from("sessions")
-    .select("*")
-    .eq("id", params.id)
-    .single();
-
-  // 표시값(테마명·정원·장소·연령)은 session_display 가 통일해준다.
-  // sessions 를 직접 읽으면 신규 회차에서 옛 컬럼이 나온다.
-  const { data: display } = await supabase
-    .from("session_display")
-    .select("*")
-    .eq("id", params.id)
-    .single();
-
-  const { data: applications, error: applicationsError } = await supabase
-    .from("admin_application_view")
-    .select("*")
-    .eq("session_id", params.id)
-    .order("created_at", { ascending: false });
-
-  // ⚠️ phone 은 읽지 않는다 — 팝업을 열 때 getAttendeePhones() 로 받는다.
-  const { data: attendees, error: attendeesError } = await supabase
-    .from("admin_attendee_view")
-    .select("id, application_id, session_id, is_representative, name, birth_year, nickname, gender, experience_range")
-    .eq("session_id", params.id);
+  // 서로 기다릴 필요가 없는 조회는 한꺼번에 보낸다 — 차례로 하면 DB 왕복이 그만큼 쌓인다.
+  // 대본 · 진행 화면 재료는 그 탭을 볼 때만 읽는다.
+  // 표시값(테마명·정원·장소·연령)은 session_display 가 통일해준다. sessions 를 직접 읽으면 신규 회차에서 옛 컬럼이 나온다.
+  // ⚠️ 참석자 phone 은 읽지 않는다 — 팝업을 열 때 getAttendeePhones() 로 받는다.
+  const [scriptView, presenter, { data: session }, { data: display }, { data: applications, error: applicationsError }, { data: attendees, error: attendeesError }, stats] =
+    await Promise.all([
+      tab === "script" ? loadSessionScriptView(params.id) : null,
+      tab === "presenter" ? loadPresenterContext("session", params.id) : null,
+      supabase.from("sessions").select("*").eq("id", params.id).single(),
+      supabase.from("session_display").select("*").eq("id", params.id).single(),
+      supabase.from("admin_application_view").select("*").eq("session_id", params.id).order("created_at", { ascending: false }),
+      supabase
+        .from("admin_attendee_view")
+        .select("id, application_id, session_id, is_representative, name, birth_year, nickname, gender, experience_range")
+        .eq("session_id", params.id),
+      getSessionStats(params.id).catch((err) => {
+        console.error(`[admin] 세션 통계 조회 실패: ${params.id}`, err);
+        return null;
+      }),
+    ]);
 
   if (!session) {
     return (
@@ -360,18 +351,13 @@ export default async function AdminSessionDetailPage(props: {
     );
   }
 
-  const stats = await getSessionStats(session.id).catch((err) => {
-    console.error(`[admin] 세션 통계 조회 실패: ${session.id}`, err);
-    return null;
-  });
-
   const unpaidConfirmedCount = countUnpaidConfirmed(applications ?? [], attendees ?? []).get(session.id) ?? 0;
 
-  // 우리 기기에서 넣은 신청에 '테스트' 배지를 단다. 정원·명단에는 그대로 포함된다.
-  const internalIds = await getInternalApplicationIds((applications ?? []).map((a) => a.id as string));
   // 금액 · 취소한 때는 admin_application_view 에 없어 표에서 따로 읽는다. 금액 조정 · 환불 규정도 같이(재무, 2026-12-08).
+  // 우리 기기에서 넣은 신청에 '테스트' 배지를 단다(internalIds). 정원·명단에는 그대로 포함된다.
   const appIds = (applications ?? []).map((a) => a.id as string);
-  const [amountRes, moneyRes, themeRes] = await Promise.all([
+  const [internalIds, amountRes, moneyRes, themeRes] = await Promise.all([
+    getInternalApplicationIds(appIds),
     supabase.from("applications").select("id, amount_krw, cancelled_at").eq("session_id", params.id),
     appIds.length > 0
       ? supabase

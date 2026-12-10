@@ -1,6 +1,5 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { AdminCard, adminButtonClass, adminInputClass } from "@/components/admin/ui";
 import { dateLabel } from "@/lib/groupPricing";
@@ -14,7 +13,6 @@ import { importInventoryPurchases } from "./actions";
 type Preview = { line: number; name: string; matched: string | null; qty: number; price: number | null; moved_on: string };
 
 export function InventoryBulk() {
-  const router = useRouter();
   const [text, setText] = useState("");
   const [createMissing, setCreateMissing] = useState(false);
   const [preview, setPreview] = useState<Preview[] | null>(null);
@@ -37,7 +35,6 @@ export function InventoryBulk() {
         setNote(`구매 기록 ${res.done}줄을 넣었습니다.`);
         setText("");
         setPreview(null);
-        router.refresh();
       }
     });
 

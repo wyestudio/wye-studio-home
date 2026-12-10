@@ -101,7 +101,6 @@ export function PerSessionView({
       }
       setNote({ ok: true, text: res.message });
       setSettingsOpen(false);
-      router.refresh();
     });
   const closeSettings = () => {
     setSettingsOpen(false);

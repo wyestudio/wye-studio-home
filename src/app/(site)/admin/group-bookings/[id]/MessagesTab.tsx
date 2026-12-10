@@ -2,7 +2,6 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { AdminBadge, AdminCard, adminButtonClass } from "@/components/admin/ui";
 import { copyMessage, reissueFormLink } from "../groupActions";
 import { ActionNote, useGroupAction } from "./GroupDetailClient";
@@ -61,7 +60,6 @@ export function MessagesTab({
   /** 사이트에 크리스마스 스킨이 켜져 있다 — QR 에 산타 로고를 쓴다. */
   santaQr?: boolean;
 }) {
-  const router = useRouter();
   const firstOpen = messages.find((m) => !m.blocked && !m.copiedAt) ?? messages.find((m) => !m.blocked) ?? messages[0];
   const [kind, setKind] = useState(firstOpen.kind);
   const [busy, setBusy] = useState(false);
@@ -91,7 +89,6 @@ export function MessagesTab({
         await navigator.clipboard.writeText(await text);
       }
       setNote({ ok: true, text: (result as { note: string } | null)?.note ?? "복사했습니다." });
-      router.refresh();
     } catch (err) {
       setNote({ ok: false, text: err instanceof Error ? err.message : "복사하지 못했습니다." });
     } finally {

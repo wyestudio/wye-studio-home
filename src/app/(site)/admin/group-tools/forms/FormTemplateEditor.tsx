@@ -1,6 +1,5 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState, useTransition } from "react";
 import { FormFlow } from "@/app/f/[code]/FormFlow";
 import { AdminBadge, AdminCard, AdminField, AdminNotice, adminButtonClass, adminInputClass } from "@/components/admin/ui";
@@ -58,7 +57,6 @@ export function FormTemplateEditor({
   locked: string[];
   versions: Version[];
 }) {
-  const router = useRouter();
   const [tpl, setTpl] = useState<FormTemplate>(initial);
   const [openQ, setOpenQ] = useState<string | null>(null);
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
@@ -141,7 +139,6 @@ export function FormTemplateEditor({
       const res = await saveFormTemplate({ formKey, template: tpl, baseVersion: version });
       if ("error" in res) return setNote({ ok: false, text: res.error });
       setNote({ ok: true, text: res.message ?? "저장했습니다." });
-      router.refresh();
     });
   };
   const restore = () => {
@@ -151,7 +148,6 @@ export function FormTemplateEditor({
       const res = await restoreFormTemplate({ formKey, version: restoreTo });
       if ("error" in res) return setNote({ ok: false, text: res.error });
       setNote({ ok: true, text: res.message ?? "되돌렸습니다." });
-      router.refresh();
     });
   };
 

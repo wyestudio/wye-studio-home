@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import {
   loadRecipients,
   previewCouponSms,
@@ -28,7 +27,6 @@ export function SendPanel({
   sessions: PickerSession[];
   templates: { key: string; label: string }[];
 }) {
-  const router = useRouter();
   // 한 통에 본인·지인 쿠폰을 함께 담으므로 캠페인을 두 개 고른다.
   const [selfCampaignId, setSelfCampaignId] = useState(campaigns[0]?.id ?? "");
   const [friendCampaignId, setFriendCampaignId] = useState(
@@ -94,7 +92,6 @@ export function SendPanel({
     setBusy(false);
     if (!result.ok) return setError(result.error);
     setOutcomes(result.outcomes);
-    router.refresh();
     await load();
   }
 

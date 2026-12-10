@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { updateSessionStatus } from "@/app/(site)/admin/sessions/actions";
 
@@ -24,7 +23,6 @@ export function SessionStatusToggle({
   label: string;
   size?: "sm" | "md";
 }) {
-  const router = useRouter();
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -44,7 +42,6 @@ export function SessionStatusToggle({
         return;
       }
       setOpen(false);
-      router.refresh();
     });
   }
 

@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import { formatKrw } from "@/lib/format";
 import { toCsv, downloadCsv } from "@/lib/csv";
 import type { SettlementResult, SettlementRow, SettlementSnapshot } from "@/lib/settlement";
@@ -97,7 +96,6 @@ export function SettlementPanel({
   data: SettlementResult;
   snapshots: SettlementSnapshot[];
 }) {
-  const router = useRouter();
   const [note, setNote] = useState("");
   const [saving, startSave] = useTransition();
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -253,7 +251,6 @@ export function SettlementPanel({
                 if ("error" in res) setSaveError(res.error);
                 else {
                   setNote("");
-                  router.refresh();
                 }
               })
             }

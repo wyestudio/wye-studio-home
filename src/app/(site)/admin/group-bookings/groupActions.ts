@@ -82,6 +82,19 @@ async function open(id: string) {
   return { supabase, ...loaded, today: kstToday() };
 }
 
+/**
+ * 단체 정보가 필요 없는 저장용 — 로그인 확인 + 그 단체가 있는지만 본다(한 칸 한 줄).
+ * open() 은 단체 · 금액 조정 · 변경 기록 100줄 · 체크리스트를 다 읽어서, supabase 만 쓰는 저장에는 낭비다.
+ */
+async function openLite(id: string) {
+  const supabase = await requireAdmin();
+  if (!UUID.test(id)) throw new Error("단체를 찾을 수 없습니다.");
+  const { data, error } = await supabase.from("group_booking_inquiries").select("id").eq("id", id).maybeSingle();
+  if (error) throw new Error(error.message);
+  if (!data) throw new Error("단체를 찾을 수 없습니다.");
+  return { supabase };
+}
+
 function refresh(id: string, closuresChanged = false) {
   if (closuresChanged) updateTag(GROUP_CLOSURES_TAG);
   revalidatePath("/admin");
@@ -423,9 +436,13 @@ async function patchMoney(
     .eq("id", id);
   if (error) return { error: error.message };
   const summary = moneySummary(res.what, { group, adjustments }, { group: res.after, adjustments }, today);
-  await addHistory(supabase, id, kind, summary, { detail: res.patch });
-  await writeAuditLog({ action: "group_booking.money_changed", targetType: "group_booking_inquiry", targetId: id, summary });
-  await syncGroupTotal(id);
+  // 셋은 서로 기다릴 필요가 없다 — 차례로 하면 DB 왕복이 세 번 쌓인다.
+  // 총액은 저장된 값을 다시 읽어 계산한다(화면에서 만든 값으로 계산하지 않는다 ← 금액).
+  await Promise.all([
+    addHistory(supabase, id, kind, summary, { detail: res.patch }),
+    writeAuditLog({ action: "group_booking.money_changed", targetType: "group_booking_inquiry", targetId: id, summary }),
+    syncGroupTotal(id),
+  ]);
   refresh(id);
   return { success: true, message: "저장했습니다." };
 }
@@ -746,7 +763,7 @@ export async function setCardSettled(input: { id: string; settledKrw: number | n
 /** 운영 메모. 고객에게 보이지 않는다. */
 export async function saveMemo(input: { id: string; memo: string }): Promise<ActionResult> {
   try {
-    const { supabase } = await open(input.id);
+    const { supabase } = await openLite(input.id);
     const memo = String(input.memo ?? "").normalize("NFC").replace(/\r\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
     if (charCount(memo) > 4000) return { error: "메모는 4,000자까지 쓸 수 있어요." };
     const { error } = await supabase
@@ -861,7 +878,7 @@ async function formUrls(id: string) {
  */
 export async function reissueFormLink(input: { id: string; formKey: string }): Promise<ActionResult> {
   try {
-    const { supabase } = await open(input.id);
+    const { supabase } = await openLite(input.id);
     if (!["leader", "participant", "review"].includes(input.formKey)) return { error: "알 수 없는 폼입니다." };
     const { error } = await supabase.rpc("admin_reissue_group_form_link", { p_inquiry_id: input.id, p_form_key: input.formKey });
     if (error) return { error: error.message };
@@ -1074,7 +1091,7 @@ export async function setChecklistOwner(input: { id: string; itemId: string; own
 /** 항목 삭제(단체별). */
 export async function removeChecklistItem(input: { id: string; itemId: string }): Promise<ActionResult> {
   try {
-    const { supabase } = await open(input.id);
+    const { supabase } = await openLite(input.id);
     if (!UUID.test(input.itemId)) return { error: "항목을 찾을 수 없습니다." };
     const { error } = await supabase.from("group_checklist_items").delete().eq("id", input.itemId).eq("inquiry_id", input.id);
     if (error) return { error: error.message };
@@ -1109,7 +1126,7 @@ async function leaderRow(
  */
 export async function unlockLeaderForm(input: { id: string }): Promise<ActionResult> {
   try {
-    const { supabase } = await open(input.id);
+    const { supabase } = await openLite(input.id);
     await leaderRow(supabase, input.id);
     const { error } = await supabase
       .from("group_leader_responses")
@@ -1128,7 +1145,7 @@ export async function unlockLeaderForm(input: { id: string }): Promise<ActionRes
 /** 열어 둔 수정을 다시 잠근다(잘못 열었을 때). */
 export async function lockLeaderForm(input: { id: string }): Promise<ActionResult> {
   try {
-    const { supabase } = await open(input.id);
+    const { supabase } = await openLite(input.id);
     await leaderRow(supabase, input.id);
     const { error } = await supabase.from("group_leader_responses").update({ locked: true }).eq("inquiry_id", input.id);
     if (error) return { error: error.message };
@@ -1143,7 +1160,7 @@ export async function lockLeaderForm(input: { id: string }): Promise<ActionResul
 /** 수정 요청 「처리 완료」 — 운영자가 직접 고쳤거나 연락해 정리했을 때. */
 export async function resolveLeaderEdit(input: { id: string }): Promise<ActionResult> {
   try {
-    const { supabase } = await open(input.id);
+    const { supabase } = await openLite(input.id);
     const row = await leaderRow(supabase, input.id);
     if (!row.edit_request) return { error: "남아 있는 수정 요청이 없습니다." };
     const { error } = await supabase.from("group_leader_responses").update({ edit_request: null, edit_requested_at: null }).eq("inquiry_id", input.id);
@@ -1212,7 +1229,7 @@ export async function settleLeaderPending(input: { id: string; key: string; appl
  */
 export async function saveLeaderAnswer(input: { id: string; questionId: string; value: unknown; other?: string }): Promise<ActionResult> {
   try {
-    const { supabase } = await open(input.id);
+    const { supabase } = await openLite(input.id);
     const row = await leaderRow(supabase, input.id);
     // 그 신청서를 낼 때의 양식으로 본다. 견적에서 온 값(기본 정보 묶음)은 여기서 고치지 않는다.
     const then = await loadTemplateVersion("leader", row.template_version);
@@ -1291,7 +1308,7 @@ export async function revealLeaderPhone(input: { id: string }): Promise<{ phone:
 /** 담당자 연락처 변경. 암호화해 넣어야 해서 DB 함수를 거친다. 기록 · 감사로그에는 값을 남기지 않는다. */
 export async function changeContact(input: { id: string; method: string; contact: string }): Promise<ActionResult> {
   try {
-    const { supabase } = await open(input.id);
+    const { supabase } = await openLite(input.id);
     if (!isContactMethod(input.method)) return { error: "연락 방법을 골라주세요." };
     const contact = cleanLine(input.contact);
     if (charCount(contact) < 2 || charCount(contact) > 100) return { error: "연락처를 2~100자로 적어주세요." };
@@ -1432,7 +1449,7 @@ export async function logParticipantsCopied(input: { id: string; count: number }
 /** 명찰 색 기준(초심자 / 숙련자). 참가자 설문의 방수를 보고 운영자가 고른다. */
 export async function setNametagMode(input: { id: string; mode: string }): Promise<ActionResult> {
   try {
-    const { supabase } = await open(input.id);
+    const { supabase } = await openLite(input.id);
     if (!isNametagMode(input.mode)) return { error: "기준을 다시 골라주세요." };
     const { error } = await supabase.from("group_booking_inquiries").update({ nametag_mode: input.mode }).eq("id", input.id);
     if (error) return { error: error.message };
@@ -1446,7 +1463,7 @@ export async function setNametagMode(input: { id: string; mode: string }): Promi
 /** BAR-O(현장 앱) 설정 — 팀 방식(미리 배정 / 현장 추첨) · 방탈출 제한 시간(분, 비우면 BAR-O 기본값). */
 export async function saveBaroSettings(input: { id: string; teamMode: string; timerMinutes: number | null }): Promise<ActionResult> {
   try {
-    const { supabase } = await open(input.id);
+    const { supabase } = await openLite(input.id);
     if (!isBaroTeamMode(input.teamMode)) return { error: "팀 방식을 다시 골라주세요." };
     const t = input.timerMinutes;
     if (t != null && (!Number.isInteger(t) || t < 1 || t > BARO_TIMER_MAX)) return { error: `제한 시간은 1~${BARO_TIMER_MAX}분으로 적어주세요.` };
@@ -1541,7 +1558,7 @@ export async function openNametagMaker(input: { id: string; fresh?: boolean }): 
 /** 제작기에서 고친 내용(닉네임 · 방수 · 글자 위치 · 크기 · 에디션 · 기준)을 단체별로 저장한다. 설문 원본은 바꾸지 않는다. */
 export async function saveNametagState(input: { id: string; state: unknown }): Promise<ActionResult> {
   try {
-    const { supabase } = await open(input.id);
+    const { supabase } = await openLite(input.id);
     const state = cleanNametagState(input.state);
     if (!state) return { error: "저장할 내용을 읽지 못했습니다." };
     if (state.people.length === 0) return { error: "명찰이 하나도 없어 저장하지 않았습니다." };
@@ -1629,7 +1646,7 @@ export async function openReport(input: { id: string }): Promise<ReportOpen | { 
 /** 리포트에 적은 내용(글자 · 팀 · 점수 · 꾸밈)을 단체별로 저장한다. 사진은 저장하지 않는다 — cleanReportState 가 걸러낸다. */
 export async function saveReportState(input: { id: string; state: unknown }): Promise<ActionResult> {
   try {
-    const { supabase } = await open(input.id);
+    const { supabase } = await openLite(input.id);
     const state = cleanReportState(input.state);
     if (!state) return { error: "저장할 내용을 읽지 못했습니다." };
     const { error } = await supabase
@@ -1648,7 +1665,7 @@ export async function saveReportState(input: { id: string; state: unknown }): Pr
 /** 타임테이블 저장 — 구간 전체와 토글(시상식 · 생파). 손댄 구간은 auto=false 로 와서 옵션이 바뀌어도 그대로 남는다. */
 export async function saveTimetable(input: { id: string; segments: unknown; flags: unknown }): Promise<ActionResult> {
   try {
-    const { supabase } = await open(input.id);
+    const { supabase } = await openLite(input.id);
     const res = cleanTimetable(input.segments);
     if ("error" in res) return res;
     const flags = cleanFlags(input.flags);
@@ -1666,7 +1683,7 @@ export async function saveTimetable(input: { id: string; segments: unknown; flag
 /** 타임테이블을 기본값으로 — 저장을 지우면 옵션으로 다시 만든다. 실제 시간 기록도 같이 사라진다(한 번 더 묻는다). */
 export async function resetTimetable(input: { id: string }): Promise<ActionResult> {
   try {
-    const { supabase } = await open(input.id);
+    const { supabase } = await openLite(input.id);
     const { error } = await supabase.from("group_timetables").delete().eq("inquiry_id", input.id);
     if (error) return { error: error.message };
     refresh(input.id);
@@ -1679,7 +1696,7 @@ export async function resetTimetable(input: { id: string }): Promise<ActionResul
 /** 레크 · 미니게임 기록 저장 — 칸 전체를 바꿔 넣는다. 팀 번호는 팀 편성 순서. */
 export async function saveActivities(input: { id: string; activities: unknown }): Promise<ActionResult> {
   try {
-    const { supabase } = await open(input.id);
+    const { supabase } = await openLite(input.id);
     const [catalog, people, savedTeams] = await Promise.all([loadActivityCatalog(true), loadTeamPeople(input.id), loadSavedTeams(input.id)]);
     const teams = savedTeams ? reconcileTeams(savedTeams, people).teams : people.length ? suggestTeams(people) : [];
     const res = cleanActivities(input.activities, catalog, Math.max(teams.length, TEAM_MAX));
@@ -1859,7 +1876,7 @@ export async function applyBaroTeams(input: { id: string; runId: string }): Prom
 /** 단체 대본 저장 — 블록 순서 · 포함 여부 · 고친 줄과 설정. 한 번 저장하면 자동 조립은 「대본 재생성」 을 누를 때만. */
 export async function saveGroupScript(input: { id: string; entries: unknown; settings: unknown }): Promise<ActionResult> {
   try {
-    const { supabase } = await open(input.id);
+    const { supabase } = await openLite(input.id);
     const res = cleanEntries(input.entries);
     if ("error" in res) return res;
     const settings = cleanSettings(input.settings);
@@ -1877,7 +1894,7 @@ export async function saveGroupScript(input: { id: string; entries: unknown; set
 /** 대본 다시 만들기 — 저장을 지우면 단체 데이터로 다시 조립한다. 고친 멘트도 사라진다(한 번 더 묻는다). 설정은 keepSettings 면 남긴다. */
 export async function rebuildGroupScript(input: { id: string; keepSettings?: boolean }): Promise<ActionResult> {
   try {
-    const { supabase } = await open(input.id);
+    const { supabase } = await openLite(input.id);
     if (input.keepSettings) {
       const { data } = await supabase.from("group_scripts").select("settings").eq("inquiry_id", input.id).maybeSingle();
       const { error: delErr } = await supabase.from("group_scripts").delete().eq("inquiry_id", input.id);
@@ -1901,7 +1918,7 @@ export async function rebuildGroupScript(input: { id: string; keepSettings?: boo
 /** 진행 모드 — 블록 하나를 끝냈을 때 시작 · 끝 시각을 적는다(실제 소요). */
 export async function recordScriptRun(input: { id: string; code: string; variant: string | null; startedAt: string; endedAt: string }): Promise<ActionResult> {
   try {
-    const { supabase } = await open(input.id);
+    const { supabase } = await openLite(input.id);
     const code = cleanLine(input.code);
     const variant = cleanLine(input.variant ?? "");
     const s = Date.parse(input.startedAt);
@@ -1919,7 +1936,7 @@ export async function recordScriptRun(input: { id: string; code: string; variant
 /** 진행 기록 지우기 — 리허설 뒤에 처음부터 다시 잴 때. */
 export async function clearScriptRuns(input: { id: string }): Promise<ActionResult> {
   try {
-    const { supabase } = await open(input.id);
+    const { supabase } = await openLite(input.id);
     const { error } = await supabase.from("group_script_runs").delete().eq("inquiry_id", input.id);
     if (error) return { error: error.message };
     refresh(input.id);

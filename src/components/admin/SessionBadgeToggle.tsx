@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import { updateSessionBadge } from "@/app/(site)/admin/sessions/actions";
 
 /** 지금 쓰는 태그는 '인기' 하나다. 다른 말이 필요해지면 여기에 더한다. */
@@ -23,7 +22,6 @@ export function SessionBadgeToggle({
   sessionId: string;
   badge: string | null;
 }) {
-  const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const on = !!badge?.trim();
@@ -36,7 +34,6 @@ export function SessionBadgeToggle({
         setError(res.error);
         return;
       }
-      router.refresh();
     });
 
   return (

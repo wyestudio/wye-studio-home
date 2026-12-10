@@ -1,6 +1,5 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { AdminCard, AdminField, AdminNotice, adminButtonClass, adminInputClass } from "@/components/admin/ui";
 import { REPORT_DEFAULTS_BASE, REPORT_DEFAULT_LIMITS, cleanReportDefaults, type ReportDefaults } from "@/lib/groupToolRules";
@@ -16,7 +15,6 @@ const FIELDS: { key: "host" | "kicker" | "sub" | "place" | "msg"; label: string;
 ];
 
 export function ReportDefaultsEditor({ initial }: { initial: ReportDefaults }) {
-  const router = useRouter();
   const [value, setValue] = useState<ReportDefaults>(initial);
   const [saved, setSaved] = useState(() => JSON.stringify(initial));
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
@@ -37,7 +35,6 @@ export function ReportDefaultsEditor({ initial }: { initial: ReportDefaults }) {
       setValue(res.value);
       setSaved(JSON.stringify(res.value));
       setNote({ ok: true, text: out.message ?? "저장했습니다." });
-      router.refresh();
     });
   };
 

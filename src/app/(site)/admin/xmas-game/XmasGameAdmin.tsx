@@ -123,7 +123,11 @@ export function XmasGameAdmin({
   // 라운드 도달 차트에서 고른 막대 — 고르면 플레이 기록에 그 라운드까지 간 사람만 남는다
   const [reach, setReach] = useState<number | null>(null);
 
-  function run(action: () => Promise<ActionResult>, clearQuery = false) {
+  // 처리 중인 코드 — 그 줄의 버튼만 잠근다(다른 줄은 이어서 누를 수 있다).
+  const [busyCode, setBusyCode] = useState<string | null>(null);
+
+  function run(action: () => Promise<ActionResult>, clearQuery = false, busy: string | null = null) {
+    setBusyCode(busy);
     setError(null);
     setNotice(null);
     startTransition(async () => {
@@ -137,7 +141,7 @@ export function XmasGameAdmin({
       setNotice(res.message ?? null);
       // 확인 칸에서 처리했으면 칸을 비운다 — 남겨 두면 방금 처리한 코드가 "이미 수령" 으로 빨갛게 뜬다
       if (clearQuery) setQuery("");
-      router.refresh();
+      // 성공하면 다시 읽지 않는다 — 액션의 revalidatePath 가 같은 응답에 새 목록을 실어 보낸다.
     });
   }
 
@@ -211,8 +215,8 @@ export function XmasGameAdmin({
                 </p>
                 <button
                   type="button"
-                  disabled={pending}
-                  onClick={() => run(() => redeemGift(code), true)}
+                  disabled={pending && busyCode === code}
+                  onClick={() => run(() => redeemGift(code), true, code)}
                   className={`${BUTTON} border-glow/50 text-glow hover:bg-glow/10`}
                 >
                   선물 지급 처리
@@ -269,8 +273,8 @@ export function XmasGameAdmin({
                       {g.gift_redeemed_at ? (
                         <button
                           type="button"
-                          disabled={pending}
-                          onClick={() => run(() => restoreGift(g.gift_code))}
+                          disabled={pending && busyCode === g.gift_code}
+                          onClick={() => run(() => restoreGift(g.gift_code), false, g.gift_code)}
                           className={`${BUTTON} border-line text-muted hover:bg-fill`}
                         >
                           되돌리기
@@ -278,8 +282,8 @@ export function XmasGameAdmin({
                       ) : (
                         <button
                           type="button"
-                          disabled={pending}
-                          onClick={() => run(() => redeemGift(g.gift_code))}
+                          disabled={pending && busyCode === g.gift_code}
+                          onClick={() => run(() => redeemGift(g.gift_code), false, g.gift_code)}
                           className={`${BUTTON} border-glow/50 text-glow hover:bg-glow/10`}
                         >
                           지급 처리
