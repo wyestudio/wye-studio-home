@@ -23,7 +23,9 @@ Next 는 `history.replaceState` 를 `useSearchParams` 와 맞춰 주고 서버�
   무료 한도(월 CPU 4시간)를 넘겨 2026-10-29 사이트가 멈췄다(`SessionPicker.tsx` 의 `selectDate`)
 
 - 내용이 정말 바뀌어야 할 때(모드 전환처럼 가격표·안내가 달라질 때)만 서버를 부른다
-- `router.refresh()` 는 저장 직후 한 번만. **주기적으로 부르지 않는다**(`setInterval` + 서버 호출 금지)
+- **서버 액션이 `revalidatePath` · `revalidateTag` · `updateTag` 를 부르거나 쿠키를 바꾸면, 화면에서 `router.refresh()` 를 부르지 않는다**
+  ← Next 가 지금 화면을 다시 그려 액션 응답에 함께 싣는다(경로가 달라도). 또 부르면 페이지 전체를 한 번 더 그려 저장이 두 배로 느려지고 CPU 도 두 배다
+- `router.refresh()` 는 액션이 revalidate 하지 않을 때 · 실패나 잠김 경로에서만, 한 번. **주기적으로 부르지 않는다**(`setInterval` + 서버 호출 금지)
 - 확인: `next dev` 로그를 보며 그 동작을 해 본다. `GET /경로?…` 줄이 늘면 서버가 돈 것이다
 
 ## 서버 렌더 한 번을 가볍게
