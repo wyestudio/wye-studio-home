@@ -33,12 +33,24 @@ export const PRESENTER_GAMES: { code: PresenterGame; label: string }[] = [
   { code: "stop", label: "STOP & GO" },
 ];
 export type RewardMode = "beginner" | "experienced";
-/** STOP & GO 의 문제 세트(게임 안 「세트 선택」). ice = 1 아이스크림 · escape = 2 서울 방탈출 매장명. 열 때 게임이 시작 전이면 미리 고른다(2026-12-10 대표님). */
-export type StopSet = "ice" | "escape";
-export const STOP_SETS: { code: StopSet; label: string }[] = [
-  { code: "ice", label: "세트 1 · 아이스크림" },
-  { code: "escape", label: "세트 2 · 서울 방탈출 매장명" },
+/**
+ * STOP & GO 2라운드 주제(게임 안 「세트 선택」). 열 때 게임이 시작 전이면 미리 고른다(2026-12-10 대표님).
+ * 일반 판은 ice · escape 두 개, 크리스마스 판은 원본 V3.4 에서 sports · jobs · rooms 가 더 붙어 다섯 개다
+ * (게임 안 `Object.assign(SETS, …)` — 열쇠 이름이 게임과 같아야 한다).
+ */
+export type StopSet = "ice" | "escape" | "sports" | "jobs" | "rooms";
+export const STOP_SETS: { code: StopSet; label: string; christmasOnly?: true }[] = [
+  { code: "ice", label: "아이스크림" },
+  { code: "escape", label: "서울 방탈출 매장명" },
+  { code: "sports", label: "구기종목", christmasOnly: true },
+  { code: "jobs", label: "「사」로 끝나는 3글자 직업", christmasOnly: true },
+  { code: "rooms", label: "「방」으로 끝나는 장소(3글자)", christmasOnly: true },
 ];
+/** 그 스킨의 게임에 있는 주제만. */
+export const stopSetsFor = (skin: PresenterSkin) => STOP_SETS.filter((o) => skin === "christmas" || !o.christmasOnly);
+/** 그 스킨에 없는 주제면 첫 주제(아이스크림)로. */
+export const stopSetFor = (skin: PresenterSkin, v: unknown): StopSet =>
+  stopSetsFor(skin).find((o) => o.code === v)?.code ?? "ice";
 export const REWARD_MODES: { code: RewardMode; label: string }[] = [
   { code: "experienced", label: "숙련자 버전" },
   { code: "beginner", label: "초심자 버전" },
@@ -136,7 +148,7 @@ const isSkin = (v: unknown): v is PresenterSkin => v === "normal" || v === "chri
 const isOrder = (v: unknown): v is PresenterOrder => v === "warmup" || v === "ice" || v === "team";
 const isGame = (v: unknown): v is PresenterGame => v === "bingo" || v === "memory" || v === "stop";
 const isReward = (v: unknown): v is RewardMode => v === "beginner" || v === "experienced";
-const isStopSet = (v: unknown): v is StopSet => v === "ice" || v === "escape";
+const isStopSet = (v: unknown): v is StopSet => STOP_SETS.some((o) => o.code === v);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** 보이지 않는 글자를 빼고 길이를 자른다. 기호는 막지 않는다(화면에 그대로 찍는 값). */
@@ -253,8 +265,16 @@ export function buildPresenterState(facts: PresenterFacts, saved: Partial<Presen
     teamsText = rows.map((r) => r.join(", ")).join("\n");
     teamCount = clampTeamCount(facts.teams!.length);
   } else {
+    // 조 수: 팀 편성 탭에 팀이 저장돼 있으면 그 팀 수 → 진행 화면에서 정해 둔 수 → 인원 ÷ 4.
+    // ← 현장 추첨 단체가 팀 편성 탭에서 6팀 → 7팀으로 바꿨는데 진행 화면은 저장값 6조로 열렸다(2026-12-10 대표님).
+    const adminCount = facts.teams?.length ?? 0;
     const savedCount = Number(s.teamCount);
-    teamCount = Number.isFinite(savedCount) && savedCount > 0 ? clampTeamCount(savedCount) : clampTeamCount(Math.ceil(Math.max(1, people.length) / DRAW_TEAM_SIZE));
+    teamCount =
+      adminCount > 0
+        ? clampTeamCount(adminCount)
+        : Number.isFinite(savedCount) && savedCount > 0
+          ? clampTeamCount(savedCount)
+          : clampTeamCount(Math.ceil(Math.max(1, people.length) / DRAW_TEAM_SIZE));
     // 전 추첨 결과는 명단(순서 · 사람)이 그대로일 때만 되살린다.
     const sameRoster =
       Array.isArray(s.drawPeople) && s.drawPeople.length === people.length && s.drawPeople.every((p, i) => p && p.id === people[i].id);
@@ -273,9 +293,11 @@ export function buildPresenterState(facts: PresenterFacts, saved: Partial<Presen
   let game2 = isGame(s.game2) ? s.game2 : g2;
   if (game2 === game1) game2 = (["memory", "stop", "bingo"] as PresenterGame[]).find((g) => g !== game1)!;
 
+  const skin = isSkin(s.skin) ? s.skin : defaultSkinFor(facts.date);
+
   return {
     ...PRESENTER_DEFAULTS,
-    skin: isSkin(s.skin) ? s.skin : defaultSkinFor(facts.date),
+    skin,
     group: cleanText(facts.title, 60),
     date: facts.date ?? "",
     time: facts.time ?? "",
@@ -287,7 +309,7 @@ export function buildPresenterState(facts: PresenterFacts, saved: Partial<Presen
     orderVariant: isOrder(s.orderVariant) ? s.orderVariant : "ice",
     rewardMode,
     stopTeamNames,
-    stopSet: isStopSet(s.stopSet) ? s.stopSet : "ice",
+    stopSet: stopSetFor(skin, s.stopSet),
     game1,
     game2,
     teamFirst: !!s.teamFirst,
@@ -318,10 +340,10 @@ export function presenterWarnings(facts: PresenterFacts, state: PresenterState):
   if (state.onsiteDraw && n > 0 && n < DRAW_TEAM_MIN) {
     out.push(`참가자 ${n}명 — 현장 추첨은 ${DRAW_TEAM_MIN}조부터라 사람이 모자랍니다.`);
   }
-  if (!state.onsiteDraw && facts.teams && facts.teams.length > DRAW_TEAM_MAX) {
-    out.push(`팀 편성이 ${facts.teams.length}팀 — 진행 화면의 팀 배정 페이지와 STOP & GO 는 ${DRAW_TEAM_MAX}조까지라 ${DRAW_TEAM_MAX + 1}팀째부터는 들어가지 않습니다. 팀 편성 탭에서 ${DRAW_TEAM_MAX}팀으로 줄여 주세요.`);
+  if (facts.teams && facts.teams.length > DRAW_TEAM_MAX) {
+    out.push(`팀 편성이 ${facts.teams.length}팀 — 진행 화면의 팀 배정 페이지와 STOP & GO 는 ${DRAW_TEAM_MAX}조까지라 ${state.onsiteDraw ? `${DRAW_TEAM_MAX}조로 추첨합니다` : `${DRAW_TEAM_MAX + 1}팀째부터는 들어가지 않습니다`}. 팀 편성 탭에서 ${DRAW_TEAM_MAX}팀으로 줄여 주세요.`);
   }
-  if (!state.onsiteDraw && facts.teams && facts.teams.length < DRAW_TEAM_MIN) {
+  if (facts.teams && facts.teams.length > 0 && facts.teams.length < DRAW_TEAM_MIN) {
     out.push(`팀 편성이 ${facts.teams.length}팀 — 진행 화면의 팀 배정 페이지는 ${DRAW_TEAM_MIN}~${DRAW_TEAM_MAX}조 그림만 있어 ${DRAW_TEAM_MIN}조 그림에 넣습니다.`);
   }
   if (!state.onsiteDraw && facts.teams) {
