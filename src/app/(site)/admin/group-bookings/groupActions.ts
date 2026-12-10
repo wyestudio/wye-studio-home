@@ -3,6 +3,8 @@
 import { revalidatePath, updateTag } from "next/cache";
 import { requireAdmin, toActionError, type ActionResult } from "@/lib/adminGuard";
 import { writeAuditLog } from "@/lib/auditLog";
+import { kstDateOf } from "@/lib/financeRevenue";
+import { buildStatementDoc, type StatementDoc } from "@/lib/groupStatement";
 import { isContactMethod } from "@/lib/groupBooking";
 import { GROUP_CLOSURES_TAG } from "@/lib/groupClosures";
 import { ensureFormLinks, formUrl } from "@/lib/groupFormLinks";
@@ -807,6 +809,55 @@ export async function revealContact(input: {
     return { name: row.organizer_name ?? "", contact: row.contact, method: row.contact_method };
   } catch (err) {
     return toActionError(err, "연락처를 불러오지 못했습니다.");
+  }
+}
+
+/**
+ * 예약내역서(PDF)에 들어갈 내용 — 회사 경비 처리용(2026-12-10 대표님). 금액 탭의 「예약내역서 받기」.
+ * 금액은 서버가 정산으로 다시 계산하고, 담당자 실명이 들어가므로 발급할 때마다 감사로그에 남긴다.
+ */
+export async function issueGroupStatement(input: { id: string }): Promise<{ doc: StatementDoc } | { error: string }> {
+  try {
+    await requireAdmin();
+    const loaded = await loadGroup(input.id);
+    if (!loaded) return { error: "단체를 찾을 수 없습니다." };
+    const { group: g, adjustments } = loaded;
+    if (g.cancelled_at) return { error: "취소된 단체는 예약내역서를 만들 수 없습니다." };
+    if (!isConfirmed(g)) return { error: "예약이 확정된 단체만 예약내역서를 만들 수 있습니다." };
+    const sch = scheduleOf(g);
+    if (!sch.date) return { error: "행사 날짜가 없습니다. 일정을 먼저 정해주세요." };
+    const today = kstToday();
+    const doc = buildStatementDoc(
+      {
+        id: g.id,
+        receivedOn: kstDateOf(g.created_at),
+        confirmedOn: g.deposit_paid_at ? kstDateOf(g.deposit_paid_at) : null,
+        groupName: g.group_name,
+        organizerName: g.organizer_name,
+        date: sch.date,
+        time: sch.time,
+        minutes: sch.minutes,
+        headcount: g.headcount,
+        options: toSettlementOptions(g.options),
+        studentCount: g.is_student_group ? (g.student_count ?? 0) : null,
+        settlement: settlementFor(g, adjustments, today),
+        adjustments: adjustments.map((a) => ({ label: a.label, pct: a.pct == null ? null : Number(a.pct) })),
+        payType: isPayType(g.pay_type) ? g.pay_type : "transfer",
+        deposit: { amount: g.deposit_amount, returned: g.deposit_returned_at != null },
+        balancePaid: g.balance_paid_at != null,
+      },
+      today
+    );
+    if (!doc) return { error: "금액 내역을 품목으로 나눌 수 없어 만들지 못했습니다(요금표 밖 인원 · 총액 직접 수정 등)." };
+    await writeAuditLog({
+      action: "group_booking.statement_issued",
+      targetType: "group_booking_inquiry",
+      targetId: g.id,
+      summary: `단체 예약내역서 발급 · ${doc.number}`,
+    });
+    return { doc };
+  } catch (err) {
+    return toActionError(err, "예약내역서를 만들지 못했습니다.");
   }
 }
 

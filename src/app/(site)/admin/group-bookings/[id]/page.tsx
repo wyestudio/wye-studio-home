@@ -496,6 +496,7 @@ export default async function AdminGroupBookingDetailPage({
           refund={refundView}
           card={cardView}
           history={history.map((h) => ({ id: h.id, summary: h.summary, reason: h.reason, actor: h.actor, at: formatDateTimeFull(h.created_at) }))}
+          statement={confirmed && !cancelled ? { notice: statementNotice(payType, g.deposit_amount, g.deposit_returned_at, g.balance_paid_at, s.balance) } : null}
         />
       ) : (
         <div className="flex flex-col gap-4">
@@ -657,4 +658,18 @@ function Info({ rows }: { rows: [string, React.ReactNode][] }) {
       ))}
     </dl>
   );
+}
+
+/** 예약내역서가 '미결제' 로 나오거나 결제 줄이 실제와 다르게 나올 때, 누르기 전에 알려 준다. */
+function statementNotice(
+  payType: string,
+  deposit: number | null,
+  returnedAt: string | null,
+  balancePaidAt: string | null,
+  balance: number
+): string | null {
+  const notes: string[] = [];
+  if (payType === "corp_card_full" && (deposit ?? 0) > 0 && !returnedAt) notes.push("예약금을 돌려줬으면 위 「예약금 반환 기록」");
+  if (!balancePaidAt && (payType === "corp_card_full" ? true : balance > 0)) notes.push("결제를 받았으면 「잔금 확인」");
+  return notes.length ? `내역서에 지금 기록대로 나옵니다. ${notes.join(", ")}을 먼저 눌러주세요.` : null;
 }
