@@ -1,8 +1,8 @@
 // PreToolUse 훅 — CLAUDE.md 의 규칙 중 코드로 판정할 수 있는 것을 실행 전에 막는다.
 // 통과하면 아무것도 출력하지 않는다(대화에 토큰을 쓰지 않는다).
 // 이 스크립트가 죽거나 시간을 넘기면 Claude Code 는 막지 않고 그대로 실행한다 ← 훅 버그로 작업이 멈추지 않게.
-// 예외: 사용자가 그 메시지에 "예외 허용" 이라고 쓰면(전역 훅 ~/.claude/hooks/exception-flag.mjs 가 표시)
-//       막는 대신 확인 창을 띄운다. 사용자가 직접 눌러야 통과한다.
+// 예외: 사용자가 그 메시지에 "예외 허용" 이라고 쓰면
+//       막는 대신 확인 창을 띄운다. 사용자가 직접 눌러야 통과한다. (표시는 같은 폴더의 exception-flag.mjs 가 남긴다)
 import fs from "fs";
 import os from "os";
 import path from "path";
@@ -55,9 +55,29 @@ function needSkill(name, what) {
   if (!skillRead(name)) block(`${what} 은(는) CLAUDE.md 「작업 전 먼저 읽을 것」 대상이다. 먼저 Skill 도구로 \`${name}\` 을 읽는다.`);
 }
 
-function git(args) {
-  try { return execFileSync("git", args, { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim(); }
+function git(args, timeout = 15000) {
+  try { return execFileSync("git", args, { cwd: ROOT, encoding: "utf8", timeout, stdio: ["ignore", "pipe", "ignore"] }).trim(); }
   catch { return null; }
+}
+
+/** `git push [옵션] [원격] [src[:dst] …]` 에서 [src, dst] 쌍을 읽는다. 셸 변수처럼 못 읽는 것은 뺀다. */
+function pushPairs(cmd) {
+  const seg = cmd.slice(cmd.search(/\bgit\s+push\b/)).split(/[;&|\n]/)[0];
+  const words = seg.split(/\s+/).slice(2).filter((a) => a && !a.startsWith("-")).map((w) => w.replace(/^["']|["']$/g, ""));
+  const refs = words.slice(1);
+  const strip = (r) => r.replace(/^\+/, "").replace(/^refs\/heads\//, "");
+  if (refs.length === 0) {
+    const up = git(["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"]);
+    const cur = git(["rev-parse", "--abbrev-ref", "HEAD"]);
+    return [["HEAD", up && up.startsWith("origin/") ? up.slice(7) : cur]];
+  }
+  return refs
+    .filter((r) => !/[$`]/.test(r))
+    .map((r) => {
+      const [src, dst] = r.split(":");
+      return [strip(src), strip(dst ?? src)];
+    })
+    .filter(([src, dst]) => src && dst);
 }
 
 // ───────── Bash ─────────
@@ -97,6 +117,28 @@ if (tool === "Bash") {
     }
   }
 
+  // 라. 원격보다 뒤처진 채로 커밋 · 머지 · push 하지 않는다(CLAUDE.md 「작업 시작 전에 원격을 받는다」)
+  //     ← 다른 사람이 먼저 올린 같은 작업을 모르고 새로 만들어 push 가 충돌했다. 원격을 못 받으면(오프라인) 넘어간다.
+  if (/\bgit\s+(commit|merge|push)\b/.test(cmd) && git(["fetch", "-q", "origin", "develop", "main"]) !== null) {
+    const branch = git(["rev-parse", "--abbrev-ref", "HEAD"]);
+    const pullingIn = /\bgit\s+merge\b[^;&|]*\borigin\/(develop|main)\b/.test(cmd); // 원격을 받아 합치는 중이면 막지 않는다
+    if (/\bgit\s+(commit|merge)\b/.test(cmd) && !pullingIn && (branch === "develop" || branch === "main")) {
+      const behind = Number(git(["rev-list", "--count", `HEAD..origin/${branch}`]) || 0);
+      if (behind > 0) {
+        block(`지금 \`${branch}\` 가 원격보다 커밋 ${behind}개 뒤처져 있다. \`git log --oneline HEAD..origin/${branch}\` 로 무엇인지 보고, 지금 작업과 같거나 비슷하면 사용자에게 먼저 묻는다. 겹치지 않으면 \`git pull --ff-only\` 로 받은 뒤 다시 한다.`);
+      }
+    }
+    if (/\bgit\s+push\b/.test(cmd)) {
+      for (const [src, dst] of pushPairs(cmd)) {
+        if (!git(["rev-parse", "--verify", "-q", `${src}^{commit}`]) || !git(["rev-parse", "--verify", "-q", `origin/${dst}`])) continue;
+        if (git(["merge-base", "--is-ancestor", `origin/${dst}`, src]) === null) {
+          const missing = git(["log", "--no-merges", "--format=%h %an %s", "-10", `${src}..origin/${dst}`]) || "";
+          block(`원격 \`${dst}\` 에 이 push 에 없는 커밋이 있다(다른 사람 · 다른 세션이 먼저 올렸다):\n${missing}\n지금 작업과 같거나 비슷하면 사용자에게 먼저 묻는다. 겹치지 않으면 받아서 합친 뒤 다시 push 한다. 강제 push 로 덮지 않는다.`);
+        }
+      }
+    }
+  }
+
   // 다. main push = 운영 배포
   if (/\bgit\s+push\b/.test(cmd)) {
     const seg = cmd.slice(cmd.search(/\bgit\s+push\b/)).split(/[;&|]/)[0];
@@ -110,7 +152,9 @@ if (tool === "Bash") {
       const deleted = (git(["diff", "--diff-filter=D", "--name-only", "origin/main", src === "main" ? "main" : src]) || "")
         .split("\n").filter((f) => f === "CLAUDE.md" || f.startsWith(".claude/skills/"));
       if (deleted.length) block(`이 push 로 지워지는 규칙 파일이 있다: ${deleted.join(", ")}. CLAUDE.md 와 .claude/skills 는 지우지 않는다. 멈추고 대표님께 묻는다.`);
-      out("ask", "`main` push 는 곧 운영 배포입니다. 대표님이 이 대화에서 \"운영에 올려줘\" 라고 하셨을 때만 승인해 주세요.");
+      // 올라갈 커밋을 보여 준다 ← 다른 사람 · 다른 세션의 커밋이 섞여 운영에 같이 나간 적이 있다
+      const going = git(["log", "--no-merges", "--format=%h %an %s", "-20", `origin/main..${src === "main" ? "main" : src}`]) || "(목록을 읽지 못함)";
+      out("ask", `\`main\` push 는 곧 운영 배포입니다. 대표님이 이 대화에서 "운영에 올려줘" 라고 하셨을 때만 승인해 주세요. 함께 올라가는 커밋에 다른 작업이 섞였는지도 봐 주세요:\n${going}`);
     }
   }
 

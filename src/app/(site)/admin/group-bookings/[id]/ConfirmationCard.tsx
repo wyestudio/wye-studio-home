@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AdminBadge, AdminCard, AdminField, AdminNotice, adminButtonClass, adminInputClass, type AdminTone } from "@/components/admin/ui";
 import { ConfirmationSheet } from "@/components/group/quote/ConfirmationSheet";
-import { renderA4Pdf } from "@/components/group/quote/a4Sheet";
+import { saveA4Pdf } from "@/components/group/quote/pdfSheet";
 import type { ConfirmationDoc, PaymentState } from "@/components/group/quote/confirmationDocument";
 import { issueConfirmation } from "../groupActions";
 
@@ -23,7 +23,7 @@ const TONE: Record<PaymentState, AdminTone> = { paid: "done", partial: "progress
  * 예약확인서(2026-12-10 대표님) — 회사 경비처리용 PDF. 금액 탭의 확정 금액 · 결제 기록으로 만든다.
  *
  * 누르면 서버(issueConfirmation)가 내용을 만들어 내려주고(감사로그에 남는다), 브라우저가 견적서와 같은 길로
- * A4 PDF 한 장을 만든다(a4Sheet.ts). 받는 곳 이름은 저장하지 않는다 — 이번 서류에만 들어간다.
+ * A4 PDF 한 장을 만든다(pdfSheet.ts 의 saveA4Pdf). 받는 곳 이름은 저장하지 않는다 — 이번 서류에만 들어간다.
  */
 export function ConfirmationCard({ id, view }: { id: string; view: ConfirmationView }) {
   const [recipient, setRecipient] = useState(view.groupName ?? "");
@@ -39,10 +39,9 @@ export function ConfirmationCard({ id, view }: { id: string; view: ConfirmationV
     (async () => {
       try {
         if (!node) throw new Error("no sheet");
-        const pdf = await renderA4Pdf(node);
         if (cancelled) return;
         const name = (doc.groupName ?? doc.recipient).replace(/[\\/:*?"<>|\s]+/g, "");
-        pdf.save(`우주이스케이프_예약확인서_${name}_${doc.number}.pdf`);
+        await saveA4Pdf(node, `우주이스케이프_예약확인서_${name}_${doc.number}.pdf`);
       } catch {
         if (!cancelled) setError("PDF 를 만들지 못했어요. 잠시 후 다시 눌러주세요.");
       } finally {

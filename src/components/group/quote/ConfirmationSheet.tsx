@@ -3,11 +3,11 @@
 import Image from "next/image";
 import { PROGRAM_NAME, SUPPLIER, VENUE_ADDRESS } from "./quoteDocument";
 import type { ConfirmationDoc } from "./confirmationDocument";
-import { C, cell, h3, head, kv, num, sheet, signed, td, th } from "./a4Sheet";
+import { C, cell, h3, head, kv, num, sheet, signed, td, th } from "./pdfSheet";
 
 /*
   예약확인서 A4 한 장 — 관리자 단체 상세의 금액 탭에서 만든다(2026-12-10 대표님, 회사 경비처리용).
-  틀 · 색 · 표는 예상 견적서(QuotePdfButtons 의 QuoteSheet)와 같다(a4Sheet.ts). 첫 발급본(쿠팡 Benefits)을
+  틀 · 색 · 표는 예상 견적서(QuotePdfButtons 의 QuoteSheet)와 같다(pdfSheet.ts). 첫 발급본(쿠팡 Benefits)을
   대표님이 보고 정한 모양이다: 공급자 칸은 등록번호 · 상호 · 대표자 · 주소(푸터 주소) · 연락처(이메일만),
   직인은 아직 없다 — 생기면 맨 아래 확인 문구 옆에 넣는다.
   ⚠️ 크기 · 색은 인쇄물(A4) 기준이라 사이트 디자인 토큰을 쓰지 않고 mm 로 직접 적는다.

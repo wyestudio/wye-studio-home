@@ -13,7 +13,7 @@ import {
   type QuoteDocInput,
   type QuoteDocMode,
 } from "./quoteDocument";
-import { C, cell, h3, head, kv, num, renderA4Pdf, sheet, signed, td, th } from "./a4Sheet";
+import { C, cell, h3, head, kv, num, saveA4Pdf, sheet, signed, td, th } from "./pdfSheet";
 
 /*
   신청 화면 · 신청 완료 화면의 「견적서 받기」 — 회사 결재에 첨부할 예상 견적서 PDF(2026-10-26 대표님).
@@ -21,10 +21,7 @@ import { C, cell, h3, head, kv, num, renderA4Pdf, sheet, signed, td, th } from "
   왜 브라우저에서 만드는가
     서버가 신청 번호로 PDF 를 만들어 주면, 번호만 알면 남의 담당자 이름 · 연락처가 든 서류를 받을 수
     있다. 방금 신청한 사람의 화면에 있는 값으로만 만들면 그런 통로가 생기지 않는다.
-  어떻게 만드는가
-    A4 크기 견적서를 화면 밖에 잠깐 그려서 그림으로 뜬 뒤 A4 PDF 한 장에 붙인다 — a4Sheet.ts(관리자의
-    예약확인서와 같이 쓴다).
-  ⚠️ 견적서 안의 크기 · 색은 인쇄물(A4) 기준이라 사이트 디자인 토큰을 쓰지 않고 mm 로 직접 적는다.
+  어떻게 만드는가 — pdfSheet.ts 의 saveA4Pdf(관리자 예약확인서와 같은 길).
 */
 
 /**
@@ -46,9 +43,9 @@ export function QuotePdfButtons({ input, place }: { input: QuoteDocInput; place:
     (async () => {
       try {
         if (!node || !doc) throw new Error("견적서를 만들 수 없어요.");
-        const pdf = await renderA4Pdf(node);
         if (cancelled) return;
-        pdf.save(`우주이스케이프_예상견적서_${mode === "basic" ? "기본" : "상세"}_${doc.number}.pdf`);
+        // 상세 견적서에 옵션이 다 붙으면 한 장을 넘는다 — saveA4Pdf 가 넘친 만큼만 줄여 한 장에 담는다
+        await saveA4Pdf(node, `우주이스케이프_예상견적서_${mode === "basic" ? "기본" : "상세"}_${doc.number}.pdf`);
       } catch {
         if (!cancelled) setError("견적서를 만들지 못했어요. 잠시 후 다시 눌러주세요.");
       } finally {
@@ -333,3 +330,4 @@ function QuoteSheet({ doc, ref }: { doc: QuoteDoc; ref: React.Ref<HTMLDivElement
     </div>
   );
 }
+
