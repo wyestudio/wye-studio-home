@@ -1,0 +1,66 @@
+# RUNBOOK — 파티모드 진행 화면(WYE Studio HTML) 운영 반영 · 자산 올리기
+
+대표님이 만든 단일 HTML 진행 화면(`WYE_Studio_V3.6_Clean_Timer.html`, 267MB)을 관리자에 붙인 것(2026-12-10).
+단체 상세 · 파티모드 회차 상세의 「진행 화면」 탭에서 열고, 날짜 · 명단 · 팀 편성 · 팀명은 DB 에서 자동으로 들어간다.
+
+## 구성
+
+| 무엇 | 어디 |
+|---|---|
+| 상태 조립 · 검사(순수) | `src/lib/presenter.ts` (+ `presenter.test.ts`) |
+| DB 읽기 · 쓰기 · 자산 임시 주소 | `src/lib/presenterServer.ts` |
+| 셸 HTML(브라우저가 자산을 받아 여는 틀) | `src/lib/presenterShell.ts` |
+| 열기 경로(관리자 쿠키) | `src/app/(site)/admin/presenter/[kind]/[id]/route.ts` → 관리자 호스트 `/presenter/group/<id>` · `/presenter/session/<id>` |
+| 진행 화면이 부르는 API | `src/app/api/admin/presenter/[kind]/[id]/route.ts` — GET `?part=names` · PUT 상태 · POST `?action=draw` |
+| 관리자 탭 | `src/components/admin/PresenterTab.tsx` · `src/app/(site)/admin/presenterActions.ts` |
+| 표 | `group_presentations` · `session_presentations` (마이그레이션 `20261210080000_presenter.sql`) |
+| 자산(비공개 버킷) | `admin-tools/presenter/manifest.json` · `admin-tools/presenter/<판>/template.html` · `a/*` |
+| 원본 → 자산 분리 | `scripts/admin-tools/split-presenter.mjs` (브리지 `presenter-bridge.js` 를 끼워 넣는다) |
+| 자산 올리기 | `scripts/admin-tools/upload-presenter.mjs` |
+
+원본 HTML · 분리한 자산은 **저장소에 넣지 않는다**(public 저장소). 원본은 사업 폴더에 있다.
+
+## 처음 운영에 올릴 때(순서대로)
+
+1. **마이그레이션 먼저** — 운영 프로젝트(`jilghhbbtjyybzbgwdhq`)에 `supabase/migrations/20261210080000_presenter.sql` 적용.
+   표 두 개 + `admin-tools` 버킷의 허용 종류(allowed_mime_types)를 넓힌다. 버킷이 좁은 채면 올리기가 전부 실패한다.
+   Supabase 커넥터 `apply_migration` 으로 넣었으면 `schema_migrations.version` 을 파일 이름의 `20261210080000` 으로 고친다(wye-db-release).
+2. **자산 분리**(맥에서 · afconvert 로 큰 오디오를 aac 로 줄인다 — 60분 BGM 은 64kbps, 나머지 96kbps):
+   ```bash
+   node scripts/admin-tools/split-presenter.mjs "/Users/wouldyouescape/workspace/wouldyouescape 사업/WYE_Studio_V3.6_Clean_Timer.html" /tmp/presenter-out
+   ```
+   끝에 `템플릿 … · 자산 214개 136.5MB · version <판>` 이 찍힌다. 50MB 넘는 파일이 있으면 멈춘다(free 플랜 한도).
+3. **운영 버킷에 올리기** — 서비스 키는 환경변수로만 넘긴다(운영 값은 Vercel 환경변수 · 대표님 보관):
+   ```bash
+   SUPABASE_URL=https://jilghhbbtjyybzbgwdhq.supabase.co SUPABASE_SERVICE_ROLE_KEY=… node scripts/admin-tools/upload-presenter.mjs /tmp/presenter-out
+   ```
+   첫 줄에 `올리는 곳: jilghhbbtjyybzbgwdhq.supabase.co / admin-tools/presenter/<판>/` 이 찍히는지 **꼭 본다**(테스트 · 운영 혼동 방지).
+   파일 → 템플릿 → 목록 순으로 올리므로 중간에 끊겨도 관리자는 옛 판을 그대로 쓴다. 끝나면 다른 판 폴더는 지운다.
+4. 코드 배포(develop → main). 관리자 단체 상세 › 진행 화면 탭 › 「진행 화면 열기」 로 확인.
+
+## 원본 HTML 이 새 판으로 바뀌었을 때
+
+2 · 3 만 다시 한다. 판(version)이 바뀌어 브라우저 보관함(Cache API)도 새로 받는다. 분리 스크립트는 원본의 구조 표식
+(`id="session"` · `window.WYEStopGo=` · `function setStopNames(` · `id="newSession"` …)을 확인하고, 하나라도 없으면 멈춘다 —
+그때는 `split-presenter.mjs` 의 표식 · 패치를 새 원본에 맞게 고친다.
+
+## 동작 요약
+
+- 열 때마다 DB 에서 새로 넣는 값: 단체명 · 날짜 · 시간 · 명단(닉네임 · 방수 · 참가자 id) · 팀 편성(미리 배정이면 조 · 조원 · 조 수, 현장 추첨 끔) · 팀명.
+- 저장값이 없을 때의 기본: 12월이면 크리스마스 스킨 · 포인트 등급은 명찰 기준(참가자 탭) · 게임은 타임테이블 레크(단체) / 빙고+목격(회차) · 진행 순서 ice.
+- 진행 화면에서 고친 것(교체한 그림 · 팀명 · 추첨 결과 · 편집)은 바뀐 것이 있을 때만 5초마다 PUT 으로 저장(8MB 한도). 「관리자에 저장」 버튼도 있다.
+- 팀명: 팀 편성 탭에 적힌 팀명을 진행 중(발표 · 중계)에만 15초마다, 그리고 「팀명 불러오기」 버튼으로 받아 STOP & GO 에 넣는다.
+- 현장 추첨 결과(단체만): 팀 편성 탭에 저장하고 `baro_team_mode` 를 `preset` 으로 바꾼다 — BAR-O 가 선배정을 가져간다. 회차는 진행 화면 안에만 남는다.
+- 29명 이상(현장 추첨 최대 7조 × 4명 = 28명)이면 탭 · 열 때 미리 알린다.
+- 노말모드 회차는 탭이 없다.
+
+## 비용 · 보안
+
+- 자산은 브라우저가 저장소에서 직접 받는다(Vercel 을 지나지 않는다). 임시 주소(6시간)는 처음 받을 때만 쓰고, 다음부터는 보관함에서 꺼낸다.
+- 표는 RLS 켬 · 정책 없음 · service_role 만. 상태에는 이름 · 연락처가 없다(회차는 닉네임이 없으면 이름 — 명찰과 같은 결정).
+- API 는 관리자 쿠키 + 같은 출처(Origin) 검사. 서버 호출은 바뀐 것이 있을 때 · 진행 중에만 한다(wye-server-cost).
+
+## 로컬 확인 함정
+
+관리자 로그인에 OTP 가 있어 로컬에서는 관리자 화면에 못 들어간다. 2026-12-10 에는 `localhost:3000` 아래 임시 미리보기 경로(인증 없음 · localhost 만 · 커밋 안 함)로
+셸 · 저장 · 추첨 저장 · 팀명 불러오기 · 미리 배정 다시 열기 · 회차 열기를 확인했다. 임시 경로는 지웠다.
