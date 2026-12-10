@@ -51,13 +51,32 @@ export function Checklist({
   /** 처음 펼칠 묶음(타임테이블의 세팅 · 정리 링크가 넘긴다). 없으면 남은 항목이 있는 첫 묶음. */
   initialPhase: ChecklistPhase | null;
 }) {
-  const { pending, note, run } = useGroupAction();
+  const { pending, note, setNote, run } = useGroupAction();
   const [label, setLabel] = useState("");
   const [owner, setOwner] = useState("");
   const [mine, setMine] = useState("");
-  // 체크는 누른 즉시 화면에 반영한다(서버 답을 기다리는 동안 멈춘 것처럼 보이지 않게).
-  const [optimistic, setOptimistic] = useState<Record<string, boolean>>({});
-  const view = items.map((i) => (i.id in optimistic ? { ...i, done: optimistic[i.id] } : i));
+  // 체크 · 담당은 누른 즉시 화면에 반영하고, 저장은 뒤에서 한다. 목록 전체를 잠그지 않아 연달아 누를 수 있다.
+  // router.refresh() 를 따로 부르지 않는다 — 서버 액션의 revalidatePath 가 같은 응답에 새 화면을 실어 보낸다
+  // (따로 부르면 페이지 전체를 한 번 더 그려서 두 배로 느려진다).
+  const [optimistic, setOptimistic] = useState<Record<string, { done?: boolean; owner?: string | null }>>({});
+  const view = items.map((i) => (i.id in optimistic ? { ...i, ...optimistic[i.id] } : i));
+  const quickSave = (itemId: string, patch: { done?: boolean; owner?: string | null }, job: () => Promise<{ error: string } | { success: true; message?: string }>) => {
+    setOptimistic((o) => ({ ...o, [itemId]: { ...o[itemId], ...patch } }));
+    setNote(null);
+    // 실패하면 서버 값으로 되돌린다.
+    const fail = (text: string) => {
+      setOptimistic((o) => {
+        const rest = { ...o };
+        delete rest[itemId];
+        return rest;
+      });
+      setNote({ ok: false, text });
+    };
+    job()
+      .then((res) => ("error" in res ? fail(res.error) : setNote({ ok: true, text: "저장했습니다." })))
+      // 로그인이 풀려 proxy 가 돌려보내거나 연결이 끊기면 서버 액션이 영어 예외를 던진다 — 그대로 보여주지 않는다.
+      .catch(() => fail("로그인이 풀렸거나 연결이 끊겼을 수 있어요. 새로고침해 주세요."));
+  };
   // 처음 보여줄 묶음 — 남은 항목이 있는 첫 묶음.
   const [phase, setPhase] = useState<ChecklistPhase>(() => initialPhase ?? CHECKLIST_PHASES.find((p) => items.some((i) => i.phase === p.key && !i.done))?.key ?? "office");
   const left = view.filter((i) => !i.done).length;
@@ -123,11 +142,10 @@ export function Checklist({
               <input
                 type="checkbox"
                 checked={i.done}
-                disabled={pending || cancelled}
+                disabled={cancelled}
                 onChange={() => {
                   const next = !i.done;
-                  setOptimistic((o) => ({ ...o, [i.id]: next }));
-                  run(() => setChecklistDone({ id, itemId: i.id, done: next }));
+                  quickSave(i.id, { done: next }, () => setChecklistDone({ id, itemId: i.id, done: next }));
                 }}
                 className="h-5 w-5 shrink-0"
               />
@@ -148,9 +166,11 @@ export function Checklist({
               <span className="flex shrink-0 items-center gap-1">
                 <select
                   value={i.owner ?? ""}
-                  disabled={pending}
                   aria-label={`${i.label} 담당자`}
-                  onChange={(e) => run(() => setChecklistOwner({ id, itemId: i.id, owner: e.target.value }))}
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    quickSave(i.id, { owner: next || null }, () => setChecklistOwner({ id, itemId: i.id, owner: next }));
+                  }}
                   className={`${adminInputClass} w-auto min-w-24 text-body-sm`}
                 >
                   <option value="">담당 미정</option>
