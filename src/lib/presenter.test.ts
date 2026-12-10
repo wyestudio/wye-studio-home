@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  stopSetsFor,
   buildPresenterState,
   cleanPresenterSettings,
   cleanPresenterState,
@@ -209,9 +210,11 @@ test("현장 추첨이어도 팀 편성 탭에 팀이 있으면 그 팀 수로 �
   assert.equal(buildPresenterState(facts({ people: people(21) }), null).teamCount, 6);
 });
 
-test("STOP & GO 주제: 크리스마스는 5개, 일반은 2개만", () => {
+test("STOP & GO 주제: 크리스마스 · 일반 모두 5개(일반은 원본 V3.7 부터)", () => {
   assert.equal(buildPresenterState(facts(), { skin: "christmas", stopSet: "rooms" }).stopSet, "rooms");
-  assert.equal(buildPresenterState(facts(), { skin: "normal", stopSet: "rooms" }).stopSet, "ice");
+  assert.equal(buildPresenterState(facts(), { skin: "normal", stopSet: "rooms" }).stopSet, "rooms");
+  assert.equal(stopSetsFor("normal").length, 5);
+  assert.equal(buildPresenterState(facts(), { skin: "normal", stopSet: "nope" as unknown as "ice" }).stopSet, "ice");
   assert.equal(buildPresenterState(facts(), { skin: "normal", stopSet: "escape" }).stopSet, "escape");
   assert.equal(cleanPresenterState({ stopSet: "jobs" })!.stopSet, "jobs");
 });

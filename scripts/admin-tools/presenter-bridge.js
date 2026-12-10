@@ -149,7 +149,9 @@
   }
   if (namesButton) namesButton.onclick = function () { pullNames(true); };
   // 진행 중(발표 또는 중계)에만 15초마다 본다 — 스태프가 관리자에서 넣은 팀명이 진행자 노트북에 저절로 온다.
+  //    숨긴 탭(다른 탭 · 노트북 덮개 닫음)에서는 건너뛴다 ← 행사 뒤 켜 둔 채 두면 밤새 서버를 불렀다(2026-12-10 ting 확인).
   setInterval(function () {
+    if (document.visibilityState === "hidden") return;
     if (showing || (typeof dualConnected === "function" && dualConnected())) pullNames(false);
   }, 15000);
 

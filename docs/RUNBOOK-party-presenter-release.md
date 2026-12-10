@@ -1,6 +1,6 @@
 # RUNBOOK — 파티모드 진행 화면(WYE Studio HTML) 운영 반영 · 자산 올리기
 
-대표님이 만든 단일 HTML 진행 화면(`WYE_Studio_V3.6_Clean_Timer.html`, 267MB)을 관리자에 붙인 것(2026-12-10).
+대표님이 만든 단일 HTML 진행 화면을 관리자에 붙인 것(2026-12-10). 지금 원본은 `WYE_Studio_V3.7_Normal_Topics.html`(287MB) — V3.6 Clean Timer 에 대표님의 업데이터(`WYE_V3.7_Normal_Topics_Updater.html`)로 일반 스킨 STOP & GO 게임만 바꿔 끼운 것.
 단체 상세 · 파티모드 회차 상세의 「진행 화면」 탭에서 열고, 날짜 · 명단 · 팀 편성 · 팀명은 DB 에서 자동으로 들어간다.
 
 ## 구성
@@ -18,7 +18,8 @@
 | 원본 → 자산 분리 | `scripts/admin-tools/split-presenter.mjs` (브리지 `presenter-bridge.js` 를 끼워 넣는다) |
 | 자산 올리기 | `scripts/admin-tools/upload-presenter.mjs` |
 
-원본 HTML · 분리한 자산은 **저장소에 넣지 않는다**(public 저장소). 원본은 사업 폴더에 있다.
+원본 HTML · 분리한 자산은 **저장소에 넣지 않는다**(public 저장소). 원본은 대표님 맥의 사업 폴더(`~/workspace/wouldyouescape 사업`)에만 있다 — 다른 사람이 새 판을 만들려면 그 원본 파일을 받아야 한다.
+자산은 처음 여는 기기마다 Supabase 에서 전부 받는다(무료 전송량 운영 · 테스트 함께 한 달 5GB, wye-server-cost). 고칠 것은 모아서 한 번에 올린다. 분리 때 큰 그림은 WebP 로 줄인다(137MB → V3.7 98MB).
 
 ## 처음 운영에 올릴 때(순서대로)
 
@@ -27,7 +28,7 @@
    Supabase 커넥터 `apply_migration` 으로 넣었으면 `schema_migrations.version` 을 파일 이름의 `20261210080000` 으로 고친다(wye-db-release).
 2. **자산 분리**(맥에서 · afconvert 로 큰 오디오를 aac 로 줄인다 — 60분 BGM 은 64kbps, 나머지 96kbps):
    ```bash
-   node scripts/admin-tools/split-presenter.mjs "/Users/wouldyouescape/workspace/wouldyouescape 사업/WYE_Studio_V3.6_Clean_Timer.html" /tmp/presenter-out
+   node scripts/admin-tools/split-presenter.mjs "/Users/wouldyouescape/workspace/wouldyouescape 사업/WYE_Studio_V3.7_Normal_Topics.html" /tmp/presenter-out
    ```
    끝에 `템플릿 … · 자산 214개 136.5MB · version <판>` 이 찍힌다. 50MB 넘는 파일이 있으면 멈춘다(free 플랜 한도).
 3. **운영 버킷에 올리기** — 서비스 키는 환경변수로만 넘긴다(운영 값은 Vercel 환경변수 · 대표님 보관):
@@ -53,8 +54,9 @@
 - 현장 추첨 결과(단체만): 팀 편성 탭에 저장하고 `baro_team_mode` 를 `preset` 으로 바꾼다 — BAR-O 가 선배정을 가져간다. 회차는 진행 화면 안에만 남는다.
 - 29명 이상(현장 추첨 최대 7조 × 4명 = 28명)이면 탭 · 열 때 미리 알린다.
 - 노말모드 회차는 탭이 없다.
+- 팀명 자동 불러오기(15초)는 발표 · 중계 중이고 탭이 보일 때만 돈다(숨긴 탭은 건너뜀).
 - 조 수: 미리 배정이면 팀 편성 그대로. 현장 추첨이어도 팀 편성 탭에 팀이 저장돼 있으면 그 팀 수(3~7조) → 없으면 진행 화면 저장값 → 인원 ÷ 4.
-- STOP & GO 2라운드 주제는 탭에서 미리 고른다 — 일반 판 2개(아이스크림 · 서울 방탈출 매장명), 크리스마스 판 5개(+ 구기종목 · 「사」로 끝나는 직업 · 「방」으로 끝나는 장소, 게임 안 `Object.assign(SETS, …)`). 원본에 주제가 늘면 `src/lib/presenter.ts` STOP_SETS 에 같은 열쇠로 더한다 — 게임 창이 열릴 때 첫 페이지면 그 세트를 고른다(진행 중이면 건드리지 않는다).
+- STOP & GO 2라운드 주제는 탭에서 미리 고른다 — 일반 · 크리스마스 판 모두 5개(아이스크림 · 서울 방탈출 매장명 + 구기종목 · 「사」로 끝나는 직업 · 「방」으로 끝나는 장소, 게임 안 `Object.assign(SETS, …)` · 일반은 V3.7 부터). 원본에 주제가 늘면 `src/lib/presenter.ts` STOP_SETS 에 같은 열쇠로 더한다 — 게임 창이 열릴 때 첫 페이지면 그 세트를 고른다(진행 중이면 건드리지 않는다).
 - STOP & GO 는 점수 · 라운드를 브라우저(localStorage)에 남긴다. 분리 스크립트가 그 열쇠에 단체(회차) id 와 초기화 횟수(epoch)를 붙이므로 단체끼리 섞이지 않는다.
   탭의 「진행 결과 초기화」 는 추첨 결과를 지우고 epoch 를 올린다 → 다음에 열면 게임이 새로 시작한다. 교체한 그림 · 편집 · 설정 · 팀명 · 팀 편성 탭은 그대로다.
   진행 화면 안에도 「추첨 결과 초기화」 와 게임의 「전체 초기화」 가 있다.
