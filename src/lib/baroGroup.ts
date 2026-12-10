@@ -1,3 +1,4 @@
+import { QUESTION_COUNT_DEFAULT, WINNER_POINTS_DEFAULT, isScoreMode, type ScoreMode } from "@/lib/groupActivities";
 import { fillTeams, reconcileTeams, suggestTeams, teamLabel, type Team, type TeamPerson } from "@/lib/groupTeams";
 
 /**
@@ -29,6 +30,25 @@ export function baroMinigames(picked: readonly { name: string | null; variant: s
       const slot = i + 1;
       if (p.baroNumber != null && Number.isInteger(p.baroNumber) && p.baroNumber > 0) return { slot, number: p.baroNumber };
       return { slot, name: p.variant?.trim() ? `${p.name.trim()} (${p.variant.trim()})` : p.name.trim() };
+    });
+}
+
+/**
+ * 단체가 고른 레크리에이션(진행 순서대로) → BAR-O 칸(2026-12-10 BAR-O 요청). 게임을 안 고른 칸은 뺀다.
+ * BAR-O 는 레크마다 팀별 점수를 진행자가 숫자로 적어 지급한다 — scoreMode · points 는 기본값 안내용일 뿐이다.
+ *   points: winner 면 1등 점수, points 면 문제 수, 그 밖(ranking · custom)은 null. 점수 규칙은 groupActivities.ts 머리말.
+ */
+export type BaroRecreation = { slot: number; name: string; variant: string | null; scoreMode: ScoreMode; points: number | null };
+export function baroRecreations(
+  picked: readonly { name: string | null; variant: string | null; scoreMode: string | null; points: number | null }[]
+): BaroRecreation[] {
+  return picked
+    .filter((p) => !!p.name?.trim())
+    .map((p, i) => {
+      const scoreMode: ScoreMode = isScoreMode(p.scoreMode) ? p.scoreMode : "custom";
+      const points =
+        scoreMode === "winner" ? p.points || WINNER_POINTS_DEFAULT : scoreMode === "points" ? p.points || QUESTION_COUNT_DEFAULT : null;
+      return { slot: i + 1, name: p.name!.trim(), variant: p.variant?.trim() || null, scoreMode, points };
     });
 }
 

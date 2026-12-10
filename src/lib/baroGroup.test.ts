@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { baroMinigames, baroTeams } from "@/lib/baroGroup";
+import { baroMinigames, baroRecreations, baroTeams } from "@/lib/baroGroup";
 import { DEFAULT_CATALOG } from "@/lib/groupActivities";
 
 test("기본 카탈로그의 미니게임은 BAR-O 번호 1~7 을 하나씩 갖는다", () => {
@@ -68,4 +68,23 @@ test("저장한 편성은 그대로, 없어진 사람은 빼고 미배정은 채
 
 test("참가자가 없으면 팀도 없다", () => {
   assert.deepEqual(baroTeams([], null), { teams: [], autoPlaced: 0 });
+});
+
+test("레크리에이션 — 안 고른 칸은 빼고 진행 순서로 번호를 매기며, 기본 점수는 방식에 따라 채운다", () => {
+  assert.deepEqual(
+    baroRecreations([
+      { name: "목격! 기억!", variant: " 사진 ", scoreMode: "winner", points: 5 },
+      { name: null, variant: null, scoreMode: null, points: null },
+      { name: "첫인상 빙고", variant: "", scoreMode: "winner", points: 0 },
+      { name: "스톱! 앤 고!", variant: null, scoreMode: "ranking", points: 0 },
+      { name: "너도?! 나도?!", variant: null, scoreMode: "엉뚱함", points: 3 },
+    ]),
+    [
+      { slot: 1, name: "목격! 기억!", variant: "사진", scoreMode: "winner", points: 5 },
+      { slot: 2, name: "첫인상 빙고", variant: null, scoreMode: "winner", points: 5 },
+      { slot: 3, name: "스톱! 앤 고!", variant: null, scoreMode: "ranking", points: null },
+      { slot: 4, name: "너도?! 나도?!", variant: null, scoreMode: "custom", points: null },
+    ]
+  );
+  assert.deepEqual(baroRecreations([]), []);
 });
