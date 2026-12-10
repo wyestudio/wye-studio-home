@@ -197,6 +197,25 @@ test("STOP & GO 세트 · 진행 결과 초기화 횟수는 저장값을 따르�
   assert.ok(presenterWarnings(eight, s8).some((w) => w.includes("8팀") && w.includes("7조")));
 });
 
+test("현장 추첨이어도 팀 편성 탭에 팀이 있으면 그 팀 수로 연다(저장값 6조 → 7조)", () => {
+  const seven = Array.from({ length: 7 }, (_, t) => ({ name: "", members: [uuid(t * 3), uuid(t * 3 + 1), uuid(t * 3 + 2)] }));
+  const f = facts({ people: people(21), teamMode: "draw", teams: seven });
+  const st = buildPresenterState(f, { teamCount: 6 });
+  assert.equal(st.onsiteDraw, true);
+  assert.equal(st.teamCount, 7);
+  assert.equal(st.stopTeamNames.length, 7);
+  // 팀 편성이 없으면 전처럼 저장값 → 인원 ÷ 4
+  assert.equal(buildPresenterState(facts({ people: people(21) }), { teamCount: 5 }).teamCount, 5);
+  assert.equal(buildPresenterState(facts({ people: people(21) }), null).teamCount, 6);
+});
+
+test("STOP & GO 주제: 크리스마스는 5개, 일반은 2개만", () => {
+  assert.equal(buildPresenterState(facts(), { skin: "christmas", stopSet: "rooms" }).stopSet, "rooms");
+  assert.equal(buildPresenterState(facts(), { skin: "normal", stopSet: "rooms" }).stopSet, "ice");
+  assert.equal(buildPresenterState(facts(), { skin: "normal", stopSet: "escape" }).stopSet, "escape");
+  assert.equal(cleanPresenterState({ stopSet: "jobs" })!.stopSet, "jobs");
+});
+
 test("UTC → KST 날짜 · 시각", () => {
   assert.deepEqual(kstDateTime("2026-12-20T06:30:00.000Z"), { date: "2026-12-20", time: "15:30" });
   assert.deepEqual(kstDateTime("2026-12-31T16:00:00.000Z"), { date: "2027-01-01", time: "01:00" });

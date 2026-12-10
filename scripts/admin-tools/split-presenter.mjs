@@ -159,7 +159,8 @@ if (keyCount !== 2) {
   process.exit(1);
 }
 html = html.replace(/const KEY='(wye-stopandgo-[a-z]+-v1)'/g, keyPatch);
-//    게임 창이 열릴 때 관리자에서 고른 세트(state.stopSet: ice · escape)를 미리 고른다 — 게임이 첫 페이지일 때만(진행 중이면 건드리지 않는다).
+//    게임 창이 열릴 때 관리자에서 고른 주제(state.stopSet — 일반 ice · escape, 크리스마스는 sports · jobs · rooms 도)를 미리 고른다.
+//    어떤 열쇠가 있는지는 게임이 판단한다(applySetRemote 가 모르는 열쇠는 무시) — 게임이 첫 페이지일 때만(진행 중이면 건드리지 않는다).
 //    원본의 load 처리기: 팀명 → 입장(enter) 순. 그 뒤에 세트를 넣는다. 중계 창도 같은 코드를 복제하므로 양쪽에 다 적용된다.
 const loadMarker = "gameFrame.contentWindow?.WYEStopControl?.names(state.stopTeamNames||[]);gameFrame.contentWindow?.WYEStopControl?.command('enter',wyeGameEntry);";
 if (html.split(loadMarker).length !== 2) {
@@ -169,7 +170,7 @@ if (html.split(loadMarker).length !== 2) {
 html = html.replace(
   loadMarker,
   loadMarker +
-    "try{const wyeSc=gameFrame.contentWindow?.WYEStopControl;const wyeSt=wyeSc?.status?.();if((state.stopSet==='ice'||state.stopSet==='escape')&&wyeSt&&wyeSt.page===0&&!(wyeSt.teams||[]).some(t=>t.score))wyeSc.command('set',state.stopSet)}catch(e){console.warn('세트 미리 선택 실패',e)}"
+    "try{const wyeSc=gameFrame.contentWindow?.WYEStopControl;const wyeSt=wyeSc?.status?.();if(typeof state.stopSet==='string'&&/^[a-z]{1,20}$/.test(state.stopSet)&&wyeSt&&wyeSt.page===0&&!(wyeSt.teams||[]).some(t=>t.score))wyeSc.command('set',state.stopSet)}catch(e){console.warn('세트 미리 선택 실패',e)}"
 );
 //    연동 코드는 본 스크립트 다음, </body> 앞에.
 const bridge = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "presenter-bridge.js"), "utf8");

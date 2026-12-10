@@ -11,7 +11,8 @@ import {
   PRESENTER_SKINS,
   REWARD_MODES,
   SETTING_KEYS,
-  STOP_SETS,
+  stopSetFor,
+  stopSetsFor,
   type PresenterKind,
   type PresenterSettings,
   type PresenterState,
@@ -89,7 +90,7 @@ export function PresenterTab(p: PresenterTabProps) {
     ? `확정 신청자 ${p.peopleCount}명 — 현장에서 추첨합니다(${p.state.teamCount}조). 추첨 결과는 진행 화면 안에만 저장됩니다.`
     : p.teams.mode === "preset" && p.teams.count
       ? `팀 편성 탭의 ${p.teams.count}팀을 그대로 넣습니다 — 현장 추첨은 꺼집니다.`
-      : `참가자 ${p.peopleCount}명 — 현장에서 추첨합니다(${p.state.teamCount}조). 추첨하면 결과가 팀 편성 탭에 저장되고 BAR-O 팀 방식이 「미리 배정」 으로 바뀝니다.`;
+      : `참가자 ${p.peopleCount}명 — 현장에서 추첨합니다(${p.state.teamCount}조${p.teams.count ? ` · 팀 편성 탭 ${p.teams.count}팀 기준` : ""}). 추첨하면 결과가 팀 편성 탭에 저장되고 BAR-O 팀 방식이 「미리 배정」 으로 바뀝니다.`;
 
   return (
     <div className="flex flex-col gap-4">
@@ -147,7 +148,14 @@ export function PresenterTab(p: PresenterTabProps) {
             명찰 기준(참가자 탭)과 타임테이블의 레크 게임{p.kind === "session" ? "(회차 기본: 빙고 + 목격)" : ""}이 기본값으로 들어가 있습니다. 바꾸면 그 값으로 열립니다.
           </legend>
 
-          <Radios label="스킨" name="skin" value={form.skin} options={PRESENTER_SKINS} onChange={(v) => set("skin", v)} hint="12월 행사는 크리스마스가 기본입니다." />
+          <Radios
+            label="스킨"
+            name="skin"
+            value={form.skin}
+            options={PRESENTER_SKINS}
+            onChange={(v) => setForm((f) => ({ ...f, skin: v, stopSet: stopSetFor(v, f.stopSet) }))}
+            hint="12월 행사는 크리스마스가 기본입니다."
+          />
           <Radios label="진행 순서" name="order" value={form.orderVariant} options={PRESENTER_ORDERS} onChange={(v) => set("orderVariant", v)} />
           <Radios label="포인트 등급 · 코인" name="reward" value={form.rewardMode} options={REWARD_MODES} onChange={(v) => set("rewardMode", v)} hint="참가자 탭의 명찰 기준(초심자 · 숙련자)을 따릅니다." />
 
@@ -173,7 +181,14 @@ export function PresenterTab(p: PresenterTabProps) {
               </select>
             </label>
           </div>
-          <Radios label="STOP & GO 문제 세트" name="stopset" value={form.stopSet} options={STOP_SETS} onChange={(v) => set("stopSet", v)} hint="게임이 시작 전일 때 열면 이 세트가 미리 골라집니다." />
+          <Radios
+            label="STOP & GO 2라운드 주제"
+            name="stopset"
+            value={stopSetFor(form.skin, form.stopSet)}
+            options={stopSetsFor(form.skin)}
+            onChange={(v) => set("stopSet", v)}
+            hint={form.skin === "christmas" ? "크리스마스 판은 주제 5개 · 게임이 시작 전일 때 열면 이 주제가 미리 골라집니다." : "일반 판은 주제 2개 · 게임이 시작 전일 때 열면 이 주제가 미리 골라집니다."}
+          />
           {p.timetableHref && (
             <p className="-mt-3 text-body-sm text-muted">
               타임테이블 탭의 레크 게임이 기본값입니다.{" "}
