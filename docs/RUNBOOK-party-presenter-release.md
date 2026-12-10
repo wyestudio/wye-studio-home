@@ -1,7 +1,45 @@
 # RUNBOOK — 파티모드 진행 화면(WYE Studio HTML) 운영 반영 · 자산 올리기
 
-대표님이 만든 단일 HTML 진행 화면(`WYE_Studio_V3.6_Clean_Timer.html`, 267MB)을 관리자에 붙인 것(2026-12-10).
+대표님이 만든 단일 HTML 진행 화면을 관리자에 붙인 것(2026-12-10). 지금 원본은 `WYE_Studio_V3.7_Normal_Topics.html`(287MB) — V3.6 Clean Timer 에 대표님의 업데이터(`WYE_V3.7_Normal_Topics_Updater.html`)로 일반 스킨 STOP & GO 게임만 바꿔 끼운 것.
 단체 상세 · 파티모드 회차 상세의 「진행 화면」 탭에서 열고, 날짜 · 명단 · 팀 편성 · 팀명은 DB 에서 자동으로 들어간다.
+
+## 구조 한눈에 (개발자용)
+
+원본은 270~290MB 짜리 HTML 한 장이다(그림 · 음악 · 글꼴 · 게임 두 개가 base64 로 들어 있다). Supabase free 는 파일 하나 50MB 까지라 통째로 못 올려서, **코드(템플릿)와 자산 파일로 쪼개 비공개 버킷에 두고, 열 때 브라우저가 다시 조립**한다.
+
+```
+[대표님 맥] 원본 HTML
+   │ split-presenter.mjs (맥에서: afconvert 로 큰 오디오 AAC · sharp 로 큰 그림 WebP · 관리자 연동 코드 끼워 넣기)
+   ▼
+template.html(258KB, 자산 자리에 __WYE_ASSET_n__ 표식) + a/<n>.<확장자> 238개 + manifest.json  → 판(version) = 내용 해시
+   │ upload-presenter.mjs (서비스 키 · 운영/테스트 각각)
+   ▼
+[Supabase 비공개 버킷] admin-tools/presenter/<판>/…  +  admin-tools/presenter/manifest.json(지금 판 가리킴)
+
+[관리자 어느 기기든] 단체 · 회차 「진행 화면」 탭 › 「진행 화면 열기」
+   │ Vercel: /presenter/<group|session>/<id> — 관리자 쿠키 확인 → DB 로 상태 조립(presenter.ts)
+   │         → manifest 읽어 6시간짜리 서명 주소 발급 → 몇 KB 짜리 셸 HTML 응답(presenterShell.ts)
+   ▼
+[브라우저] 셸이 자산을 Supabase 에서 직접 6개씩 병렬로 받음(Vercel 안 거침)
+   → Cache API `wye-presenter-<판>` 에 보관(다음부터는 네트워크 없이 꺼냄 · 옛 판 보관함은 지움)
+   → blob 주소로 표식 치환 + 상태(__WYE_SESSION__) 주입 → document.write 로 원본 화면 그대로 실행
+   │ 진행 중 presenter-bridge.js(템플릿 안에 들어 있음)
+   ▼
+/api/admin/presenter/<kind>/<id> — 자동 저장(PUT, 바뀐 게 있을 때) · 팀명(GET, 15초 · 보이는 탭 · 진행 중만) · 현장 추첨 결과(POST)
+   → group_presentations · session_presentations · group_teams(+ baro_team_mode=preset)
+```
+
+### 로컬(대표님 맥)이 필요한가
+
+| 하는 일 | 필요한 것 | 로컬 필요? |
+|---|---|---|
+| 진행 화면 열기 · 진행 · 저장 · 추첨 · 팀명 | 관리자 로그인(2단계 인증)되는 기기의 브라우저 | **아니오.** 어느 기기든 된다. 기기 · 브라우저마다 처음 한 번 자산 전체(98MB)를 받는다 |
+| 관리자 탭 · API · 상태 조립 코드 고치기 | 저장소 | 아니오(develop → main 배포만) |
+| 원본 HTML 이 새 판으로 바뀜 / `presenter-bridge.js` · 분리 스크립트 패치를 고침 | **원본 HTML** + macOS(afconvert) + 저장소 `npm install`(sharp) + 버킷 서비스 키 | **원본 파일이 있어야 한다.** 원본은 대표님 맥 사업 폴더에만 있다(공개 저장소라 커밋 안 함). 다른 사람이 하려면 원본 파일을 받아야 한다. 운영 서비스 키는 Vercel 환경변수에 있다 |
+
+- 연동 코드(`presenter-bridge.js`)는 분리할 때 템플릿에 들어가므로, 이것만 고쳐도 다시 분리 · 업로드해야 반영된다.
+- afconvert 가 없는 곳(리눅스 등)에서 분리하면 오디오를 줄이지 못해 50MB 넘는 파일(원본 BGM 55MB)이 생겨 올리기가 실패한다.
+- 판을 올릴 때마다 모든 기기가 자산을 다시 받는다(Supabase 무료 전송량 운영 · 테스트 함께 한 달 5GB). 고칠 것은 모아서 한 번에.
 
 ## 구성
 
@@ -18,18 +56,19 @@
 | 원본 → 자산 분리 | `scripts/admin-tools/split-presenter.mjs` (브리지 `presenter-bridge.js` 를 끼워 넣는다) |
 | 자산 올리기 | `scripts/admin-tools/upload-presenter.mjs` |
 
-원본 HTML · 분리한 자산은 **저장소에 넣지 않는다**(public 저장소). 원본은 사업 폴더에 있다.
+원본 HTML · 분리한 자산은 **저장소에 넣지 않는다**(public 저장소). 원본은 대표님 맥의 사업 폴더(`~/workspace/wouldyouescape 사업`)에만 있다 — 다른 사람이 새 판을 만들려면 그 원본 파일을 받아야 한다.
+자산은 처음 여는 기기마다 Supabase 에서 전부 받는다(무료 전송량 운영 · 테스트 함께 한 달 5GB, wye-server-cost). 고칠 것은 모아서 한 번에 올린다. 분리 때 큰 그림은 WebP 로 줄인다(137MB → V3.7 98MB).
 
 ## 처음 운영에 올릴 때(순서대로)
 
 1. **마이그레이션 먼저** — 운영 프로젝트(`jilghhbbtjyybzbgwdhq`)에 `supabase/migrations/20261210080000_presenter.sql` 적용(2026-12-10 적용 완료). 8팀 확장은 `20261210120000_group_teams_max8.sql`(2026-12-10 운영 적용 완료, 판 2b9faad6054f · main d97611a).
    표 두 개 + `admin-tools` 버킷의 허용 종류(allowed_mime_types)를 넓힌다. 버킷이 좁은 채면 올리기가 전부 실패한다.
    Supabase 커넥터 `apply_migration` 으로 넣었으면 `schema_migrations.version` 을 파일 이름의 `20261210080000` 으로 고친다(wye-db-release).
-2. **자산 분리**(맥에서 · afconvert 로 큰 오디오를 aac 로 줄인다 — 60분 BGM 은 64kbps, 나머지 96kbps):
+2. **자산 분리**(맥에서 · 저장소 폴더에서 `npm install` 한 뒤 · afconvert 로 큰 오디오를 aac 로 줄인다 — 60분 BGM 은 64kbps, 나머지 96kbps · sharp 로 150KB 넘는 PNG/JPEG 를 WebP 로):
    ```bash
-   node scripts/admin-tools/split-presenter.mjs "/Users/wouldyouescape/workspace/wouldyouescape 사업/WYE_Studio_V3.6_Clean_Timer.html" /tmp/presenter-out
+   node scripts/admin-tools/split-presenter.mjs "/Users/wouldyouescape/workspace/wouldyouescape 사업/WYE_Studio_V3.7_Normal_Topics.html" /tmp/presenter-out
    ```
-   끝에 `템플릿 … · 자산 214개 136.5MB · version <판>` 이 찍힌다. 50MB 넘는 파일이 있으면 멈춘다(free 플랜 한도).
+   끝에 `그림 WebP 변환: …` · `템플릿 … · 자산 238개 98.0MB · version <판>` 이 찍힌다(V3.7 기준). 50MB 넘는 파일이 있으면 멈춘다(free 플랜 한도).
 3. **운영 버킷에 올리기** — 서비스 키는 환경변수로만 넘긴다(운영 값은 Vercel 환경변수 · 대표님 보관):
    ```bash
    SUPABASE_URL=https://jilghhbbtjyybzbgwdhq.supabase.co SUPABASE_SERVICE_ROLE_KEY=… node scripts/admin-tools/upload-presenter.mjs /tmp/presenter-out
@@ -53,7 +92,9 @@
 - 현장 추첨 결과(단체만): 팀 편성 탭에 저장하고 `baro_team_mode` 를 `preset` 으로 바꾼다 — BAR-O 가 선배정을 가져간다. 회차는 진행 화면 안에만 남는다.
 - 29명 이상(현장 추첨 최대 7조 × 4명 = 28명)이면 탭 · 열 때 미리 알린다.
 - 노말모드 회차는 탭이 없다.
-- STOP & GO 문제 세트(1 아이스크림 · 2 서울 방탈출 매장명)는 탭에서 미리 고른다 — 게임 창이 열릴 때 첫 페이지면 그 세트를 고른다(진행 중이면 건드리지 않는다).
+- 팀명 자동 불러오기(15초)는 발표 · 중계 중이고 탭이 보일 때만 돈다(숨긴 탭은 건너뜀).
+- 조 수: 미리 배정이면 팀 편성 그대로. 현장 추첨이어도 팀 편성 탭에 팀이 저장돼 있으면 그 팀 수(3~7조) → 없으면 진행 화면 저장값 → 인원 ÷ 4.
+- STOP & GO 2라운드 주제는 탭에서 미리 고른다 — 일반 · 크리스마스 판 모두 5개(아이스크림 · 서울 방탈출 매장명 + 구기종목 · 「사」로 끝나는 직업 · 「방」으로 끝나는 장소, 게임 안 `Object.assign(SETS, …)` · 일반은 V3.7 부터). 원본에 주제가 늘면 `src/lib/presenter.ts` STOP_SETS 에 같은 열쇠로 더한다 — 게임 창이 열릴 때 첫 페이지면 그 세트를 고른다(진행 중이면 건드리지 않는다).
 - STOP & GO 는 점수 · 라운드를 브라우저(localStorage)에 남긴다. 분리 스크립트가 그 열쇠에 단체(회차) id 와 초기화 횟수(epoch)를 붙이므로 단체끼리 섞이지 않는다.
   탭의 「진행 결과 초기화」 는 추첨 결과를 지우고 epoch 를 올린다 → 다음에 열면 게임이 새로 시작한다. 교체한 그림 · 편집 · 설정 · 팀명 · 팀 편성 탭은 그대로다.
   진행 화면 안에도 「추첨 결과 초기화」 와 게임의 「전체 초기화」 가 있다.

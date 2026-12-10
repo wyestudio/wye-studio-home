@@ -1,6 +1,6 @@
 ---
 name: wye-server-cost
-description: Vercel 서버 사용량(Fluid Active CPU · 함수 호출)을 쓸데없이 늘리는 코드를 막는다. 공개 페이지(`force-dynamic` 이 붙은 page.tsx), 클라이언트에서 `router.replace` · `router.push` · `router.refresh` · `<Link>` 를 쓸 때, `src/app/api/cron/**`, `opengraph-image.tsx`, `src/proxy.ts`, 외부 스케줄러(cron-job.org · GitHub Actions)에서 부르는 API 를 만들거나 고칠 때 먼저 읽는다. "Vercel 사용량 줄었는지 확인해줘" · "CPU 얼마나 썼어?" · "Hobby 로 내려도 돼?" 같은 요청도 이 문서의 「사용량 확인 요청을 받으면」 절차대로 한다. 틀리면 무료 한도를 넘겨 사이트가 통째로 멈추거나 요금이 나간다.
+description: Vercel 서버 사용량(Fluid Active CPU · 함수 호출)을 쓸데없이 늘리는 코드를 막는다. 공개 페이지(`force-dynamic` 이 붙은 page.tsx), 클라이언트에서 `router.replace` · `router.push` · `router.refresh` · `<Link>` 를 쓸 때, `src/app/api/cron/**`, `opengraph-image.tsx`, `src/proxy.ts`, 외부 스케줄러(cron-job.org · GitHub Actions)에서 부르는 API 를 만들거나 고칠 때, Supabase 저장소 파일을 브라우저가 받게 하거나(`createSignedUrl` · `getPublicUrl`) `scripts/admin-tools/upload-*.mjs` 로 버킷 자료를 올릴 때 먼저 읽는다. "Vercel 사용량 줄었는지 확인해줘" · "CPU 얼마나 썼어?" · "Hobby 로 내려도 돼?" 같은 요청도 이 문서의 「사용량 확인 요청을 받으면」 절차대로 한다. 틀리면 무료 한도를 넘겨 사이트가 통째로 멈추거나 요금이 나간다.
 ---
 
 서버가 한 번 더 돌 때마다 돈이다. 페이지가 단순해 보여도 **방문 × 클릭 수만큼** 곱해진다.
@@ -48,6 +48,18 @@ server action · router) 위 규칙이 그대로 적용된다.
 - 호출 주기는 실제로 필요한 만큼만. 15분이면 한 달 2,900번이다 — 한 번이 가벼워도 쌓인다
 - 같은 작업을 두 곳(cron-job.org · GitHub Actions)에 중복 등록하지 않는다. 등록할 때 다른 곳을 확인한다
 - 호출이 실패해도 무한히 다시 부르지 않는다(재시도 횟수 · 간격을 둔다)
+
+## Supabase 전송량
+
+대상: `storage.from(...).createSignedUrl(s)` · `download` · `getPublicUrl` 로 브라우저가 파일을 받게 할 때,
+`scripts/admin-tools/upload-*.mjs` 로 버킷 자료를 새 판으로 올릴 때
+
+- **무료 전송량은 한 달 5GB 이고 운영 · 테스트 프로젝트가 함께 쓴다. 넘으면 모든 API 가 막혀 사이트 전체가 멈춘다**
+  ← 무료 요금제는 초과분을 청구하지 않고 사용을 제한한다(402)
+- 브라우저가 큰 파일을 받는 기능은 만들기 전에 「1회 크기 × 기기 수 × 판 수」로 한 달 양을 계산해 사용자에게 알린다
+  ← 진행 화면은 처음 여는 기기마다 137MB 를 받는다
+- 버킷 자료의 판을 올리면 모든 기기가 다시 받는다. 고칠 것은 모아서 한 번에 올린다
+- 확인: https://supabase.com/dashboard/org/uhljhlketkwjpqwtcwtc/usage — Egress 를 프로젝트별 · 일별로 본다(MCP 로는 못 읽어 화면으로 읽는다)
 
 ## 사용량은 숫자로 확인한다
 

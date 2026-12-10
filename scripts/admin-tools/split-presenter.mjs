@@ -16,8 +16,12 @@
  *   manifest.json     { version, template, files: [{ id, path, type, bytes }] }
  *   a/<번호>.<확장자>  자산 파일. 같은 내용은 한 번만 둔다
  *
- * 큰 오디오(8MB 넘는 것)는 afconvert(macOS 기본 도구)로 AAC 128kbps 로 다시 인코딩한다 — 55MB mp4 · 41MB mp3 가
- * 각 5MB 안팎이 된다. afconvert 가 없으면 원본 그대로 둔다(50MB 는 넘지 않는다).
+ * 큰 오디오(8MB 넘는 것)는 afconvert(macOS 기본 도구)로 AAC 로 다시 인코딩한다(40분 넘으면 64kbps, 그 밖 96kbps).
+ * afconvert 가 없으면 원본 그대로 둔다(50MB 는 넘지 않는다).
+ *
+ * 큰 그림(150KB 넘는 PNG · JPEG)은 sharp(저장소 의존성)로 WebP 로 바꾼다 — 30% 이상 줄 때만, 움직이는 그림은 그대로.
+ * ← 진행 화면은 처음 여는 기기마다 자산 전체를 Supabase 에서 받는다. 무료 전송량(운영 · 테스트 함께 한 달 5GB)을
+ *   아끼려고 줄인다(2026-12-10 ting 요청 · wye-server-cost 「Supabase 전송량」). 원본 HTML 은 건드리지 않는다.
  *
  * 결과는 upload-presenter.mjs 로 비공개 버킷 admin-tools/presenter/<version>/ 에 올린다. 원본 · 결과 모두 커밋하지 않는다.
  * 새 판이 오면 이 스크립트를 다시 돌리고 다시 올린다. 넣을 자리를 못 찾으면 고치지 않고 멈춘다.
@@ -135,6 +139,40 @@ for (const f of files) {
       if (existsSync(outFull) && out !== f.path) rmSync(outFull);
     }
   }
+}
+
+// 2-1. 큰 그림은 WebP 로(30% 이상 줄 때만). 품질: PNG(슬라이드 · 글자) 92, JPEG(사진) 88 — 화면에서 차이가 보이지 않는 선.
+const IMAGE_OVER = 150 * 1024;
+let sharp = null;
+try {
+  sharp = (await import("sharp")).default;
+} catch {
+  console.warn("sharp 를 찾지 못해 그림을 그대로 둡니다(저장소 폴더에서 npm install 뒤 다시).");
+}
+if (sharp) {
+  let saved = 0;
+  let count = 0;
+  for (const f of files) {
+    if (!(f.type === "image/png" || f.type === "image/jpeg") || f.bytes <= IMAGE_OVER) continue;
+    const full = join(outDir, f.path);
+    try {
+      const meta = await sharp(full).metadata();
+      if ((meta.pages ?? 1) > 1) continue; // 움직이는 그림(APNG 등)은 그대로
+      const buf = await sharp(full).webp({ quality: f.type === "image/png" ? 92 : 88, effort: 5, alphaQuality: 100 }).toBuffer();
+      if (buf.length > f.bytes * 0.7) continue;
+      const out = `a/${f.id}.webp`;
+      writeFileSync(join(outDir, out), buf);
+      rmSync(full);
+      saved += f.bytes - buf.length;
+      count += 1;
+      f.path = out;
+      f.type = "image/webp";
+      f.bytes = buf.length;
+    } catch (err) {
+      console.warn(`그림 ${f.id} WebP 변환 실패 — 원본 그대로 둡니다.`, err instanceof Error ? err.message : err);
+    }
+  }
+  console.log(`그림 WebP 변환: ${count}개 · ${(saved / 1048576).toFixed(1)}MB 줄임`);
 }
 
 // 3. 관리자 연동 부분을 넣는다.
