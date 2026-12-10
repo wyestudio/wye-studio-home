@@ -119,7 +119,7 @@ if (tool === "Bash") {
 
   // 라. 원격보다 뒤처진 채로 커밋 · 머지 · push 하지 않는다(CLAUDE.md 「작업 시작 전에 원격을 받는다」)
   //     ← 다른 사람이 먼저 올린 같은 작업을 모르고 새로 만들어 push 가 충돌했다. 원격을 못 받으면(오프라인) 넘어간다.
-  if (/\bgit\s+(commit|merge|push)\b/.test(cmd) && git(["fetch", "-q", "origin", "develop", "main"]) !== null) {
+  if (/\bgit\s+(commit|merge|push)\b/.test(cmd) && git(["fetch", "-q", "origin"]) !== null) {
     const branch = git(["rev-parse", "--abbrev-ref", "HEAD"]);
     const pullingIn = /\bgit\s+merge\b[^;&|]*\borigin\/(develop|main)\b/.test(cmd); // 원격을 받아 합치는 중이면 막지 않는다
     if (/\bgit\s+(commit|merge)\b/.test(cmd) && !pullingIn && (branch === "develop" || branch === "main")) {
@@ -158,6 +158,11 @@ if (tool === "Bash") {
     }
   }
 
+  // 카. 셸 명령으로 규칙 파일을 쓰는 것도 확인 창을 띄운다(아래 파일 편집과 같은 이유)
+  const ruleFile = /(^|[\s"'\/=,:])(CLAUDE\.md|\.claude\/(skills|hooks)\/|\.claude\/settings\.json)/;
+  const writes = /\bsed\s+-i|\btee\b|\b(cp|mv|rm)\s|>>?\s*["']?[^\s"'&|;]*(CLAUDE\.md|\.claude\/(skills|hooks|settings))|update-index|writeFile|\bpatch\b|git\s+(checkout|restore)\s/;
+  if (ruleFile.test(cmd) && writes.test(cmd)) out("ask", `이 명령이 규칙 파일을 바꿀 수 있습니다. 함께 쓰는 규칙 파일이다 — 이 저장소를 pull 받는 모든 사람의 Claude 가 따른다. 바꾸거나 더하기 전에 함께 작업하는 분들과 공유 · 합의했는지 확인하신 뒤 승인해 주세요.`);
+
   // 사. 로컬 서버를 운영 DB · 실제 문자 키로 띄우지 않는다
   if (/\b(next\s+(dev|start)|npm\s+(run\s+)?(dev|start))\b/.test(cmd) && !/NEXT_PUBLIC_IS_TEST_ENV=true/.test(cmd)) {
     block("`.env.local` 기본값은 운영 DB 와 실제 솔라피 키다. `TEST_SUPABASE_*` 로 덮어쓰고 `NEXT_PUBLIC_IS_TEST_ENV=true`, `SOLAPI_*` 를 비운 채 띄운다(CLAUDE.md 「로컬에서 띄울 때」).");
@@ -180,6 +185,10 @@ if (/^(Edit|Write|MultiEdit)$/.test(tool)) {
   const rel = path.relative(ROOT, abs);
   if (!rel || rel.startsWith("..")) process.exit(0);
   const text = [ti.content, ti.new_string, ...(ti.edits || []).map((e) => e.new_string)].filter(Boolean).join("\n");
+
+  // 카. 함께 쓰는 규칙 파일 — 막지 않고 확인 창을 띄운다(CLAUDE.md 「규칙 파일을 바꾸기 전에 공유한다」)
+  //     ← 여러 사람이 각자 Claude 와 작업한다. 한쪽 Claude 가 규칙을 고치면 모두의 Claude 가 그대로 따른다.
+  if (/^(CLAUDE\.md|\.claude\/settings\.json|\.claude\/(skills|hooks)\/.+)$/.test(rel)) out("ask", `\`${rel}\` 은(는) 함께 쓰는 규칙 파일이다 — 이 저장소를 pull 받는 모든 사람의 Claude 가 따른다. 바꾸거나 더하기 전에 함께 작업하는 분들과 공유 · 합의했는지 확인하신 뒤 승인해 주세요.`);
 
   // 자. 새 마이그레이션 파일 이름: 실제 현재 시각 14자리 + 설명, p 번호 없음
   if (/^supabase\/migrations\/[^/]+$/.test(rel) && tool === "Write" && !fs.existsSync(abs)) {

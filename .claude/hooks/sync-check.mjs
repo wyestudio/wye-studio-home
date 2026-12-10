@@ -17,7 +17,6 @@ try { input = JSON.parse(raw); } catch { process.exit(0); }
 
 const ROOT = process.env.CLAUDE_PROJECT_DIR || input.cwd || process.cwd();
 const event = String(input.hook_event_name || "");
-const BRANCHES = ["develop", "main"];
 const THROTTLE_MS = 5 * 60 * 1000;
 
 function git(args, timeout = 15000) {
@@ -30,7 +29,7 @@ const mark = path.join(os.tmpdir(), `claude-sync-${crypto.createHash("md5").upda
 if (event !== "SessionStart") {
   try { if (Date.now() - fs.statSync(mark).mtimeMs < THROTTLE_MS) process.exit(0); } catch {}
 }
-if (git(["fetch", "-q", "origin", ...BRANCHES]) === null) process.exit(0);
+if (git(["fetch", "-q", "origin"]) === null) process.exit(0);
 try { fs.writeFileSync(mark, String(Date.now())); } catch {}
 
 const branch = git(["rev-parse", "--abbrev-ref", "HEAD"]) || "";
@@ -44,7 +43,10 @@ for (const t of targets) {
   if (!list) continue;
   const n = git(["rev-list", "--count", "--no-merges", `HEAD..${t}`]);
   const files = git(["diff", "--stat=100", "--stat-count=15", `HEAD...${t}`]);
-  lines.push(`■ ${t} 에 지금 폴더(${branch})가 아직 안 받은 커밋 ${n}개:\n${list}${files ? `\n바뀐 파일:\n${files}` : ""}`);
+  // 규칙 파일이 바뀌었으면 따로 짚는다 ← 다른 사람의 Claude 가 바꾼 규칙을 모르고 따르게 된다
+  const rules = git(["diff", "--name-only", `HEAD...${t}`, "--", "CLAUDE.md", ".claude"]);
+  const ruleNote = rules ? `\n⚠️ 규칙 파일이 바뀌었다 — 받은 뒤 \`git diff HEAD@{1} -- ${rules.split("\n").join(" ")}\` 로 무엇이 바뀌었는지 보고, 작업 전에 사용자에게 요약해 알린다:\n${rules}` : "";
+  lines.push(`■ ${t} 에 지금 폴더(${branch})가 아직 안 받은 커밋 ${n}개:\n${list}${files ? `\n바뀐 파일:\n${files}` : ""}${ruleNote}`);
 }
 if (!lines.length) process.exit(0);
 
