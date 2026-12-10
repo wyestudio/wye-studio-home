@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/admin/AdminLink";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { ChannelsData } from "@/lib/groupChannels";
 import { getNowMs } from "../insights/parts";

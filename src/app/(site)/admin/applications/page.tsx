@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/admin/AdminLink";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { AdminBadge, AdminEmpty, AdminPage, AdminTabs, adminButtonClass, adminInputClass, type AdminTone } from "@/components/admin/ui";
 import { Chevron } from "@/components/ui/Chevron";

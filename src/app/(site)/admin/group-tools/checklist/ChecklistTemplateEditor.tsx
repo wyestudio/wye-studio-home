@@ -1,6 +1,5 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { AdminCard, AdminTabButtons, adminButtonClass, adminInputClass } from "@/components/admin/ui";
 import {
@@ -25,7 +24,6 @@ const plainOf = (rows: Row[]): ChecklistTemplateRow[] =>
   rows.map(({ phase, label, owner, due }) => ({ phase, label: label.trim(), owner: owner.trim(), due: { kind: due.kind, offset: due.offset } }));
 
 export function ChecklistTemplateEditor({ initial, staff }: { initial: ChecklistTemplateRow[]; staff: string[] }) {
-  const router = useRouter();
   const [rows, setRows] = useState<Row[]>(() => initial.map((it, i) => ({ ...it, id: i })));
   const [nextId, setNextId] = useState(initial.length);
   const [saved, setSaved] = useState(() => JSON.stringify(plainOf(initial.map((it, i) => ({ ...it, id: i })))));
@@ -74,7 +72,6 @@ export function ChecklistTemplateEditor({ initial, staff }: { initial: Checklist
       setNextId(next.length);
       setSaved(JSON.stringify(plainOf(next)));
       setNote({ ok: true, text: out.message ?? "저장했습니다." });
-      router.refresh();
     });
   };
 

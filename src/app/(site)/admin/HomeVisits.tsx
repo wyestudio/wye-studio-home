@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/admin/AdminLink";
 import { adminButtonClass } from "@/components/admin/ui";
 import { duration, pct } from "./insights/parts";
 

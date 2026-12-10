@@ -1,7 +1,6 @@
 "use client";
 
-import Link from "next/link";
-import { useRouter } from "next/navigation";
+import Link from "@/components/admin/AdminLink";
 import { useState } from "react";
 import { AdminBadge, AdminCard, adminButtonClass, adminInputClass } from "@/components/admin/ui";
 import {
@@ -72,7 +71,6 @@ function TimetableCard({
   venueHref,
   afterHref,
 }: Parameters<typeof TimetableTab>[0]) {
-  const router = useRouter();
   const { pending, note, run } = useGroupAction();
   const [rows, setRows] = useState<Segment[]>(initial);
   const [flags, setFlags] = useState<TimetableFlags>(initialFlags);
@@ -101,7 +99,7 @@ function TimetableCard({
     setRows((cur) => [...cur.slice(0, after + 1), seg, ...cur.slice(after + 1)]);
   };
   // 토글은 저장하면 서버가 자동 구간을 다시 만든다(시상 · 생파 구간이 생기거나 사라진다).
-  const save = () => run(() => saveTimetable({ id, segments: rows, flags }), () => router.refresh());
+  const save = () => run(() => saveTimetable({ id, segments: rows, flags }));
 
   return (
     <AdminCard
@@ -213,7 +211,7 @@ function TimetableCard({
             <button
               type="button"
               disabled={pending}
-              onClick={() => window.confirm("저장한 수정과 실제 시간 기록을 지우고 옵션 기준 기본 타임테이블로 되돌릴까요?") && run(() => resetTimetable({ id }), () => router.refresh())}
+              onClick={() => window.confirm("저장한 수정과 실제 시간 기록을 지우고 옵션 기준 기본 타임테이블로 되돌릴까요?") && run(() => resetTimetable({ id }))}
               className={adminButtonClass("secondary")}
             >
               기본값으로 되돌리기
@@ -255,7 +253,6 @@ const ranksToGroups = (ranks: Record<string, string>): number[][] => {
 };
 
 function ActivitiesCard({ id, cancelled, activities, catalog, teamNames, teamsSaved, icebreaking, teamsHref, reportHref }: Parameters<typeof TimetableTab>[0]) {
-  const router = useRouter();
   const { pending, note, run } = useGroupAction();
   const [rows, setRows] = useState<Draft[]>(() => activities.map(toDraft));
   const byId = new Map(catalog.map((c) => [c.id, c]));
@@ -272,7 +269,7 @@ function ActivitiesCard({ id, cancelled, activities, catalog, teamNames, teamsSa
     if (rows.filter((r) => r.kind === kind).length >= ACTIVITY_SLOTS_MAX) return;
     setRows((cur) => [...cur, { id: null, kind, idx: cur.filter((r) => r.kind === kind).length, catalog_id: null, variant: null, result: {}, memo: null, ranks: {} }]);
   };
-  const save = () => run(() => saveActivities({ id, activities: toSave(rows) }), () => router.refresh());
+  const save = () => run(() => saveActivities({ id, activities: toSave(rows) }));
 
   return (
     <AdminCard

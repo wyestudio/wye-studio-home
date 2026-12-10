@@ -1,12 +1,10 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import { AdminButton, AdminField, adminInputClass } from "@/components/admin/ui";
 import { confirmDeviceEnroll, removeDevice, revokeSessions, startDeviceEnroll } from "./actions";
 
 export function EnrollDevice() {
-  const router = useRouter();
   const [pending, start] = useTransition();
   const [setup, setSetup] = useState<{ secret: string; qr: string; uri: string } | null>(null);
   const [name, setName] = useState("");
@@ -58,7 +56,6 @@ export function EnrollDevice() {
           setName("");
           setCode("");
           setDone(res.message ?? "등록했습니다.");
-          router.refresh();
         });
       }}
     >
@@ -143,7 +140,6 @@ function CopyButton({ text }: { text: string }) {
 }
 
 export function RemoveDeviceButton({ id, name, last }: { id: string; name: string; last: boolean }) {
-  const router = useRouter();
   const [pending, start] = useTransition();
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -166,7 +162,6 @@ export function RemoveDeviceButton({ id, name, last }: { id: string; name: strin
           start(async () => {
             const res = await removeDevice(id);
             if ("error" in res) setError(res.error);
-            else router.refresh();
           })
         }
       >
@@ -181,7 +176,6 @@ export function RemoveDeviceButton({ id, name, last }: { id: string; name: strin
 }
 
 export function RevokeButton({ target, label }: { target: string; label: string }) {
-  const router = useRouter();
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
   return (
@@ -192,7 +186,6 @@ export function RevokeButton({ target, label }: { target: string; label: string 
           start(async () => {
             const res = await revokeSessions(target);
             if ("error" in res) setError(res.error);
-            else router.refresh();
           })
         }
       >

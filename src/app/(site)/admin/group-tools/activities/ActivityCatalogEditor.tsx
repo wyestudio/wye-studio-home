@@ -1,6 +1,5 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { AdminCard, AdminTabButtons, adminButtonClass, adminInputClass } from "@/components/admin/ui";
 import { ACTIVITY_KINDS, CATALOG_MAX, SCORE_MODES, cleanCatalog, type ActivityKind, type ScoreMode } from "@/lib/groupActivities";
@@ -11,7 +10,6 @@ export type CatalogRow = { id: string | null; kind: ActivityKind; name: string; 
 type Row = CatalogRow & { key: number };
 
 export function ActivityCatalogEditor({ initial }: { initial: CatalogRow[] }) {
-  const router = useRouter();
   const [rows, setRows] = useState<Row[]>(() => initial.map((r, i) => ({ ...r, key: i })));
   const [nextKey, setNextKey] = useState(initial.length);
   const [saved, setSaved] = useState(() => JSON.stringify(initial));
@@ -51,7 +49,6 @@ export function ActivityCatalogEditor({ initial }: { initial: CatalogRow[] }) {
       if ("error" in out) return setNote({ ok: false, text: out.error });
       setSaved(JSON.stringify(plain));
       setNote({ ok: true, text: out.message ?? "저장했습니다." });
-      router.refresh();
     });
   };
 

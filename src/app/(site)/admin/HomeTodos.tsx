@@ -1,8 +1,7 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/admin/AdminLink";
 import { useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import { Chevron } from "@/components/ui/Chevron";
 import { AdminBadge, adminButtonClass, adminInputClass } from "@/components/admin/ui";
 import { TODO_TABS, TODO_TEXT_MAX, sortTodos, type HomeTodo, type TodoTab } from "@/lib/adminTodos";
@@ -16,10 +15,11 @@ import { addTodo, deleteTodo, setAutoTodoDone, setTodoDone } from "./todoActions
  * 탭(전체 / 확인 / 문자 / 준비)마다 **남은** 개수를 적는다. 끝낸 일은 아래로 내려가 흐려진다.
  *
  * ⚠️ 탭은 주소를 바꾸지 않는다 — 탭을 누를 때마다 서버가 홈을 다시 그릴 이유가 없다(wye-server-cost).
- * ⚠️ 체크 · 등록 · 삭제 뒤에만 router.refresh() 로 한 번 다시 읽는다.
+ * ⚠️ router.refresh() 를 부르지 않는다 — 액션의 revalidatePath("/admin") 가 같은 응답에 새 홈을 실어 보낸다
+ *    (따로 부르면 홈 전체를 한 번 더 그려 체크가 두 배로 느려진다).
+ * 체크는 누른 즉시 화면에 반영하고 뒤에서 저장한다. 목록을 잠그지 않아 연달아 누를 수 있다.
  */
 export function HomeTodos({ todos }: { todos: HomeTodo[] }) {
-  const router = useRouter();
   const [tab, setTab] = useState<"all" | TodoTab>("all");
   const [text, setText] = useState("");
   const [error, setError] = useState("");
@@ -40,14 +40,26 @@ export function HomeTodos({ todos }: { todos: HomeTodo[] }) {
         return;
       }
       setError("");
-      router.refresh();
     });
 
   const toggle = (t: HomeTodo) => {
     const next = !t.done;
     setOptimistic((o) => ({ ...o, [t.key]: next }));
-    const undo = () => setOptimistic((o) => ({ ...o, [t.key]: !next }));
-    run(() => (t.manualId ? setTodoDone(t.manualId, next) : setAutoTodoDone(t.key, next)), undo);
+    // 실패하면 서버 값으로 되돌린다. 로그인이 풀려 proxy 가 돌려보내면 영어 예외가 나므로 문구를 따로 둔다.
+    const undo = (msg: string) => {
+      setOptimistic((o) => {
+        const rest = { ...o };
+        delete rest[t.key];
+        return rest;
+      });
+      setError(msg);
+    };
+    setError("");
+    (t.manualId ? setTodoDone(t.manualId, next) : setAutoTodoDone(t.key, next))
+      .then((res) => {
+        if ("error" in res) undo(res.error);
+      })
+      .catch(() => undo("저장하지 못했습니다. 로그인이 풀렸거나 연결이 끊겼을 수 있어요. 새로고침해 주세요."));
   };
 
   const cleaned = cleanLine(text);
@@ -112,7 +124,6 @@ export function HomeTodos({ todos }: { todos: HomeTodo[] }) {
                   <input
                     type="checkbox"
                     checked={t.done}
-                    disabled={pending}
                     onChange={() => toggle(t)}
                     aria-label={`${t.title} 끝냄`}
                     className="h-5 w-5 accent-current"

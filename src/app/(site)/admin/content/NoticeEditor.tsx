@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { saveNotice, deleteNotice, type NoticeInput } from "./actions";
 import { NoticeBodyEditor } from "./NoticeBodyEditor";
 import { GuideButton } from "../GuideButton";
@@ -31,7 +30,6 @@ export type NoticeRow = {
 };
 
 export function NoticeEditor({ notice, onDone }: { notice?: NoticeRow; onDone?: () => void }) {
-  const router = useRouter();
   const [form, setForm] = useState<NoticeInput>({
     id: notice?.id,
     title: notice?.title ?? "",
@@ -65,7 +63,6 @@ export function NoticeEditor({ notice, onDone }: { notice?: NoticeRow; onDone?: 
       setError(result.error);
       return;
     }
-    router.refresh();
     onDone?.();
   }
 
@@ -78,7 +75,6 @@ export function NoticeEditor({ notice, onDone }: { notice?: NoticeRow; onDone?: 
       setError(result.error);
       return;
     }
-    router.refresh();
     onDone?.();
   }
 

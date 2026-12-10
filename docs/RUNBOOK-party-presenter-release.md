@@ -22,7 +22,7 @@
 
 ## 처음 운영에 올릴 때(순서대로)
 
-1. **마이그레이션 먼저** — 운영 프로젝트(`jilghhbbtjyybzbgwdhq`)에 `supabase/migrations/20261210080000_presenter.sql` 적용(2026-12-10 적용 완료). 8팀 확장은 `20261210120000_group_teams_max8.sql`.
+1. **마이그레이션 먼저** — 운영 프로젝트(`jilghhbbtjyybzbgwdhq`)에 `supabase/migrations/20261210080000_presenter.sql` 적용(2026-12-10 적용 완료). 8팀 확장은 `20261210120000_group_teams_max8.sql`(2026-12-10 운영 적용 완료, 판 2b9faad6054f · main d97611a).
    표 두 개 + `admin-tools` 버킷의 허용 종류(allowed_mime_types)를 넓힌다. 버킷이 좁은 채면 올리기가 전부 실패한다.
    Supabase 커넥터 `apply_migration` 으로 넣었으면 `schema_migrations.version` 을 파일 이름의 `20261210080000` 으로 고친다(wye-db-release).
 2. **자산 분리**(맥에서 · afconvert 로 큰 오디오를 aac 로 줄인다 — 60분 BGM 은 64kbps, 나머지 96kbps):

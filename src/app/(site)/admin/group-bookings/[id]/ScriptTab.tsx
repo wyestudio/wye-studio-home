@@ -1,7 +1,6 @@
 "use client";
 
-import Link from "next/link";
-import { useRouter } from "next/navigation";
+import Link from "@/components/admin/AdminLink";
 import { useMemo, useState } from "react";
 import { AdminBadge, AdminCard, adminButtonClass, adminInputClass } from "@/components/admin/ui";
 import { STEP_STYLE, StepsEditor } from "@/components/admin/StepsEditor";
@@ -67,7 +66,6 @@ export function ScriptTab({
   const rebuildFn = isSession ? rebuildSessionScript : rebuildGroupScript;
   const clearRunsFn = isSession ? clearSessionScriptRuns : clearScriptRuns;
   const who = isSession ? "회차" : "단체";
-  const router = useRouter();
   const { pending, note, run } = useGroupAction();
   const [entries, setEntries] = useState<ScriptEntry[]>(initialEntries);
   const [settings, setSettings] = useState<ScriptSettings>(initialSettings);
@@ -102,7 +100,7 @@ export function ScriptTab({
     setEntries((cur) => [...cur.slice(0, sel + 1), { code: key, variant: null, enabled: true, custom: true, title: "새 블록", steps: [{ kind: "speech", text: "" }] }, ...cur.slice(sel + 1)]);
     setSel(sel + 1);
   };
-  const save = () => run(() => saveFn({ id, entries, settings }), () => router.refresh());
+  const save = () => run(() => saveFn({ id, entries, settings }));
 
   const setVar = (k: string, v: string) => setSettings((s) => ({ ...s, vars: v ? { ...s.vars, [k]: v } : Object.fromEntries(Object.entries(s.vars).filter(([kk]) => kk !== k)) }));
   const VAR_FIELDS: [string, string][] = [
@@ -144,7 +142,7 @@ export function ScriptTab({
             <button
               type="button"
               disabled={pending}
-              onClick={() => window.confirm(`저장한 순서 · 고친 멘트를 버리고 ${isSession ? "설정(레크 · 시즌 …)" : "단체 정보"}로 대본을 재생성할까요? 설정은 남깁니다.`) && run(() => rebuildFn({ id, keepSettings: true }), () => router.refresh())}
+              onClick={() => window.confirm(`저장한 순서 · 고친 멘트를 버리고 ${isSession ? "설정(레크 · 시즌 …)" : "단체 정보"}로 대본을 재생성할까요? 설정은 남깁니다.`) && run(() => rebuildFn({ id, keepSettings: true }))}
               className={adminButtonClass("secondary")}
             >
               대본 재생성
@@ -153,11 +151,11 @@ export function ScriptTab({
           {runCount > 0 && !cancelled && (
             <>
               {!isSession && (
-                <button type="button" disabled={pending} onClick={() => run(() => applyScriptRunsToTimetable({ id }), () => router.refresh())} className={adminButtonClass("secondary")}>
+                <button type="button" disabled={pending} onClick={() => run(() => applyScriptRunsToTimetable({ id }))} className={adminButtonClass("secondary")}>
                   진행 기록 → 타임테이블 실제 시간
                 </button>
               )}
-              <button type="button" disabled={pending} onClick={() => window.confirm("진행 기록을 모두 지울까요?") && run(() => clearRunsFn({ id }), () => router.refresh())} className="min-h-11 px-2 text-body-sm text-muted hover:text-danger">
+              <button type="button" disabled={pending} onClick={() => window.confirm("진행 기록을 모두 지울까요?") && run(() => clearRunsFn({ id }))} className="min-h-11 px-2 text-body-sm text-muted hover:text-danger">
                 기록 초기화
               </button>
             </>

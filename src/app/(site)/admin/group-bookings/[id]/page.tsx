@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/admin/AdminLink";
 import { notFound } from "next/navigation";
 import { backLabel, safeBack, withBack } from "@/lib/adminBack";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -105,16 +105,19 @@ export default async function AdminGroupBookingDetailPage({
   const TABS = ["overview", "money", "forms", "people", "teams", "timetable", "script", "presenter", "report", "baro", "reviews"] as const;
   const tab = TABS.find((t) => t === sp.tab) ?? "overview";
 
-  const loaded = await loadGroup(id);
+  // 서로 기다릴 필요가 없는 조회는 한꺼번에 보낸다 — 차례로 하면 DB 왕복이 그만큼 쌓인다(전부 읽기만 한다).
+  // 가린 연락처는 서버에서 만든다. 전체 값은 이 요청의 응답에 싣지 않는다.
+  // 모임장 신청서(휴대폰 번호 · 새 담당자 이름은 가린 값) · 체크리스트 담당자 목록은 개요 탭에서만 읽는다.
+  // 후기 건수는 탭의 숫자용 — 후기 탭에서는 목록 길이로 센다.
+  const [loaded, { data: contactRow }, leader, staff, reviewCountEarly] = await Promise.all([
+    loadGroup(id),
+    createAdminClient().from("admin_group_booking_inquiries_view").select("contact").eq("id", id).maybeSingle(),
+    tab === "overview" ? loadLeaderResponse(id) : null,
+    tab === "overview" ? loadStaff() : null,
+    tab === "reviews" ? null : countReviews(id),
+  ]);
   if (!loaded) notFound();
   const { group: g, adjustments, history, checklist } = loaded;
-
-  // 가린 연락처는 서버에서 만든다. 전체 값은 이 요청의 응답에 싣지 않는다.
-  const { data: contactRow } = await createAdminClient()
-    .from("admin_group_booking_inquiries_view")
-    .select("contact")
-    .eq("id", id)
-    .maybeSingle();
   const maskedContact = maskContact(g.contact_method, (contactRow as { contact: string } | null)?.contact ?? null);
 
   const today = kstToday();
@@ -171,10 +174,7 @@ export default async function AdminGroupBookingDetailPage({
   let links: FormLinkView[] = [];
   // 크리스마스 스킨을 켜 두면 12월 전이라도 QR 에 산타 로고를 쓴다(2026-11-30 대표님).
   let santaQr = false;
-  // 모임장 신청서 — 개요 탭에서만 읽는다(휴대폰 번호 · 새 담당자 이름은 가린 값으로 온다).
-  const leader = tab === "overview" ? await loadLeaderResponse(id) : null;
-  // 체크리스트 담당자 목록 · 기한 표시용 시각 — 개요 탭에서만.
-  const staff = tab === "overview" ? await loadStaff() : null;
+  // 기한 표시용 시각.
   const nowMs = getNowMs();
   // 신청서는 그때의 양식으로 읽는다(양식을 고친 뒤에도 문항 이름 · 선택지가 어긋나지 않게).
   const leaderTemplate = leader ? (await loadTemplateVersion("leader", leader.templateVersion)).template : null;
@@ -230,7 +230,7 @@ export default async function AdminGroupBookingDetailPage({
   // 후기 탭 — 모임 후기 설문 답(익명). 답은 그때의 양식으로 읽는다. 다른 탭에서는 건수만 센다(탭의 숫자).
   const reviewList = tab === "reviews" ? await loadReviews(id) : null;
   const reviewQuestions = reviewList ? await loadReviewQuestions(reviewList) : null;
-  const reviewCount = reviewList ? reviewList.length : await countReviews(id);
+  const reviewCount = reviewList ? reviewList.length : (reviewCountEarly ?? 0);
   if (tab === "forms") {
     // 폼 링크 셋(없으면 이때 만든다)과 현황. 참가자는 수만, 후기는 건수와 평균 별점만 읽는다.
     const admin = createAdminClient();

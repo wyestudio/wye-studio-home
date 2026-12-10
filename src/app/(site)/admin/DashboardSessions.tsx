@@ -1,8 +1,7 @@
 "use client";
 
 import { Fragment, useMemo, useState, useTransition } from "react";
-import Link from "next/link";
-import { useRouter } from "next/navigation";
+import Link from "@/components/admin/AdminLink";
 import { CopyUrlButton } from "@/components/admin/CopyUrlButton";
 import { formatDateFull, formatDateTimeFull } from "@/lib/format";
 import { SessionStatusToggle } from "@/components/admin/SessionStatusToggle";
@@ -631,7 +630,6 @@ function SessionCard({
 
 /** 직접 막은 일정 한 줄. 해제는 두 번 눌러야 된다 — 훑다 잘못 누르면 막아 둔 날이 바로 열린다. */
 function ClosureRow({ c }: { c: DashboardClosure }) {
-  const router = useRouter();
   const [armed, setArmed] = useState(false);
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState("");
@@ -640,7 +638,6 @@ function ClosureRow({ c }: { c: DashboardClosure }) {
     startTransition(async () => {
       const res = await removeGroupClosure(c.id);
       if ("error" in res) return setError(res.error);
-      router.refresh();
     });
   };
   return (
@@ -678,7 +675,6 @@ function ClosureRow({ c }: { c: DashboardClosure }) {
  * 겹치는 빈 회차(파티 · 노말)도 같이 닫힌다(addGroupClosure).
  */
 function DayBlockForm({ date }: { date: string }) {
-  const router = useRouter();
   const [open, setOpen] = useState(false);
   const [allDay, setAllDay] = useState(true);
   const [time, setTime] = useState("");
@@ -697,7 +693,6 @@ function DayBlockForm({ date }: { date: string }) {
       if (!("error" in res)) {
         setNote("");
         setOpen(false);
-        router.refresh();
       }
     });
   };

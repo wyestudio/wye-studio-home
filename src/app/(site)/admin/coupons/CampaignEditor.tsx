@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { saveCampaign, deleteCampaign, type CampaignInput } from "./actions";
 
 /**
@@ -99,7 +98,6 @@ export function CampaignEditor({
   themes: { id: string; name: string }[];
   onDone?: () => void;
 }) {
-  const router = useRouter();
   const [form, setForm] = useState<CampaignInput>({
     id: campaign?.id,
     name: campaign?.name ?? "",
@@ -146,7 +144,6 @@ export function CampaignEditor({
     setBusy(false);
     setConfirmChanges(null);
     if ("error" in result) return setError(result.error);
-    router.refresh();
     onDone?.();
   }
 
@@ -156,7 +153,6 @@ export function CampaignEditor({
     const result = await deleteCampaign(form.id);
     setBusy(false);
     if ("error" in result) return setError(result.error);
-    router.refresh();
     onDone?.();
   }
 

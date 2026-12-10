@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { AdminCard, AdminEmpty, adminButtonClass, adminInputClass } from "@/components/admin/ui";
 import { formatPhoneDigits, formatPhoneInput } from "@/lib/phone";
 import type { MarketingOptout } from "@/lib/marketingSmsServer";
@@ -15,7 +14,6 @@ import { addOptout, removeOptout } from "./actions";
  * 관계없이 대상에서 빠진다.
  */
 export function OptoutPanel({ optouts }: { optouts: MarketingOptout[] }) {
-  const router = useRouter();
   const [phone, setPhone] = useState("");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
@@ -31,7 +29,6 @@ export function OptoutPanel({ optouts }: { optouts: MarketingOptout[] }) {
     if (!res.ok) return setError(res.error);
     setPhone("");
     setNote("");
-    router.refresh();
   }
 
   async function remove(hash: string) {
@@ -41,7 +38,6 @@ export function OptoutPanel({ optouts }: { optouts: MarketingOptout[] }) {
     setBusy(false);
     setPendingRemove(null);
     if (!res.ok) return setError(res.error);
-    router.refresh();
   }
 
   return (

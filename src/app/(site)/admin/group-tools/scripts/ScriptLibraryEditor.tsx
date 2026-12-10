@@ -1,6 +1,5 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { AdminBadge, AdminCard, AdminTabButtons, adminButtonClass, adminInputClass } from "@/components/admin/ui";
 import { STEP_STYLE, StepsEditor } from "@/components/admin/StepsEditor";
@@ -23,7 +22,6 @@ const draftOf = (b?: ScriptBlock, stage: StageKey = "opening"): Draft => ({
 });
 
 export function ScriptLibraryEditor({ blocks }: { blocks: ScriptBlock[] }) {
-  const router = useRouter();
   const [stage, setStage] = useState<StageKey>("opening");
   const [editing, setEditing] = useState<string | "new" | null>(null);
   const [showHidden, setShowHidden] = useState(false);
@@ -37,7 +35,6 @@ export function ScriptLibraryEditor({ blocks }: { blocks: ScriptBlock[] }) {
       if ("error" in res) return setNote({ ok: false, text: res.error });
       setNote({ ok: true, text: res.message ?? "저장했습니다." });
       setEditing(null);
-      router.refresh();
     });
 
   return (

@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/admin/AdminLink";
 import { useEffect, useId, useRef, type ReactNode } from "react";
 import { Chevron } from "@/components/ui/Chevron";
 import { adminButtonClass } from "@/components/admin/ui";
