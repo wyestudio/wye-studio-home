@@ -18,6 +18,41 @@ export type PresenterBoot = { kind: string; id: string; api: string; saveDraw: b
 
 const jsonForScript = (v: unknown) => JSON.stringify(v).replace(/</g, "\\u003c");
 
+/**
+ * 원본을 다시 분리하지 않고 셸이 끼워 넣는 화면 보정(자산 판이 그대로라 기기마다 98MB 를 다시 받지 않는다).
+ * 문서 머리에 들어가므로 중계 창(원본이 문서를 통째로 복제)에도 그대로 따라간다.
+ *
+ * 1. 발표 중 · 중계 창: 발표 화면이 고정 위치로 덮어도 뒤의 편집 화면(약 1900px)이 문서를 늘려 창에 스크롤이 생긴다 → 문서 스크롤을 막는다.
+ * 2. 팀 배정(현장 추첨 iframe): 960×540 고정 무대에 7조(4열 2줄)면 결과 카드가 배정 칸보다 높아 안에 스크롤이 생긴다
+ *    → 배정 칸 내용을 칸 높이(안쪽 여백은 위아래 6px 만 남기고 쓴다 — 원본도 여백까지 넘쳐 그렸다)에 맞춰 줄인다(최소 0.5배). 이미 맞으면 그대로(1배)다.
+ */
+const DRAW_FIT = String.raw`(function(){if(window.__wyeFit)return;window.__wyeFit=1;
+var st=document.createElement('style');st.textContent='.draw-stage{overflow:hidden!important}.draw-stage>*{flex-shrink:0!important}';(document.head||document.documentElement).appendChild(st);
+var q=0;
+function fit(){q=0;var s=document.querySelector('.draw-stage');if(!s)return;var kids=[].slice.call(s.children);if(!kids.length)return;
+kids.forEach(function(e){e.style.zoom=''});
+var cs=getComputedStyle(s),avail=s.clientHeight-12;
+function need(){var a=kids[0].getBoundingClientRect().top,b=kids[kids.length-1].getBoundingClientRect().bottom;return b-a}
+var gaps=(parseFloat(cs.rowGap)||0)*(kids.length-1),n=need();if(n<=avail+1)return;
+var z=Math.max(0.5,Math.min(1,(avail-gaps)/Math.max(1,n-gaps)));
+for(var i=0;i<4;i++){kids.forEach(function(e){e.style.zoom=String(z)});if(need()<=avail+1||z<=0.5)break;z=Math.max(0.5,z*0.97)}}
+function later(){if(!q)q=requestAnimationFrame(fit)}
+function go(){new MutationObserver(later).observe(document.body,{childList:true,subtree:true});addEventListener('resize',later);later();if(document.fonts&&document.fonts.ready)document.fonts.ready.then(later)}
+if(document.body)go();else addEventListener('DOMContentLoaded',go)})();`;
+
+const SCREEN_FIX = String.raw`(function(){
+var FIT=__FIT__;
+function inject(f){try{var d=f.contentDocument;if(!d||!d.body||!d.querySelector('.draw-stage'))return;if(d.defaultView&&d.defaultView.__wyeFit)return;var s=d.createElement('script');s.textContent=FIT;d.body.appendChild(s)}catch(e){}}
+function watch(f){if(f.__wyeWatch)return;f.__wyeWatch=1;f.addEventListener('load',function(){inject(f)});inject(f)}
+function scan(root){if(!root||!root.querySelectorAll)return;if(root.tagName==='IFRAME')watch(root);var l=root.querySelectorAll('iframe');for(var i=0;i<l.length;i++)watch(l[i])}
+function go(){new MutationObserver(function(ms){for(var i=0;i<ms.length;i++)for(var j=0;j<ms[i].addedNodes.length;j++)scan(ms[i].addedNodes[j])}).observe(document.body,{childList:true,subtree:true});scan(document.body)}
+if(document.body)go();else addEventListener('DOMContentLoaded',go)})();`;
+
+/** 문서 머리에 넣을 보정 — 스타일 + 팀 배정 맞춤 스크립트. */
+export const PRESENTER_FIX_HTML =
+  "<style>html:has(body.wyeAudience),body.wyeAudience,html:has(.present.active),html:has(.present.active) body{overflow:hidden!important}</style>" +
+  "<script>" + SCREEN_FIX.replace("__FIT__", () => JSON.stringify(DRAW_FIT).replace(/</g, "\\u003c")) + "<\/script>";
+
 const LOADER = String.raw`(function () {
   var CFG = __CFG__;
   var el = { msg: document.getElementById("msg"), bar: document.getElementById("bar"), detail: document.getElementById("detail"), retry: document.getElementById("retry") };
@@ -59,7 +94,7 @@ const LOADER = String.raw`(function () {
     var html = template
       .replace(/__WYE_ASSET_(\d+)__/g, function (m, id) { return urls[id] || m; })
       .replace("__WYE_SESSION__", function () { return CFG.sessionJson; })
-      .replace("<head>", function () { return "<head><script>window.WYE_BOOT=" + CFG.bootJson + ";<\/script>"; });
+      .replace("<head>", function () { return "<head><script>window.WYE_BOOT=" + CFG.bootJson + ";<\/script>" + CFG.fixHtml; });
     document.open(); document.write(html); document.close();
   }
   el.retry.onclick = run;
@@ -78,6 +113,7 @@ export function renderPresenterShell(input: { title: string; state: PresenterSta
     },
     sessionJson: jsonForScript(input.state),
     bootJson: jsonForScript(input.boot),
+    fixHtml: PRESENTER_FIX_HTML,
   };
   const title = input.title.replace(/[<&>]/g, (c) => ({ "<": "&lt;", "&": "&amp;", ">": "&gt;" })[c] as string);
   return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>WYE · 진행 화면 · ${title}</title>
