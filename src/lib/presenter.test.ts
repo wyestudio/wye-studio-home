@@ -223,3 +223,12 @@ test("UTC → KST 날짜 · 시각", () => {
   assert.deepEqual(kstDateTime("2026-12-20T06:30:00.000Z"), { date: "2026-12-20", time: "15:30" });
   assert.deepEqual(kstDateTime("2026-12-31T16:00:00.000Z"), { date: "2027-01-01", time: "01:00" });
 });
+
+test("첫인상 빙고 BGM 시간: 5 · 10 · 15 · 20분, 기본 10분(원본 V3.8)", () => {
+  assert.equal(buildPresenterState(facts(), {}).bingoBgmMinutes, 10);
+  assert.equal(buildPresenterState(facts(), { bingoBgmMinutes: 15 }).bingoBgmMinutes, 15);
+  assert.equal(buildPresenterState(facts(), { bingoBgmMinutes: 7 as unknown as 5 }).bingoBgmMinutes, 10);
+  assert.equal(cleanPresenterState({ bingoBgmMinutes: 20 })!.bingoBgmMinutes, 20);
+  assert.equal(cleanPresenterState({ bingoBgmMinutes: "5" })!.bingoBgmMinutes, undefined);
+  assert.equal(cleanPresenterSettings({ bingoBgmMinutes: 5 }).bingoBgmMinutes, 5);
+});

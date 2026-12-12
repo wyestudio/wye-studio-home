@@ -126,6 +126,9 @@ for (const f of files) {
       const info = execFileSync("afinfo", [full], { encoding: "utf8" });
       const seconds = Number(/estimated duration: ([\d.]+) sec/.exec(info)?.[1] ?? 0);
       const bitrate = seconds > 2400 ? 64000 : 96000;
+      // 이미 그 비트레이트 이하로 줄인 AAC(V3.8 빙고 BGM 96kbps)는 다시 인코딩하지 않는다 — 음질만 깎인다.
+      const nowBps = Number(/bit rate: (\d+) bits per second/.exec(info)?.[1] ?? 0);
+      if (f.type === "audio/mp4" && nowBps > 0 && nowBps <= bitrate * 1.05) continue;
       // -f m4af(MPEG-4) · -d aac. 결과는 같은 번호의 .m4a
       execFileSync("afconvert", ["-f", "m4af", "-d", "aac", "-b", String(bitrate), full, outFull], { stdio: "ignore" });
       if (out !== f.path) rmSync(full);

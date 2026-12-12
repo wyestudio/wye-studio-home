@@ -51,6 +51,18 @@ export const stopSetsFor = (skin: PresenterSkin) => STOP_SETS.filter((o) => skin
 /** 그 스킨에 없는 주제면 첫 주제(아이스크림)로. */
 export const stopSetFor = (skin: PresenterSkin, v: unknown): StopSet =>
   stopSetsFor(skin).find((o) => o.code === v)?.code ?? "ice";
+/**
+ * 첫인상 빙고 BGM 시간(원본 V3.8 부터, 2026-12-12 대표님): 진행 방법에서 「다음」 → 이 시간만큼 드라이브 BGM,
+ * 마지막 10초 페이드 아웃 뒤 승리 조건으로 넘어간다. 진행 화면(편집 화면)에서도 고칠 수 있다.
+ */
+export type BingoMinutes = 5 | 10 | 15 | 20;
+export const BINGO_MINUTES: { code: BingoMinutes; label: string }[] = [
+  { code: 5, label: "5분" },
+  { code: 10, label: "10분" },
+  { code: 15, label: "15분" },
+  { code: 20, label: "20분" },
+];
+export const isBingoMinutes = (v: unknown): v is BingoMinutes => BINGO_MINUTES.some((o) => o.code === v);
 export const REWARD_MODES: { code: RewardMode; label: string }[] = [
   { code: "experienced", label: "숙련자 버전" },
   { code: "beginner", label: "초심자 버전" },
@@ -83,6 +95,8 @@ export type PresenterState = {
   rewardMode: RewardMode;
   stopTeamNames: string[];
   stopSet: StopSet;
+  /** 첫인상 빙고 BGM 시간(분). */
+  bingoBgmMinutes: BingoMinutes;
   game1: PresenterGame;
   game2: PresenterGame;
   teamFirst: boolean;
@@ -106,7 +120,7 @@ export type PresenterState = {
   gameEpoch: number;
 };
 
-/** HTML 의 defaults 와 같다(날짜 · 시간만 비움). stopSet · gameEpoch 는 관리자 쪽에서 더한 열쇠다. */
+/** HTML 의 defaults 와 같다(날짜 · 시간만 비움). stopSet · gameEpoch 는 관리자 쪽에서 더한 열쇠다(bingoBgmMinutes 는 V3.8 원본에도 있다). */
 export const PRESENTER_DEFAULTS: PresenterState = {
   skin: "normal",
   group: "",
@@ -121,6 +135,7 @@ export const PRESENTER_DEFAULTS: PresenterState = {
   rewardMode: "experienced",
   stopTeamNames: [],
   stopSet: "ice",
+  bingoBgmMinutes: 10,
   game1: "memory",
   game2: "stop",
   teamFirst: false,
@@ -141,7 +156,7 @@ export const PRESENTER_DEFAULTS: PresenterState = {
 };
 
 /** 관리자 탭에서 고르는 칸. 나머지는 진행 화면에서 고친다. */
-export const SETTING_KEYS = ["skin", "orderVariant", "rewardMode", "game1", "game2", "stopSet", "teamFirst", "showTeams", "extraWelcome", "banner", "welcome"] as const;
+export const SETTING_KEYS = ["skin", "orderVariant", "rewardMode", "game1", "game2", "stopSet", "bingoBgmMinutes", "teamFirst", "showTeams", "extraWelcome", "banner", "welcome"] as const;
 export type PresenterSettings = Pick<PresenterState, (typeof SETTING_KEYS)[number]>;
 
 const isSkin = (v: unknown): v is PresenterSkin => v === "normal" || v === "christmas";
@@ -310,6 +325,7 @@ export function buildPresenterState(facts: PresenterFacts, saved: Partial<Presen
     rewardMode,
     stopTeamNames,
     stopSet: stopSetFor(skin, s.stopSet),
+    bingoBgmMinutes: isBingoMinutes(s.bingoBgmMinutes) ? s.bingoBgmMinutes : 10,
     game1,
     game2,
     teamFirst: !!s.teamFirst,
@@ -390,6 +406,7 @@ export function cleanPresenterState(raw: unknown): Partial<PresenterState> | nul
   if (isReward(s.rewardMode)) out.rewardMode = s.rewardMode;
   if (Array.isArray(s.stopTeamNames)) out.stopTeamNames = s.stopTeamNames.slice(0, DRAW_TEAM_MAX).map((n) => cleanText(n, STOP_NAME_MAX));
   if (isStopSet(s.stopSet)) out.stopSet = s.stopSet;
+  if (isBingoMinutes(s.bingoBgmMinutes)) out.bingoBgmMinutes = s.bingoBgmMinutes;
   if (Number.isInteger(s.gameEpoch) && (s.gameEpoch as number) >= 0 && (s.gameEpoch as number) <= 1_000_000) out.gameEpoch = s.gameEpoch as number;
   if (isGame(s.game1)) out.game1 = s.game1;
   if (isGame(s.game2)) out.game2 = s.game2;
