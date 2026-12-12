@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { AdminBadge, AdminCard, AdminNotice, adminButtonClass, adminInputClass } from "@/components/admin/ui";
 import { resetPresenter, resetPresenterRun, savePresenterSettings } from "@/app/(site)/admin/presenterActions";
 import {
+  BINGO_MINUTES,
   DRAW_PEOPLE_MAX,
   PRESENTER_GAMES,
   PRESENTER_ORDERS,
@@ -12,6 +13,7 @@ import {
   SETTING_KEYS,
   stopSetFor,
   stopSetsFor,
+  type BingoMinutes,
   type PresenterKind,
   type PresenterSettings,
   type PresenterState,
@@ -47,6 +49,7 @@ const pick = (s: PresenterState): PresenterSettings => ({
   game1: s.game1,
   game2: s.game2,
   stopSet: s.stopSet,
+  bingoBgmMinutes: s.bingoBgmMinutes,
   teamFirst: s.teamFirst,
   showTeams: s.showTeams,
   extraWelcome: s.extraWelcome,
@@ -186,6 +189,14 @@ export function PresenterTab(p: PresenterTabProps) {
             options={stopSetsFor(form.skin)}
             onChange={(v) => set("stopSet", v)}
             hint="게임이 시작 전일 때 열면 이 주제가 미리 골라집니다."
+          />
+          <Radios
+            label="첫인상 빙고 BGM 시간"
+            name="bingominutes"
+            value={String(form.bingoBgmMinutes) as `${BingoMinutes}`}
+            options={BINGO_MINUTES.map((o) => ({ code: String(o.code) as `${BingoMinutes}`, label: o.label }))}
+            onChange={(v) => set("bingoBgmMinutes", Number(v) as BingoMinutes)}
+            hint="빙고 진행 방법에서 「다음」 → 이 시간만큼 BGM(마지막 10초 페이드 아웃), 끝나면 승리 조건으로 넘어갑니다. 진행 화면에서도 바꿀 수 있습니다."
           />
           {p.timetableHref && (
             <p className="-mt-3 text-body-sm text-muted">

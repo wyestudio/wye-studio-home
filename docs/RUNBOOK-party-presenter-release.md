@@ -1,6 +1,6 @@
 # RUNBOOK — 파티모드 진행 화면(WYE Studio HTML) 운영 반영 · 자산 올리기
 
-대표님이 만든 단일 HTML 진행 화면을 관리자에 붙인 것(2026-12-10). 지금 원본은 `WYE_Studio_V3.7_Normal_Topics.html`(287MB) — V3.6 Clean Timer 에 대표님의 업데이터(`WYE_V3.7_Normal_Topics_Updater.html`)로 일반 스킨 STOP & GO 게임만 바꿔 끼운 것.
+대표님이 만든 단일 HTML 진행 화면을 관리자에 붙인 것(2026-12-10). 지금 원본은 `WYE_Studio_V3.8_Bingo_BGM.html`(306MB, 사업 폴더 `202612 2주차/`) — V3.7(V3.6 Clean Timer + 대표님 업데이터로 일반 STOP & GO 주제 교체)에 같은 폴더의 `WYE_V3.8_Bingo_BGM_patch.mjs` 로 첫인상 빙고 BGM 을 더한 것(음악 원본: `빙고_드라이브_BGM_20분.m4a` — 받은 mp3 앞 20분 5초를 96kbps AAC 로).
 단체 상세 · 파티모드 회차 상세의 「진행 화면」 탭에서 열고, 날짜 · 명단 · 팀 편성 · 팀명은 DB 에서 자동으로 들어간다.
 
 ## 구조 한눈에 (개발자용)
@@ -66,9 +66,9 @@ template.html(258KB, 자산 자리에 __WYE_ASSET_n__ 표식) + a/<n>.<확장자
    Supabase 커넥터 `apply_migration` 으로 넣었으면 `schema_migrations.version` 을 파일 이름의 `20261210080000` 으로 고친다(wye-db-release).
 2. **자산 분리**(맥에서 · 저장소 폴더에서 `npm install` 한 뒤 · afconvert 로 큰 오디오를 aac 로 줄인다 — 60분 BGM 은 64kbps, 나머지 96kbps · sharp 로 150KB 넘는 PNG/JPEG 를 WebP 로):
    ```bash
-   node scripts/admin-tools/split-presenter.mjs "/Users/wouldyouescape/workspace/wouldyouescape 사업/WYE_Studio_V3.7_Normal_Topics.html" /tmp/presenter-out
+   node --max-old-space-size=6144 scripts/admin-tools/split-presenter.mjs "/Users/wouldyouescape/workspace/wouldyouescape 사업/202612 2주차/WYE_Studio_V3.8_Bingo_BGM.html" /tmp/presenter-out
    ```
-   끝에 `그림 WebP 변환: …` · `템플릿 … · 자산 238개 98.0MB · version <판>` 이 찍힌다(V3.7 기준). 50MB 넘는 파일이 있으면 멈춘다(free 플랜 한도).
+   끝에 `그림 WebP 변환: …` · `템플릿 … · 자산 239개 112.1MB · version <판>` 이 찍힌다(V3.8 기준). 이미 96kbps 이하인 AAC 는 다시 인코딩하지 않는다. 50MB 넘는 파일이 있으면 멈춘다(free 플랜 한도).
 3. **운영 버킷에 올리기** — 서비스 키는 환경변수로만 넘긴다(운영 값은 Vercel 환경변수 · 대표님 보관):
    ```bash
    SUPABASE_URL=https://jilghhbbtjyybzbgwdhq.supabase.co SUPABASE_SERVICE_ROLE_KEY=… node scripts/admin-tools/upload-presenter.mjs /tmp/presenter-out
@@ -99,6 +99,12 @@ template.html(258KB, 자산 자리에 __WYE_ASSET_n__ 표식) + a/<n>.<확장자
   탭의 「진행 결과 초기화」 는 추첨 결과를 지우고 epoch 를 올린다 → 다음에 열면 게임이 새로 시작한다. 교체한 그림 · 편집 · 설정 · 팀명 · 팀 편성 탭은 그대로다.
   진행 화면 안에도 「추첨 결과 초기화」 와 게임의 「전체 초기화」 가 있다.
 - 스크롤 보정(2026-12-11, 셸 `PRESENTER_FIX_HTML` — 자산 판을 바꾸지 않아 기기가 다시 받지 않는다): 발표 중 · 중계 창은 문서 스크롤을 막고(뒤의 편집 화면이 문서를 늘려 스크롤이 생겼다), 현장 추첨 팀 배정 칸은 7조처럼 두 줄이 넘치면 내용을 칸 높이에 맞춰 줄인다(최소 0.5배).
+- 첫인상 빙고 BGM(원본 V3.8, 2026-12-12): 빙고 시작 · 소개 · 진행 방법 · 승리 조건은 목격! 기억! 시작과 같은 게임 BGM.
+  진행 방법에서 「다음」 → 넘어가지 않고 드라이브 BGM 을 `bingoBgmMinutes`(5 · 10 · 15 · 20분, 관리자 탭 · 편집 화면 03 에서 설정)만큼 틀고,
+  마지막 10초 페이드 아웃 뒤 승리 조건으로 넘어간다. 트는 동안 이전 · 다음은 막힌다. 「BGM 즉시 페이드 아웃」(5초)은 두 창 진행이면
+  편집 화면의 「중계 화면 진행자 컨트롤」(경과 · 남은 시간도 여기), 한 창 진행이면 발표 화면 오른쪽 아래 버튼. 중계 창에는 아무것도 안 보인다.
+  승리 조건 → 현장 팀 배정은 게임 BGM 이 이어지다가 팀 배정 기본 동작(5초 뒤 2초 페이드)으로 줄어들고, 추첨 뒤엔 원래대로 효과음 → 8비트.
+  한 번 끝난 뒤 진행 방법으로 돌아와 「다음」 을 누르면 그냥 넘어간다(다시 틀려면 발표를 처음부터).
 - 팀 편성 탭은 8팀까지(2026-12-10, 마이그레이션 `20261210120000_group_teams_max8.sql` — 함수 · idx 제약). 진행 화면의 팀 배정 페이지 · STOP & GO 는 7조까지라 8팀이면 탭이 미리 알리고 7조까지만 들어간다.
 
 ## 비용 · 보안
