@@ -49,21 +49,31 @@ function go(){new MutationObserver(function(ms){for(var i=0;i<ms.length;i++)for(
 if(document.body)go();else addEventListener('DOMContentLoaded',go)})();`;
 
 /**
- * 3. 목격! 기억! 답안(STEP 2 · memory-5 · memory-8) 60초 타이머가 끝나면 원본은 답안 BGM 만 끄고 다음 장까지 조용하다
- *    → 끝나고 MEMORY_AFTER_MS 뒤 결과 화면의 게임 BGM(athletic)을 튼다. 다음 장(결과)으로 넘기면 원본이 같은 BGM 을 이어 튼다.
- *    STOP & GO 가 타이머 끝에 게임 BGM 으로 돌아가는 것과 같은 모양(2026-12-14 요청).
- *    원본 스크립트의 전역(updateCountdown · beginObserveBgm · athleticActive …)을 감싸 쓴다 — 이름이 바뀐 새 판이면 조용히 아무것도 안 한다.
+ * 3. 목격! 기억! 답안(STEP 2 · memory-5 · memory-8) 60초 타이머가 끝나면 원본은 답안 BGM 을 그 자리에서 끊고 다음 장까지 조용하다
+ *    → 끊지 않고 MEMORY_FADE_MS 동안 줄여 끄고, 끝나고 MEMORY_AFTER_MS 뒤 결과 화면의 게임 BGM(athletic)을 튼다.
+ *    다음 장(결과)으로 넘기면 원본이 같은 BGM 을 이어 튼다. STOP & GO 가 타이머 끝에 게임 BGM 으로 돌아가는 것과 같은 모양(2026-12-14 요청).
+ *    페이드는 타이머가 끝날 때만 한다 — 장을 넘기거나 발표를 끝낼 때(stopObserveBgm)는 원본대로 바로 끄고, 하던 페이드도 거둔다.
+ *    원본 스크립트의 전역(updateCountdown · stopObserveBgm · beginObserveBgm · athleticActive …)을 감싸 쓴다 — 이름이 바뀐 새 판이면 조용히 아무것도 안 한다.
  */
+const MEMORY_FADE_MS = 1500;
 const MEMORY_AFTER_MS = 2000;
-const MEMORY_BGM = String.raw`(function(){if(window.__wyeMemBgm)return;window.__wyeMemBgm=1;var WAIT=__WAIT__,pending=null;
+const MEMORY_BGM = String.raw`(function(){if(window.__wyeMemBgm)return;window.__wyeMemBgm=1;var WAIT=__WAIT__,FADE=__FADE__,pending=null,fade=null;
 function cancel(){if(pending){clearTimeout(pending);pending=null}}
-function install(){try{if(typeof updateCountdown!=='function'||typeof beginObserveBgm!=='function'||typeof playAthletic!=='function')return;
-var oc=updateCountdown,ob=beginObserveBgm;
-updateCountdown=function(){var s=deck[current],was=!!timer;oc.apply(this,arguments);
-if(!was||timer||timerRemaining>0||!s||(s.id!=='memory-5'&&s.id!=='memory-8'))return;cancel();
+function endFade(){if(!fade)return;clearInterval(fade.t);var a=fade.a;fade=null;a.pause();try{a.currentTime=0}catch(e){}a.volume=1}
+function install(){try{if(typeof updateCountdown!=='function'||typeof stopObserveBgm!=='function'||typeof beginObserveBgm!=='function'||typeof playAthletic!=='function')return;
+var oc=updateCountdown,os=stopObserveBgm,ob=beginObserveBgm;
+var hard=function(){endFade();return os.apply(this,arguments)};
+var soft=function(){endFade();var a=activeMemoryAudio;if(!a||a.paused)return os.apply(this,arguments);
+observeActive=false;observeRetry=false;observeGeneration++;activeMemoryAudio=null;
+[observeBgm,recallBgm].forEach(function(x){if(x!==a){x.pause();try{x.currentTime=0}catch(e){}}});
+var from=a.volume,t0=performance.now();fade={a:a,t:setInterval(function(){var p=Math.min(1,(performance.now()-t0)/FADE);a.volume=Math.max(0,from*(1-p));if(p>=1)endFade()},40)}};
+stopObserveBgm=hard;
+updateCountdown=function(){var s=deck[current],was=!!timer,end=was&&!!s&&(s.id==='memory-5'||s.id==='memory-8');
+if(end)stopObserveBgm=soft;try{oc.apply(this,arguments)}finally{stopObserveBgm=hard}
+if(!end||timer||timerRemaining>0)return;cancel();
 pending=setTimeout(function(){pending=null;if(!showing||deck[current]!==s||timer||athleticActive||wyeDrumMode!=='off')return;
 athleticActive=true;athleticAudio.volume=1;playAthletic();var m=document.getElementById('welcomeMusic');if(m){m.classList.remove('hidden');m.textContent='♪ 게임 BGM 재생'}},WAIT)};
-beginObserveBgm=function(){cancel();if(athleticActive)stopAthletic(false);return ob.apply(this,arguments)};
+beginObserveBgm=function(){cancel();endFade();if(athleticActive)stopAthletic(false);return ob.apply(this,arguments)};
 }catch(e){}}
 if(document.readyState==='loading')addEventListener('DOMContentLoaded',install);else install()})();`;
 
@@ -71,7 +81,7 @@ if(document.readyState==='loading')addEventListener('DOMContentLoaded',install);
 export const PRESENTER_FIX_HTML =
   "<style>html:has(body.wyeAudience),body.wyeAudience,html:has(.present.active),html:has(.present.active) body{overflow:hidden!important}</style>" +
   "<script>" + SCREEN_FIX.replace("__FIT__", () => JSON.stringify(DRAW_FIT).replace(/</g, "\\u003c")) + "<\/script>" +
-  "<script>" + MEMORY_BGM.replace("__WAIT__", String(MEMORY_AFTER_MS)) + "<\/script>";
+  "<script>" + MEMORY_BGM.replace("__WAIT__", String(MEMORY_AFTER_MS)).replace("__FADE__", String(MEMORY_FADE_MS)) + "<\/script>";
 
 const LOADER = String.raw`(function () {
   var CFG = __CFG__;
