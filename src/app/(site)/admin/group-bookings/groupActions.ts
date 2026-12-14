@@ -1355,6 +1355,45 @@ export async function revealParticipantPhone(input: { id: string; participantId:
   }
 }
 
+/**
+ * 참가자 불참 처리 · 취소 — 명단에서 지우지 않고 표시만 한다(absent_at).
+ * 불참이면 팀 편성 · 진행 화면 · BAR-O · 명찰 명단에서 빠지고(loadTeamPeople · loadSavedTeams), 취소하면 원래 팀으로 돌아온다
+ * (불참 중에 편성을 저장했으면 팀원에서 빠진 채 저장돼 「미배정」 으로 온다).
+ */
+export async function setParticipantAbsent(input: { id: string; participantId: string; absent: boolean }): Promise<ActionResult> {
+  try {
+    const { supabase } = await openLite(input.id);
+    if (!UUID.test(input.participantId)) return { error: "참가자를 찾을 수 없습니다." };
+    const absent = input.absent === true;
+    const { data, error } = await supabase
+      .from("group_participants")
+      .update({ absent_at: absent ? new Date().toISOString() : null })
+      .eq("inquiry_id", input.id)
+      .eq("id", input.participantId)
+      .select("nickname")
+      .maybeSingle();
+    if (error) return { error: error.message };
+    if (!data) return { error: "참가자를 찾을 수 없습니다." };
+    const nick = String((data as { nickname: string }).nickname ?? "");
+    await writeAuditLog({
+      action: absent ? "group_booking.participant_absent" : "group_booking.participant_absent_cancelled",
+      targetType: "group_booking_inquiry",
+      targetId: input.id,
+      summary: absent ? `단체 참가자 불참 처리 · ${nick}` : `단체 참가자 불참 취소 · ${nick}`,
+      detail: { participant: input.participantId },
+    });
+    refresh(input.id);
+    return {
+      success: true,
+      message: absent
+        ? `${nick} 님을 불참으로 표시했습니다. 팀 편성 · 진행 화면 · BAR-O 명단에서 빠집니다.`
+        : `${nick} 님의 불참을 취소했습니다. 원래 팀(그사이 편성을 저장했으면 「미배정」)으로 돌아갑니다. 팀 편성을 확인해 주세요.`,
+    };
+  } catch (err) {
+    return toActionError(err, "저장에 실패했습니다.");
+  }
+}
+
 /** 참가자 설문에서 전용 칸으로 저장되는 질문들. 나머지는 answers 에 있다. */
 const PARTICIPANT_FIXED = new Set(["name", "phone", "nick", "age", "exp", "terms", "privacy", "phoneBox", "photo"]);
 

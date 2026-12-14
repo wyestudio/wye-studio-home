@@ -48,10 +48,30 @@ function scan(root){if(!root||!root.querySelectorAll)return;if(root.tagName==='I
 function go(){new MutationObserver(function(ms){for(var i=0;i<ms.length;i++)for(var j=0;j<ms[i].addedNodes.length;j++)scan(ms[i].addedNodes[j])}).observe(document.body,{childList:true,subtree:true});scan(document.body)}
 if(document.body)go();else addEventListener('DOMContentLoaded',go)})();`;
 
-/** 문서 머리에 넣을 보정 — 스타일 + 팀 배정 맞춤 스크립트. */
+/**
+ * 3. 목격! 기억! 답안(STEP 2 · memory-5 · memory-8) 60초 타이머가 끝나면 원본은 답안 BGM 만 끄고 다음 장까지 조용하다
+ *    → 끝나고 MEMORY_AFTER_MS 뒤 결과 화면의 게임 BGM(athletic)을 튼다. 다음 장(결과)으로 넘기면 원본이 같은 BGM 을 이어 튼다.
+ *    STOP & GO 가 타이머 끝에 게임 BGM 으로 돌아가는 것과 같은 모양(2026-12-14 요청).
+ *    원본 스크립트의 전역(updateCountdown · beginObserveBgm · athleticActive …)을 감싸 쓴다 — 이름이 바뀐 새 판이면 조용히 아무것도 안 한다.
+ */
+const MEMORY_AFTER_MS = 2000;
+const MEMORY_BGM = String.raw`(function(){if(window.__wyeMemBgm)return;window.__wyeMemBgm=1;var WAIT=__WAIT__,pending=null;
+function cancel(){if(pending){clearTimeout(pending);pending=null}}
+function install(){try{if(typeof updateCountdown!=='function'||typeof beginObserveBgm!=='function'||typeof playAthletic!=='function')return;
+var oc=updateCountdown,ob=beginObserveBgm;
+updateCountdown=function(){var s=deck[current],was=!!timer;oc.apply(this,arguments);
+if(!was||timer||timerRemaining>0||!s||(s.id!=='memory-5'&&s.id!=='memory-8'))return;cancel();
+pending=setTimeout(function(){pending=null;if(!showing||deck[current]!==s||timer||athleticActive||wyeDrumMode!=='off')return;
+athleticActive=true;athleticAudio.volume=1;playAthletic();var m=document.getElementById('welcomeMusic');if(m){m.classList.remove('hidden');m.textContent='♪ 게임 BGM 재생'}},WAIT)};
+beginObserveBgm=function(){cancel();if(athleticActive)stopAthletic(false);return ob.apply(this,arguments)};
+}catch(e){}}
+if(document.readyState==='loading')addEventListener('DOMContentLoaded',install);else install()})();`;
+
+/** 문서 머리에 넣을 보정 — 스타일 + 팀 배정 맞춤 스크립트 + 목격! 기억! 답안 뒤 BGM. */
 export const PRESENTER_FIX_HTML =
   "<style>html:has(body.wyeAudience),body.wyeAudience,html:has(.present.active),html:has(.present.active) body{overflow:hidden!important}</style>" +
-  "<script>" + SCREEN_FIX.replace("__FIT__", () => JSON.stringify(DRAW_FIT).replace(/</g, "\\u003c")) + "<\/script>";
+  "<script>" + SCREEN_FIX.replace("__FIT__", () => JSON.stringify(DRAW_FIT).replace(/</g, "\\u003c")) + "<\/script>" +
+  "<script>" + MEMORY_BGM.replace("__WAIT__", String(MEMORY_AFTER_MS)) + "<\/script>";
 
 const LOADER = String.raw`(function () {
   var CFG = __CFG__;
