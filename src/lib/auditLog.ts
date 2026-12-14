@@ -93,6 +93,9 @@ export type AuditAction =
   | "group_booking.contact_changed"
   // 참가자 명단 — 이름 · 전화번호가 화면 밖으로 나가는 일
   | "group_booking.participants_exported"
+  // 참가자 불참 처리 · 취소 — 팀 편성 · 진행 화면 · BAR-O 명단이 바뀐다
+  | "group_booking.participant_absent"
+  | "group_booking.participant_absent_cancelled"
   | "group_booking.participants_copied"
   // 후기 후보 (고객 화면에 남의 글을 싣는 결정이다 — 누가 넣고 뺐는지 남긴다)
   | "review_candidate.published"

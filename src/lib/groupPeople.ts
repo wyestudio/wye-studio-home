@@ -27,6 +27,8 @@ export type ParticipantRow = {
   recent: boolean;
   /** 양식에 더한 질문의 답(질문 id → 답). 없으면 빈 객체. */
   answers: Record<string, unknown>;
+  /** 불참 처리했다 — 명단에는 남기고 팀 편성 · 진행 화면 · BAR-O · 명찰에서는 뺀다. */
+  absent: boolean;
 };
 
 type ViewRow = {
@@ -43,16 +45,31 @@ type ViewRow = {
   answers: Record<string, unknown> | null;
 };
 
-/** 참가자 목록(낸 순서). 전화번호는 가린 값이다. */
-export async function loadParticipants(inquiryId: string): Promise<ParticipantRow[]> {
+/** 불참 처리한 참가자 id. 복호화 뷰에는 이 칸이 없어 표에서 따로 읽는다. */
+async function loadAbsentIds(inquiryId: string): Promise<Set<string>> {
   const { data, error } = await createAdminClient()
-    .from("admin_group_participants_view")
-    .select("id, name, phone, nickname, age_band, room_count, consent_photo, submitted_at, updated_at, edited, answers")
+    .from("group_participants")
+    .select("id")
     .eq("inquiry_id", inquiryId)
-    .order("submitted_at", { ascending: true });
+    .not("absent_at", "is", null);
+  if (error) throw new Error(error.message);
+  return new Set(((data ?? []) as { id: string }[]).map((r) => r.id));
+}
+
+/** 참가자 목록(낸 순서) — 불참한 사람도 들어 있다(absent). 전화번호는 가린 값이다. */
+export async function loadParticipants(inquiryId: string): Promise<ParticipantRow[]> {
+  const [{ data, error }, absent] = await Promise.all([
+    createAdminClient()
+      .from("admin_group_participants_view")
+      .select("id, name, phone, nickname, age_band, room_count, consent_photo, submitted_at, updated_at, edited, answers")
+      .eq("inquiry_id", inquiryId)
+      .order("submitted_at", { ascending: true }),
+    loadAbsentIds(inquiryId),
+  ]);
   if (error) throw new Error(error.message);
   const now = Date.now();
   return ((data ?? []) as ViewRow[]).map((r) => ({
+    absent: absent.has(r.id),
     recent: now - new Date(r.updated_at).getTime() < 3_600_000,
     answers: r.answers ?? {},
     id: r.id,
@@ -68,12 +85,16 @@ export async function loadParticipants(inquiryId: string): Promise<ParticipantRo
   }));
 }
 
-/** 팀 편성 · 명찰에 쓰는 최소한 — 닉네임과 방수만(이름 · 전화번호를 읽지 않는다). */
+/**
+ * 팀 편성 · 명찰에 쓰는 최소한 — 닉네임과 방수만(이름 · 전화번호를 읽지 않는다).
+ * ⚠️ 불참 처리한 사람은 뺀다. 팀 편성 탭 · 진행 화면 · BAR-O(/api/baro-sessions) · 명찰 · 리포트가 모두 이 함수로 명단을 읽는다.
+ */
 export async function loadTeamPeople(inquiryId: string): Promise<{ id: string; nick: string; count: number; gender: string | null }[]> {
   const { data, error } = await createAdminClient()
     .from("group_participants")
     .select("id, nickname, room_count, submitted_at, answers")
     .eq("inquiry_id", inquiryId)
+    .is("absent_at", null)
     .order("submitted_at", { ascending: true });
   if (error) throw new Error(error.message);
   return ((data ?? []) as { id: string; nickname: string; room_count: number; answers: Record<string, unknown> | null }[]).map((r) => ({
@@ -85,10 +106,16 @@ export async function loadTeamPeople(inquiryId: string): Promise<{ id: string; n
   }));
 }
 
-/** 저장된 편성. 한 번도 고치지 않았으면 null(= 추천 편성 상태). */
+/**
+ * 저장된 편성. 한 번도 고치지 않았으면 null(= 추천 편성 상태).
+ * ⚠️ 불참 처리한 사람은 팀원에서 뺀다 — 진행 화면 · BAR-O 는 저장된 팀원을 그대로 쓴다. 팀원 기록은 지우지 않으므로 불참을 취소하면 원래 팀으로 돌아온다(불참 중에 편성을 저장했으면 「미배정」).
+ */
 export async function loadSavedTeams(inquiryId: string): Promise<Team[] | null> {
   const supabase = createAdminClient();
-  const { data: teams, error } = await supabase.from("group_teams").select("id, idx, name, slogan").eq("inquiry_id", inquiryId).order("idx");
+  const [{ data: teams, error }, absent] = await Promise.all([
+    supabase.from("group_teams").select("id, idx, name, slogan").eq("inquiry_id", inquiryId).order("idx"),
+    loadAbsentIds(inquiryId),
+  ]);
   if (error) throw new Error(error.message);
   const list = (teams ?? []) as { id: string; idx: number; name: string | null; slogan: string | null }[];
   if (list.length === 0) return null;
@@ -105,7 +132,7 @@ export async function loadSavedTeams(inquiryId: string): Promise<Team[] | null> 
   return list.map((t) => ({
     name: t.name ?? "",
     slogan: t.slogan ?? "",
-    members: rows.filter((m) => m.team_id === t.id).map((m) => m.participant_id),
+    members: rows.filter((m) => m.team_id === t.id && !absent.has(m.participant_id)).map((m) => m.participant_id),
   }));
 }
 

@@ -439,6 +439,7 @@ export default async function AdminGroupBookingDetailPage({
             at: formatDateTimeFull(p.edited ? p.updatedAt : p.submittedAt),
             edited: p.edited,
             recent: p.recent,
+            absent: p.absent,
             extras: extraQuestions
               .map((q) => ({ label: q.label, value: answerText(q, p.answers as Answers) }))
               .filter((x) => x.value !== "-"),

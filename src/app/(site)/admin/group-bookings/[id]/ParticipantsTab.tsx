@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { AdminBadge, AdminCard, AdminEmpty, AdminNotice, adminButtonClass } from "@/components/admin/ui";
 import { NAMETAG_MODES, nametagColor, nametagTier, type NametagMode } from "@/lib/groupTeams";
-import { exportParticipantsCsv, logParticipantsCopied, revealParticipantPhone, saveHeadcount, setNametagMode } from "../groupActions";
+import { exportParticipantsCsv, logParticipantsCopied, revealParticipantPhone, saveHeadcount, setNametagMode, setParticipantAbsent } from "../groupActions";
 import { ActionNote, useGroupAction } from "./GroupDetailClient";
 import { NametagMaker } from "@/components/admin/NametagMaker";
 
@@ -17,6 +17,7 @@ import { NametagMaker } from "@/components/admin/NametagMaker";
  *
  * ⚠️ 전화번호는 가린 값으로 온다. 「보기」 와 「CSV 저장」 은 누를 때마다 감사로그에 남는다.
  * ⚠️ 새 응답은 「새로고침」 을 눌렀을 때 읽는다 — 주기적으로 서버를 부르지 않는다(wye-server-cost).
+ * 불참: 명단에서 지우지 않고 표시만 한다. 불참한 사람은 팀 편성 · 진행 화면 · BAR-O · 명찰에서 빠지고, 「불참 취소」 로 되돌린다.
  */
 
 export type ParticipantView = {
@@ -33,6 +34,8 @@ export type ParticipantView = {
   recent: boolean;
   /** 양식에 더한 질문의 답 — 서버가 글로 바꿔 넘긴다(질문 이름 · 답). */
   extras: { label: string; value: string }[];
+  /** 불참 처리했다. */
+  absent: boolean;
 };
 
 // 명찰 색 견본 — 색만으로 가르지 않게 항상 색 이름을 같이 적는다. 값은 명찰 제작기(TIER_META)의 색과 같다.
@@ -55,17 +58,21 @@ export function ParticipantsTab({
 }) {
   const router = useRouter();
   const { pending, note, setNote, run } = useGroupAction();
+  const absentAct = useGroupAction();
   const [busy, setBusy] = useState("");
   const count = people.length;
+  const present = people.filter((p) => !p.absent);
+  const absentCount = count - present.length;
   const over = count - headcount;
   const pct = headcount > 0 ? Math.min(100, Math.round((count / headcount) * 100)) : 0;
 
   const copyNicks = async () => {
     try {
       // 표에 바로 붙여넣을 수 있게 탭으로 가른다.
-      await navigator.clipboard.writeText(people.map((p) => `${p.nick}\t${p.count}`).join("\n"));
-      setNote({ ok: true, text: "닉네임과 방수를 복사했습니다. 표에 바로 붙여넣을 수 있어요." });
-      void logParticipantsCopied({ id, count });
+      // 불참한 사람은 뺀다(진행 명단).
+      await navigator.clipboard.writeText(present.map((p) => `${p.nick}\t${p.count}`).join("\n"));
+      setNote({ ok: true, text: `닉네임과 방수를 복사했습니다${absentCount ? `(불참 ${absentCount}명 제외)` : ""}. 표에 바로 붙여넣을 수 있어요.` });
+      void logParticipantsCopied({ id, count: present.length });
     } catch {
       setNote({ ok: false, text: "복사하지 못했습니다. 브라우저의 복사 권한을 확인해주세요." });
     }
@@ -113,6 +120,12 @@ export function ParticipantsTab({
         >
           <div className="h-full rounded-full bg-brand" style={{ width: `${pct}%` }} />
         </div>
+        {absentCount > 0 && (
+          <p className="mt-2 text-body text-foreground">
+            불참 <strong className="tabular-nums">{absentCount}명</strong> · 진행 <strong className="tabular-nums">{present.length}명</strong>
+            <span className="ml-2 text-body-sm text-muted">팀 편성 · 진행 화면 · BAR-O 에는 진행 인원만 들어갑니다.</span>
+          </p>
+        )}
         <p className="mt-2 text-body-sm text-muted">새 응답은 「새로고침」 을 눌렀을 때 반영됩니다.</p>
 
         {count > 0 && (
@@ -170,15 +183,21 @@ export function ParticipantsTab({
         </fieldset>
       </AdminCard>
 
-      <AdminCard title={`명단 ${count}명`}>
+      <AdminCard title={absentCount ? `명단 ${count}명 · 불참 ${absentCount}명` : `명단 ${count}명`}>
+        {count > 0 && (
+          <div className="mb-2">
+            <p className="text-body-sm text-muted">당일 오지 않는 분은 「불참 처리」 를 누르세요. 명단에는 남고, 팀 편성 · 진행 화면 · BAR-O 명단에서 빠집니다.</p>
+            <ActionNote note={absentAct.note} />
+          </div>
+        )}
         {count === 0 ? (
           <AdminEmpty title="아직 응답이 없어요" hint="「설문 · 문자」 탭에서 참가자용 설문 링크를 모임장에게 전달하세요." />
         ) : (
           <ul className="flex flex-col divide-y divide-border">
             {people.map((p) => (
-              <li key={p.id} className="flex flex-col gap-1 py-3 md:flex-row md:items-center md:gap-4">
+              <li key={p.id} className={`flex flex-col gap-1 py-3 md:flex-row md:items-center md:gap-4 ${p.absent ? "bg-fill-subtle" : ""}`}>
                 <div className="min-w-0 md:w-56">
-                  <p className="break-words text-body font-semibold text-foreground">
+                  <p className={`break-words text-body font-semibold ${p.absent ? "text-muted line-through" : "text-foreground"}`}>
                     {p.name} <span className="font-normal text-muted">· {p.nick}</span>
                   </p>
                   <p className="text-body-sm text-muted">{p.ageBand}</p>
@@ -196,10 +215,22 @@ export function ParticipantsTab({
                 </div>
                 <PhoneCell id={id} participantId={p.id} masked={p.phoneMasked} />
                 <div className="flex flex-wrap items-center gap-1.5 md:ml-auto">
+                  {p.absent && <AdminBadge tone="danger">불참</AdminBadge>}
                   <AdminBadge tone={p.photo ? "done" : "idle"}>{p.photo ? "사진 홍보 동의" : "사진 홍보 미동의"}</AdminBadge>
                   {p.edited && <AdminBadge tone="progress">수정됨</AdminBadge>}
                   {p.recent && <AdminBadge tone="warn">방금</AdminBadge>}
                   <span className="text-micro text-muted">{p.at}</span>
+                  {!cancelled && (
+                    <button
+                      type="button"
+                      disabled={absentAct.pending}
+                      onClick={() => absentAct.run(() => setParticipantAbsent({ id, participantId: p.id, absent: !p.absent }))}
+                      className={adminButtonClass("secondary")}
+                      aria-label={p.absent ? `${p.nick} 불참 취소` : `${p.nick} 불참 처리`}
+                    >
+                      {p.absent ? "불참 취소" : "불참 처리"}
+                    </button>
+                  )}
                 </div>
               </li>
             ))}
