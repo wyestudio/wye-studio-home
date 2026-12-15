@@ -3,7 +3,7 @@
    디자인은 건드리지 않는다. 이 블록은 scripts/admin-tools/patch-play-report.mjs 가 넣는다.
 
    관리자의 리포트 탭(부모 창)과 주고받는 메시지
-     ← wye-report-fill       { docId, saved?, fill: { texts, games, teams: [{ name, members, comment }], scores? } }
+     ← wye-report-fill       { docId, saved?, fill: { texts, games, teams: [{ name, members, comment }], scores?, photoPages?, frames? } }
                              scores 는 타임테이블 탭의 레크 · 미니게임 점수(팀 × 게임) — 처음 채울 때만 쓴다
                              saved 가 있으면 그것으로 이어서, 없으면 fill 로 새로 채운다
      ← wye-report-teams      { teams } 팀 편성만 다시 가져온다(점수 · 상 이름은 자리대로 둔다)
@@ -39,6 +39,9 @@
       if(Array.isArray(f.games)&&f.games.length) next.games=f.games.slice(0,MAX_GAMES).map(function(g){ return {name:str(g&&g.name,40)}; });
       next.teams=(Array.isArray(f.teams)?f.teams:[]).slice(0,MAX_TEAMS).map(toTeam);
       next.scores=Array.isArray(f.scores)?f.scores:[];
+      // 새 리포트의 포토로그 쪽 수 · 사진틀 구성(관리자가 정한 기본값)
+      if(f.photoPages>=1&&f.photoPages<=8) next.photoPages=Math.trunc(f.photoPages);
+      if(f.frames&&typeof f.frames==='object') next.frames=clone(f.frames);
     }
     if(!next.teams.length) next.teams=[toTeam({name:'1팀'})];
     fixScores(next);

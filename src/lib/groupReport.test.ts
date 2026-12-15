@@ -26,6 +26,13 @@ test("처음 채울 값 — 단체 정보와 팀 편성에서", () => {
     ],
   });
   assert.equal(fill.texts.title, "방사모 10월 정모 단체모임");
+  // 새 리포트의 포토로그는 8쪽 · 결과표의 사진틀 구성(2026-12-15)
+  assert.equal(fill.photoPages, 8);
+  assert.equal(Object.keys(fill.frames).length, 45);
+  assert.deepEqual(fill.frames["x0-0"], { style: "tape", color: "#e646fb", size: 94, angle: -2 });
+  // 저장 정리 함수를 거쳐도 프리셋이 그대로 남는다(범위 · 모양 밖 값이 없다)
+  const kept = cleanReportState({ games: fill.games, teams: fill.teams, frames: fill.frames });
+  assert.deepEqual(kept?.frames, fill.frames);
   assert.equal(fill.texts.v1, "2026. 12. 05 (토) 15:30 – 18:00");
   assert.equal(fill.texts.s1v, "13명");
   assert.equal(fill.texts.s4v, "150분");
