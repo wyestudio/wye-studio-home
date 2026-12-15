@@ -126,7 +126,8 @@ export function ReportEditor({ id, backHref }: { id: string; backHref: string })
       setNote({ ok: false, text: `저장하지 못했습니다 — ${res.error}` });
       return false;
     }
-    setNote({ ok: true, text: res.message ?? "저장했습니다." });
+    setNote({ ok: true, text: "저장했습니다(사진 제외)." });
+    window.setTimeout(() => setNote((n) => (n?.ok ? null : n)), 4000);
     return true;
   };
 
@@ -156,42 +157,42 @@ export function ReportEditor({ id, backHref }: { id: string; backHref: string })
     send({ type: "wye-report-teams", teams: info.teamsNow });
   };
 
+  // 머리 줄은 한 줄로 얇게(2026-12-15 대표님 — 리포트 화면을 넓게). 버튼은 그림만, 이름은 마우스를 올리면 뜬다.
+  const line =
+    phase === "error" ? `열지 못했습니다 — ${status}` : phase === "closed" ? "닫는 중…" : phase === "loading" ? status : note?.text ?? "";
+  const lineTone = phase === "error" || (note && !note.ok && phase === "ready") ? "font-semibold text-danger" : note?.ok ? "text-confirm" : "text-muted";
+
   return (
     <div className="fixed inset-0 z-50 flex flex-col bg-background">
-      <div className="flex flex-wrap items-center gap-2 border-b border-border bg-surface px-4 py-2">
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-body font-semibold text-foreground">플레이 리포트{info ? ` · ${info.group}` : ""}</p>
-          <p className={`text-body-sm ${phase === "error" ? "font-semibold text-danger" : "text-muted"}`} role="status" aria-live="polite">
-            {phase === "error" ? `열지 못했습니다 — ${status}` : phase === "closed" ? "닫는 중…" : status}
-            {phase === "ready" && info && (
-              <> {info.saved ? "저장해 둔 내용을 불러왔어요(사진 제외)." : !info.teamsNow.length ? "참가자 설문 응답이 없어 팀은 비워 뒀어요." : info.teamsSaved ? "팀 편성 탭의 편성을 넣었어요." : "추천 편성을 넣었어요 — 팀 편성을 고쳤다면 다시 가져오세요."}</>
-            )}
-          </p>
-          {note && <p className={`text-body-sm ${note.ok ? "text-confirm" : "font-semibold text-danger"}`}>{note.text}</p>}
-        </div>
-        <div className="flex flex-wrap gap-2">
-          {phase === "error" ? (
-            <AdminLink href={backHref} className={adminButtonClass("primary")}>
-              단체 상세로
-            </AdminLink>
-          ) : (
-            <>
-              <button type="button" onClick={pullTeams} disabled={phase !== "ready" || busy || !info?.teamsNow.length} className={adminButtonClass("secondary")}>
-                팀 편성 다시 가져오기
-              </button>
-              <button type="button" onClick={() => void save()} disabled={phase !== "ready" || busy} className={adminButtonClass("secondary")}>
-                {busy ? "저장 중…" : "내용 저장"}
-              </button>
-              <button type="button" onClick={() => void close()} disabled={busy || phase === "closed"} className={adminButtonClass("primary")}>
-                닫기
-              </button>
-            </>
-          )}
-        </div>
+      <div className="flex items-center gap-2 border-b border-border bg-surface px-3 py-1">
+        <p className="min-w-0 shrink truncate text-label font-semibold text-foreground">플레이 리포트{info ? ` · ${info.group}` : ""}</p>
+        <p className={`min-w-0 flex-1 truncate text-body-sm ${lineTone}`} role="status" aria-live="polite">
+          {line}
+        </p>
+        {phase === "error" ? (
+          <AdminLink href={backHref} className={adminButtonClass("primary")}>
+            단체 상세로
+          </AdminLink>
+        ) : (
+          <div className="flex shrink-0 gap-1">
+            <IconButton label="팀 편성 다시 가져오기" onClick={pullTeams} disabled={phase !== "ready" || busy || !info?.teamsNow.length}>
+              <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+              <circle cx="9" cy="7" r="4" />
+              <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
+              <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+            </IconButton>
+            <IconButton label={busy ? "저장 중…" : "내용 저장"} onClick={() => void save()} disabled={phase !== "ready" || busy}>
+              <path d="M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z" />
+              <path d="M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7" />
+              <path d="M7 3v4a1 1 0 0 0 1 1h7" />
+            </IconButton>
+            <IconButton label="닫기" onClick={() => void close()} disabled={busy || phase === "closed"}>
+              <path d="M18 6 6 18" />
+              <path d="m6 6 12 12" />
+            </IconButton>
+          </div>
+        )}
       </div>
-      <p className="border-b border-border bg-wait-soft px-4 py-1.5 text-body-sm text-foreground">
-        사진은 저장되지 않습니다 — 사진을 넣었다면 닫기 전에 아래 화면의 [HTML 저장] 이나 [PDF / 인쇄] 로 보관하세요.
-      </p>
       <div className="relative min-h-0 flex-1">
         {phase === "loading" && !src && <p className="absolute inset-0 flex items-center justify-center px-4 text-center text-body text-muted">{status}</p>}
         {src && (
@@ -207,5 +208,28 @@ export function ReportEditor({ id, backHref }: { id: string; backHref: string })
         )}
       </div>
     </div>
+  );
+}
+
+/**
+ * 그림만 있는 버튼 — 이름은 마우스를 올리거나 키보드로 고르면 버튼 아래에 바로 뜬다(브라우저 기본 풍선은 1초쯤 늦다).
+ * 그림은 Lucide(ISC) 의 선 아이콘이다.
+ */
+function IconButton({ label, onClick, disabled, children }: { label: string; onClick: () => void; disabled?: boolean; children: React.ReactNode }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      aria-label={label}
+      className="group relative flex size-9 items-center justify-center rounded-lg text-foreground transition-colors hover:bg-fill focus:outline-none focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-40"
+    >
+      <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        {children}
+      </svg>
+      <span className="pointer-events-none absolute right-0 top-full z-10 mt-1 whitespace-nowrap rounded-md bg-foreground px-2 py-1 text-micro font-semibold text-background opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
+        {label}
+      </span>
+    </button>
   );
 }
