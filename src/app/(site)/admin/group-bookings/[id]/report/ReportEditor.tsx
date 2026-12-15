@@ -1,0 +1,211 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import AdminLink from "@/components/admin/AdminLink";
+import { adminButtonClass } from "@/components/admin/ui";
+import { openReport, saveReportState, type ReportOpen } from "../../groupActions";
+
+/**
+ * 플레이 리포트 편집 화면(새 탭) — 단체 상세 › 리포트 탭에서 연다(관리자 개편 docs/02 11장).
+ *
+ * 리포트 틀은 대표님이 만든 단일 HTML 이고 **그 자체가 편집기**다(팀 · 게임 수 · 점수 · 사진 · 사진틀 꾸미기 · 다크/라이트 · HTML 저장 · PDF 인쇄).
+ * 새로 만들지 않고 그 틀을 화면 가득 열어, 단체 정보와 팀 편성으로 채워 준다. 디자인은 그대로다.
+ *
+ * 격리: 틀은 `sandbox` 안에서 돈다 — 관리자 화면의 쿠키 · 저장소 · DOM 에 닿지 못한다. 주고받는 것은 메시지뿐이다.
+ *
+ * ⚠️ **사진은 저장하지 않는다**(얼굴이 들어간다 — 2026-11-27 대표님). 글자 · 팀 · 점수 · 꾸밈만 단체별로 저장한다.
+ *    사진을 넣었으면 닫기 전에 틀의 [HTML 저장] 이나 [PDF / 인쇄] 로 보관해야 한다 — 닫을 때 한 번 더 묻고,
+ *    탭을 그냥 닫으려 해도 브라우저가 한 번 묻게 한다.
+ * ⚠️ 시스템이 리포트를 보내지 않는다. 내려받은 파일을 운영자가 카카오톡으로 전달한다.
+ */
+
+type Phase = "loading" | "ready" | "error" | "closed";
+
+export function ReportEditor({ id, backHref }: { id: string; backHref: string }) {
+  const [phase, setPhase] = useState<Phase>("loading");
+  const [status, setStatus] = useState("리포트를 준비하는 중…");
+  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const [src, setSrc] = useState<string | null>(null);
+  const [info, setInfo] = useState<ReportOpen | null>(null);
+  const [busy, setBusy] = useState(false);
+  const frame = useRef<HTMLIFrameElement>(null);
+  const data = useRef<ReportOpen | null>(null);
+  const waiters = useRef<((state: unknown) => void)[]>([]);
+  const started = useRef(false);
+  const leaving = useRef(false);
+
+  // 격리된 틀은 출처가 없어('null') 주소를 지정할 수 없다 — 대신 우리가 만든 그 틀의 창에만 보낸다.
+  const send = (message: Record<string, unknown>) => frame.current?.contentWindow?.postMessage(message, "*");
+
+  useEffect(() => {
+    const onMessage = (event: MessageEvent) => {
+      if (!frame.current || event.source !== frame.current.contentWindow) return;
+      const msg = event.data as { type?: string; teams?: number; state?: unknown } | null;
+      if (!msg || typeof msg !== "object") return;
+      if (msg.type === "wye-report-ready" && data.current) {
+        send({ type: "wye-report-fill", docId: data.current.docId, saved: data.current.saved, fill: data.current.fill });
+      }
+      if (msg.type === "wye-report-loaded") {
+        setPhase("ready");
+        setStatus(`${Number(msg.teams) || 0}팀으로 채웠습니다.`);
+      }
+      if (msg.type === "wye-report-state") {
+        const list = waiters.current;
+        waiters.current = [];
+        list.forEach((resolve) => resolve(msg.state));
+      }
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, []);
+
+  // 처음 한 번만 연다(개발 모드에서 효과가 두 번 돌아도 한 번).
+  useEffect(() => {
+    if (started.current) return;
+    started.current = true;
+    void (async () => {
+      const res = await openReport({ id });
+      if ("error" in res) {
+        setPhase("error");
+        setStatus(res.error);
+        return;
+      }
+      data.current = res;
+      setInfo(res);
+      document.title = `플레이 리포트 · ${res.group}`;
+      try {
+        const file = await fetch(res.url, { cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer" });
+        if (!file.ok) throw new Error(`틀 파일을 받지 못했습니다(${file.status}).`);
+        setSrc(URL.createObjectURL(new Blob([await file.blob()], { type: "text/html" })));
+      } catch (err) {
+        setPhase("error");
+        setStatus(err instanceof Error ? err.message : "리포트 틀을 받지 못했습니다.");
+      }
+    })();
+  }, [id]);
+
+  useEffect(() => () => {
+    if (src) URL.revokeObjectURL(src);
+  }, [src]);
+
+  // 편집 중에 탭을 그냥 닫으면 브라우저가 한 번 묻는다 — 사진은 저장되지 않는다.
+  useEffect(() => {
+    if (phase !== "ready") return;
+    const onLeave = (event: BeforeUnloadEvent) => {
+      if (leaving.current) return;
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", onLeave);
+    return () => window.removeEventListener("beforeunload", onLeave);
+  }, [phase]);
+
+  /** 틀에게 지금 내용을 달라고 한다(사진은 빼고 온다). 2초 안에 답이 없으면 null. */
+  const askState = () =>
+    new Promise<unknown>((resolve) => {
+      const timer = window.setTimeout(() => resolve(null), 2000);
+      waiters.current.push((state) => {
+        window.clearTimeout(timer);
+        resolve(state);
+      });
+      send({ type: "wye-report-get-state" });
+    });
+
+  const save = async (): Promise<boolean> => {
+    if (phase !== "ready") return false;
+    setBusy(true);
+    const state = await askState();
+    if (!state) {
+      setBusy(false);
+      setNote({ ok: false, text: "리포트에서 내용을 받지 못했습니다. 잠시 뒤 다시 눌러주세요." });
+      return false;
+    }
+    const res = await saveReportState({ id, state });
+    setBusy(false);
+    if ("error" in res) {
+      setNote({ ok: false, text: `저장하지 못했습니다 — ${res.error}` });
+      return false;
+    }
+    setNote({ ok: true, text: res.message ?? "저장했습니다." });
+    return true;
+  };
+
+  const leave = useCallback(() => {
+    leaving.current = true;
+    setPhase("closed");
+    // 「리포트 생성」 으로 연 새 탭이면 닫힌다. 주소를 직접 연 탭이라 안 닫히면 단체 상세로 돌아간다.
+    window.setTimeout(() => {
+      window.close();
+      window.setTimeout(() => window.location.assign(backHref), 300);
+    }, 0);
+  }, [backHref]);
+
+  const close = async () => {
+    if (phase === "ready") {
+      if (!window.confirm("사진은 저장되지 않습니다. 사진을 넣었다면 [HTML 저장] 이나 [PDF / 인쇄] 로 먼저 보관하세요.\n\n글자 · 팀 · 점수를 저장하고 닫을까요?")) return;
+      const ok = await save();
+      if (!ok && !window.confirm("내용을 저장하지 못했습니다. 그래도 닫을까요?")) return;
+    }
+    leave();
+  };
+
+  const pullTeams = () => {
+    if (!info) return;
+    if (!window.confirm("팀 편성 탭의 팀 · 팀명 · 구호 · 팀원으로 다시 채울까요? 점수와 상 이름은 팀 순서대로 그대로 둡니다.")) return;
+    setPhase("loading");
+    send({ type: "wye-report-teams", teams: info.teamsNow });
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex flex-col bg-background">
+      <div className="flex flex-wrap items-center gap-2 border-b border-border bg-surface px-4 py-2">
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-body font-semibold text-foreground">플레이 리포트{info ? ` · ${info.group}` : ""}</p>
+          <p className={`text-body-sm ${phase === "error" ? "font-semibold text-danger" : "text-muted"}`} role="status" aria-live="polite">
+            {phase === "error" ? `열지 못했습니다 — ${status}` : phase === "closed" ? "닫는 중…" : status}
+            {phase === "ready" && info && (
+              <> {info.saved ? "저장해 둔 내용을 불러왔어요(사진 제외)." : !info.teamsNow.length ? "참가자 설문 응답이 없어 팀은 비워 뒀어요." : info.teamsSaved ? "팀 편성 탭의 편성을 넣었어요." : "추천 편성을 넣었어요 — 팀 편성을 고쳤다면 다시 가져오세요."}</>
+            )}
+          </p>
+          {note && <p className={`text-body-sm ${note.ok ? "text-confirm" : "font-semibold text-danger"}`}>{note.text}</p>}
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {phase === "error" ? (
+            <AdminLink href={backHref} className={adminButtonClass("primary")}>
+              단체 상세로
+            </AdminLink>
+          ) : (
+            <>
+              <button type="button" onClick={pullTeams} disabled={phase !== "ready" || busy || !info?.teamsNow.length} className={adminButtonClass("secondary")}>
+                팀 편성 다시 가져오기
+              </button>
+              <button type="button" onClick={() => void save()} disabled={phase !== "ready" || busy} className={adminButtonClass("secondary")}>
+                {busy ? "저장 중…" : "내용 저장"}
+              </button>
+              <button type="button" onClick={() => void close()} disabled={busy || phase === "closed"} className={adminButtonClass("primary")}>
+                닫기
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+      <p className="border-b border-border bg-wait-soft px-4 py-1.5 text-body-sm text-foreground">
+        사진은 저장되지 않습니다 — 사진을 넣었다면 닫기 전에 아래 화면의 [HTML 저장] 이나 [PDF / 인쇄] 로 보관하세요.
+      </p>
+      <div className="relative min-h-0 flex-1">
+        {phase === "loading" && !src && <p className="absolute inset-0 flex items-center justify-center px-4 text-center text-body text-muted">{status}</p>}
+        {src && (
+          <iframe
+            ref={frame}
+            src={src}
+            title="플레이 리포트"
+            // 스크립트 · 인쇄 창과 확인 창 · 내려받기(HTML 저장)만 연다. allow-same-origin 을 주지 않아 관리자 화면과 격리된다.
+            sandbox="allow-scripts allow-modals allow-downloads"
+            referrerPolicy="no-referrer"
+            className="h-full w-full border-0 bg-surface"
+          />
+        )}
+      </div>
+    </div>
+  );
+}

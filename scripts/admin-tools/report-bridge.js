@@ -2,7 +2,7 @@
 /* wye-bridge:start — 관리자 화면에서 값을 받고, 고친 내용을 돌려주는 부분(우주이스케이프 관리자 개편 6단계).
    디자인은 건드리지 않는다. 이 블록은 scripts/admin-tools/patch-play-report.mjs 가 넣는다.
 
-   관리자 화면(부모 창)과 주고받는 메시지
+   관리자의 리포트 탭(부모 창)과 주고받는 메시지
      ← wye-report-fill       { docId, saved?, fill: { texts, games, teams: [{ name, members, comment }], scores? } }
                              scores 는 타임테이블 탭의 레크 · 미니게임 점수(팀 × 게임) — 처음 채울 때만 쓴다
                              saved 가 있으면 그것으로 이어서, 없으면 fill 로 새로 채운다
@@ -10,7 +10,7 @@
      ← wye-report-get-state  고친 내용을 달라
      → wye-report-ready      받을 준비가 됐다
      → wye-report-loaded     { teams } 채웠다
-     → wye-report-state      { state } 사진을 뺀 내용(글자 · 팀 · 점수 · 꾸밈)
+     → wye-report-state      { state } 사진을 뺀 내용(글자 · 팀 · 점수 · 꾸밈 · 사진틀 꾸밈과 캡션)
    사진은 주고받지 않는다 — 사진은 이 화면 안에만 있고, [HTML 저장] · [PDF / 인쇄] 로 보관한다.
    파일을 그냥 열면(부모 창이 없으면) 이 블록은 아무것도 하지 않는다. */
 (function(){
@@ -31,6 +31,9 @@
       if(Array.isArray(saved.games)&&saved.games.length) next.games=saved.games.slice(0,MAX_GAMES).map(function(g){ return {name:str(g&&g.name,40)}; });
       next.teams=(Array.isArray(saved.teams)?saved.teams:[]).slice(0,MAX_TEAMS).map(toTeam);
       next.scores=saved.scores;
+      // 포토로그 사진틀 꾸밈 · 캡션(2026-12-15 새 판 틀). 사진은 없이 온다.
+      if(saved.frames&&typeof saved.frames==='object') next.frames=clone(saved.frames);
+      if(saved.albumCaptions&&typeof saved.albumCaptions==='object') next.albumCaptions=clone(saved.albumCaptions);
     }else{
       next.texts=Object.assign({},f.texts||{});
       if(Array.isArray(f.games)&&f.games.length) next.games=f.games.slice(0,MAX_GAMES).map(function(g){ return {name:str(g&&g.name,40)}; });
@@ -39,7 +42,7 @@
     }
     if(!next.teams.length) next.teams=[toTeam({name:'1팀'})];
     fixScores(next);
-    next.docId=str(data.docId||'wye',60); next.ts=Date.now();
+    next.docId=str(data.docId||'wye',60); next.ts=Date.now(); next.albumVersion=1;
     state=next; render();
     return state.teams.length;
   }

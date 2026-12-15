@@ -73,3 +73,26 @@ test("저장 전 정리 — 사진은 반드시 빠지고 아는 모양만 남�
   assert.deepEqual(s.scores, [["10", "20"], ["5", "0"]]);
   assert.deepEqual(s.teams[1], { name: "B", members: "", award: "", comment: "" });
 });
+
+test("저장할 상태 정리 — 포토로그 사진틀 꾸밈 · 캡션(새 판 틀)", () => {
+  const s = cleanReportState({
+    games: [{ name: "a" }],
+    teams: [{ name: "A" }],
+    frames: {
+      "x0-0": { style: "tape", color: "#ccbcdc", size: 300, width: 86, height: 158, angle: -40, photo: "data:image/jpeg;base64,AAAA" },
+      "x1-3": { style: "<script>", color: "red", size: "" },
+      "x9-0": { style: "ink" },
+      "__proto__": { style: "ink" },
+    },
+    albumCaptions: { "x0-0": "가".repeat(80), "x0-1": "", "x0-2": 5, "bad": "x" },
+  });
+  assert.ok(s);
+  assert.deepEqual(s.frames, { "x0-0": { style: "tape", color: "#ccbcdc", size: 112, width: 86, height: 158, angle: -12 } });
+  assert.deepEqual(Object.keys(s.albumCaptions), ["x0-0"]);
+  assert.equal(Array.from(s.albumCaptions["x0-0"]).length, 60);
+  assert.equal(JSON.stringify(s).includes("data:image"), false);
+  // 예전 판이 저장한 상태(꾸밈 없음)도 그대로 열린다
+  const old = cleanReportState({ games: [{ name: "a" }], teams: [{ name: "A" }] });
+  assert.deepEqual(old?.frames, {});
+  assert.deepEqual(old?.albumCaptions, {});
+});
