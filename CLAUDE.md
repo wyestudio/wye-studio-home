@@ -96,7 +96,7 @@
 | `src/lib/attribution*.ts`, `utmLinks.ts`, `shortLinks.ts`, `ga4.ts`, `visitTrack.ts`, `VisitTracker.tsx`, 어드민 유입경로 · 방문 분석 화면, `next.config.ts` 의 `redirects()`, `(site)/layout.tsx` 의 Clarity | `wye-marketing` |
 | `public/` 이미지, `theme-assets` 버킷, 공개 화면 문구, 공지 글(`notices`) · 자주 묻는 질문 작성, 공개 페이지 추가·수정, `src/app/sitemap.ts`·`robots.ts`, `"use client"` 파일이 import 하는 모듈에 감출 값을 적을 때 | `wye-customer-facing` |
 | `scripts/slack-cleanup-alerts.mjs` 실행, 슬랙 알림·테스트 신청 흔적 삭제 | `wye-cleanup` |
-| 공개 `page.tsx`(`force-dynamic`), 클라이언트의 `router.replace`·`router.push`·`router.refresh`·`<Link>`, `src/app/api/cron/**`, `opengraph-image.tsx`, `src/proxy.ts` | `wye-server-cost` ← 서버가 쓸데없이 돌면 무료 한도를 넘겨 사이트가 멈춘다 |
+| `page.tsx`(손님 · 어드민), 클라이언트의 `router.replace`·`router.push`·`router.refresh`·`<Link>`·`setInterval`, `src/app/api/**`, `opengraph-image.tsx`, `src/proxy.ts`, `scripts/admin-tools/**`, Supabase 저장소 `createSignedUrl`·`getPublicUrl` | `wye-server-cost` ← Vercel CPU · Supabase 전송량 한도를 넘기면 사이트가 멈춘다 |
 | 글자 크기·간격·투명도·굵기·둥글기·폭을 바꾼다. "좀 작게·넓혀줘·연하게" 요청, `className` 의 `text-`·`p-`·`gap-`·`rounded-`·`max-w-`, 대괄호 수치(`text-[13px]`) — **어드민 포함** | `wye-design-system` |
 | `is_theme_participation_blocked()`, `admin_update_application()`, `check_active_applications_v2()`, `reparticipation_allowances` 표 — 같은 테마 재참여 판정 | `docs/06-decisions.md` D-02 ← 판정이 네 경로(고객 제출·화면 사전안내·어드민 등록·어드민 수정)에 걸쳐 있다. 한 곳만 고치면 "화면엔 안 된다는데 신청은 되는" 상태가 된다 |
 | `"use server"` 파일, `src/app/api/**`, 고객이 입력하는 새 폼, 어드민 새 메뉴, 마이그레이션의 `create function`·`create table`, 쿠키·서명·비밀값 — **새 기능을 만들 때** | `wye-security` ← 공개 키로 함수를 직접, 횟수 제한 없이 부를 수 있던 구멍이 있었다 |

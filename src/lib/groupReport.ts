@@ -1,8 +1,8 @@
 /**
  * 플레이 리포트와 주고받는 값(관리자 개편 docs/02 11장). 전부 순수 함수다.
  *
- * 리포트 틀은 대표님이 만든 단일 HTML(그 자체가 편집기)이고, 관리자 화면 안의 격리된 틀(iframe)에서 돈다.
- * 처음 열 때는 단체 정보 · 팀 편성으로 채워 주고, 닫을 때 **글자 · 팀 · 점수만** 단체별로 저장한다.
+ * 리포트 틀은 대표님이 만든 단일 HTML(그 자체가 편집기)이고, 관리자의 리포트 새 탭 안 격리된 틀(iframe)에서 돈다.
+ * 처음 열 때는 단체 정보 · 팀 편성으로 채워 주고, 닫을 때 **글자 · 팀 · 점수 · 꾸밈(사진틀 포함)만** 단체별로 저장한다.
  * 사진은 저장하지 않는다(얼굴이 들어간다 — 2026-11-27 대표님). 사진은 그 화면에서 [HTML 저장] · [PDF / 인쇄] 로 보관한다.
  */
 import { BASE_MINUTES, OPTION, addMinutes } from "@/lib/groupPricing";
@@ -21,6 +21,59 @@ export const REPORT_DEFAULT_TEXTS = {
 } as const;
 export const REPORT_DEFAULT_GAMES = ["목격! 나도!", "스탑 앤 고!", "미니게임", "보물찾기", "바-ㅇ탈출"] as const;
 
+/**
+ * 새로 만드는 리포트의 포토로그 — 8쪽, 사진틀은 대표님이 받은 결과표(2026-12-15)의 구성 그대로(2026-12-15 대표님).
+ * 틀 id 는 'x쪽-칸'(0부터). 여기 없는 틀은 리포트 틀의 기본 꾸밈을 쓴다. 저장해 둔 리포트는 저장본이 이긴다.
+ */
+export const REPORT_DEFAULT_PHOTO_PAGES = 8;
+export const REPORT_DEFAULT_FRAMES: Readonly<Record<string, ReportFrame>> = {
+  "x0-0": { style: "tape", color: "#e646fb", size: 94, angle: -2 },
+  "x0-1": { style: "tape", size: 101, angle: -2 },
+  "x0-2": { size: 97, angle: 5 },
+  "x0-3": { style: "tape", color: "#f91515", size: 106, angle: -5 },
+  "x0-4": { style: "tape", color: "#ffffff" },
+  "x0-5": { style: "tape", color: "#f4bf01", size: 110 },
+  "x0-6": { style: "tape" },
+  "x0-7": { style: "tape" },
+  "x1-1": { size: 106, height: 92, angle: 5 },
+  "x1-2": { style: "tape", color: "#17c3ee", width: 111 },
+  "x1-3": { height: 112 },
+  "x1-4": { height: 99 },
+  "x1-5": { style: "instant", color: "#fbd23c", size: 106, height: 77, angle: 6 },
+  "x1-6": { style: "tape", height: 122, angle: -1.5 },
+  "x1-7": { height: 117, angle: -3 },
+  "x1-8": { style: "instant", size: 106 },
+  "x2-0": { color: "#06c640", size: 102, height: 104 },
+  "x2-2": { height: 112 },
+  "x2-4": { style: "tape", height: 104 },
+  "x2-7": { style: "tape", color: "#ffcb0f", size: 100, angle: -3.5 },
+  "x3-0": { color: "#02ca6d", size: 108, angle: 6.5 },
+  "x3-5": { color: "#fb2883" },
+  "x3-7": { width: 111, height: 103 },
+  "x4-0": { style: "tape", color: "#6b22b4" },
+  "x4-1": { size: 93, width: 113, angle: 2.5 },
+  "x4-4": { color: "#df8e01", size: 107, angle: 5 },
+  "x4-6": { height: 115 },
+  "x4-8": { style: "ink", color: "#00db9a", size: 105, angle: -3.5 },
+  "x5-1": { style: "tape", color: "#f52489", height: 133, angle: -5.5 },
+  "x5-3": { style: "tape", color: "#ffcc14", size: 103, angle: -3.5 },
+  "x5-4": { angle: -12 },
+  "x5-5": { color: "#0081fa" },
+  "x5-7": { style: "ink", color: "#37ff00", size: 105 },
+  "x6-0": { style: "tape", color: "#ffcb0f" },
+  "x6-1": { color: "#66ed2c", height: 133 },
+  "x6-3": { style: "tape" },
+  "x6-5": { height: 114 },
+  "x6-6": { style: "ink", color: "#ea3434", height: 120 },
+  "x7-0": { style: "tape", width: 68, height: 88, angle: 10 },
+  "x7-1": { height: 129 },
+  "x7-2": { style: "instant", color: "#33ffcc", width: 116, height: 118 },
+  "x7-3": { height: 151, angle: 5.5 },
+  "x7-4": { color: "#edbc07", width: 86, height: 158 },
+  "x7-5": { color: "#00b8f5" },
+  "x7-7": { width: 102, height: 97, angle: -6.5 },
+};
+
 export type ReportTeam = { name: string; members: string; award: string; comment: string };
 export type ReportState = {
   theme: "dark" | "light";
@@ -32,8 +85,20 @@ export type ReportState = {
   games: { name: string }[];
   teams: ReportTeam[];
   scores: string[][];
+  /** 포토로그 사진틀 꾸밈(틀 id 'x쪽-칸' → 테두리 · 색 · 크기 · 기울기). 2026-12-15 새 판 틀부터. */
+  frames: Record<string, ReportFrame>;
+  /** 포토로그 사진틀 캡션(틀 id → 한마디). 사진은 저장하지 않아도 캡션은 글자라 남긴다. */
+  albumCaptions: Record<string, string>;
 };
-export type ReportFill = { texts: Record<string, string>; games: { name: string }[]; teams: ReportTeam[]; scores?: string[][] };
+export type ReportFrame = Partial<{ style: string; color: string; size: number; width: number; height: number; angle: number }>;
+export type ReportFill = {
+  texts: Record<string, string>;
+  games: { name: string }[];
+  teams: ReportTeam[];
+  scores?: string[][];
+  photoPages: number;
+  frames: Record<string, ReportFrame>;
+};
 
 const cut = (v: unknown, max: number) =>
   Array.from(String(v ?? "").normalize("NFC").replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "")).slice(0, max).join("");
@@ -80,7 +145,13 @@ export function buildReportFill(input: {
   const when = reportDateText(input.date, input.time, play);
   if (when) texts.v1 = when;
   const gameNames = input.games?.length ? input.games : d?.games.length ? d.games : REPORT_DEFAULT_GAMES;
-  const fill: ReportFill = { texts, games: gameNames.map((name) => ({ name })), teams: reportTeams(input.teams, input.people) };
+  const fill: ReportFill = {
+    texts,
+    games: gameNames.map((name) => ({ name })),
+    teams: reportTeams(input.teams, input.people),
+    photoPages: REPORT_DEFAULT_PHOTO_PAGES,
+    frames: Object.fromEntries(Object.entries(REPORT_DEFAULT_FRAMES).map(([id, f]) => [id, { ...f }])),
+  };
   if (input.games?.length && input.scores?.length) fill.scores = input.scores.map((row) => [...row]);
   return fill;
 }
@@ -119,6 +190,24 @@ export function cleanReportState(raw: unknown): ReportState | null {
   const rows = Array.isArray(s.scores) ? s.scores : [];
   const scores = teams.map((_, i) => games.map((_, j) => cut(Array.isArray(rows[i]) ? (rows[i] as unknown[])[j] : "0", 12) || "0"));
   const perPage = [4, 6, 9, 12].includes(Number(s.perPage)) ? Number(s.perPage) : 9;
+  const frames: Record<string, ReportFrame> = {};
+  for (const [id, raw] of frameEntries(s.frames)) {
+    if (!raw || typeof raw !== "object") continue;
+    const r = raw as Record<string, unknown>;
+    const f: ReportFrame = {};
+    if (typeof r.style === "string" && FRAME_STYLES.includes(r.style)) f.style = r.style;
+    if (typeof r.color === "string" && /^#[0-9a-fA-F]{6}$/.test(r.color)) f.color = r.color;
+    for (const [key, min, max] of FRAME_RANGES) {
+      const n = Number(r[key]);
+      if (r[key] != null && r[key] !== "" && Number.isFinite(n)) f[key] = Math.min(max, Math.max(min, n));
+    }
+    if (Object.keys(f).length) frames[id] = f;
+  }
+  const albumCaptions: Record<string, string> = {};
+  for (const [id, v] of frameEntries(s.albumCaptions)) {
+    const text = typeof v === "string" ? cut(v, 60) : "";
+    if (text) albumCaptions[id] = text;
+  }
   const photoPages = Math.min(8, Math.max(1, Math.trunc(Number(s.photoPages) || 2)));
   return {
     theme: s.theme === "light" ? "light" : "dark",
@@ -130,5 +219,23 @@ export function cleanReportState(raw: unknown): ReportState | null {
     games,
     teams,
     scores,
+    frames,
+    albumCaptions,
   };
+}
+
+/** 틀 리포트의 사진틀 꾸밈 값 — 틀이 쓰는 값(테두리 다섯 가지 · 슬라이더 범위)만 받는다. */
+const FRAME_STYLES = ["paper", "instant", "ink", "tape", "plain"];
+const FRAME_RANGES: readonly (readonly ["size" | "width" | "height" | "angle", number, number])[] = [
+  ["size", 65, 112],
+  ["width", 20, 250],
+  ["height", 20, 250],
+  ["angle", -12, 12],
+];
+/** 'x쪽-칸' 모양(포토로그 8쪽 · 쪽당 12칸 안)의 키만, 많아야 96개. */
+function frameEntries(raw: unknown): [string, unknown][] {
+  if (!raw || typeof raw !== "object") return [];
+  return Object.entries(raw as Record<string, unknown>)
+    .filter(([id]) => /^x[0-7]-([0-9]|1[01])$/.test(id))
+    .slice(0, 96);
 }
