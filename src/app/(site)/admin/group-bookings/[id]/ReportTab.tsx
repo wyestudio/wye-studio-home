@@ -1,5 +1,6 @@
 import AdminLink from "@/components/admin/AdminLink";
 import { AdminCard, AdminNotice, adminButtonClass } from "@/components/admin/ui";
+import { CopyUrlButton } from "@/components/admin/CopyUrlButton";
 
 /**
  * 단체 상세 › 리포트 탭(관리자 개편 docs/02 11장).
@@ -8,8 +9,10 @@ import { AdminCard, AdminNotice, adminButtonClass } from "@/components/admin/ui"
  * 오래 붙잡고 고치는 일이라, 단체 상세를 그대로 둔 채 옆 탭에서 고친다.
  * ⚠️ 사진은 저장하지 않는다(얼굴이 들어간다). 글자 · 팀 · 점수 · 꾸밈만 단체별로 저장한다.
  * ⚠️ 시스템이 리포트를 보내지 않는다. 내려받은 파일을 운영자가 카카오톡으로 전달한다.
+ *
+ * 아래 「방문기 블로그 링크」 는 이 단체의 방문기 글에 거는 단체 페이지 링크다(src/lib/groupBlogLink.ts).
  */
-export function ReportTab({ id, cancelled, savedAt }: { id: string; cancelled: boolean; savedAt: string | null }) {
+export function ReportTab({ id, blogLink, cancelled, savedAt }: { id: string; blogLink: string; cancelled: boolean; savedAt: string | null }) {
   const label = savedAt ? "리포트 이어서 열기" : "리포트 생성";
   return (
     <div className="flex flex-col gap-4">
@@ -33,6 +36,15 @@ export function ReportTab({ id, cancelled, savedAt }: { id: string; cancelled: b
             {label}
           </AdminLink>
         )}
+      </AdminCard>
+
+      <AdminCard title="방문기 블로그 링크">
+        <p className="text-body-sm text-foreground">이 단체의 방문기를 네이버 블로그에 올릴 때 글에 거는 단체 예약 링크입니다. 글마다 끝자리가 달라, 이 글을 보고 문의한 단체를 가려 냅니다.</p>
+        <div className="mt-2 flex items-start gap-2">
+          <p className="min-w-0 flex-1 break-all rounded-lg bg-fill-subtle px-3 py-2 text-body-sm text-foreground">{blogLink}</p>
+          <CopyUrlButton url={blogLink} />
+        </div>
+        <p className="mt-2 text-body-sm text-muted">이 링크로 들어와 문의한 단체는 그 단체 상세 › 개요 › 접수의 「본 글」 에 이 단체 이름이 뜹니다.</p>
       </AdminCard>
 
       <AdminNotice title="사진은 저장되지 않습니다">

@@ -186,3 +186,26 @@ test("레크 결과 — 받아 거르고, 점수 방식대로 타임테이블 �
   const old = readBaroGroupResult({ runId: "r", teams: [], minigames: [], adjustments: [] });
   assert.deepEqual(old?.recreations, []);
 });
+
+test("집계표(scoreboard) — 있으면 그대로, 칸이 틀리면 그 팀 것만 빠지고 결과는 받는다", () => {
+  const sb = { recreation1: 0, recreation2: 3, minigame1: 3, minigame2: 2, escape: 138, total: 146, rank: 1 };
+  const r = cleanBaroGroupResult({
+    ...base,
+    teams: [
+      { ...base.teams[0], scoreboard: sb },
+      { ...base.teams[1], scoreboard: { ...sb, escape: -4, total: 4, rank: 2 } },
+    ],
+  });
+  assert.ok("result" in r);
+  assert.deepEqual(r.result.teams[0].scoreboard, sb);
+  assert.equal(r.result.teams[1].scoreboard?.escape, -4, "바-ㅇ탈출 칸은 음수도 받는다");
+
+  const bad = cleanBaroGroupResult({ ...base, teams: [{ ...base.teams[0], scoreboard: { ...sb, rank: 0 } }, { ...base.teams[1], scoreboard: { ...sb, total: "146" } }] });
+  assert.ok("result" in bad);
+  assert.equal(bad.result.teams[0].scoreboard, undefined);
+  assert.equal(bad.result.teams[1].scoreboard, undefined);
+
+  const old = cleanBaroGroupResult(base);
+  assert.ok("result" in old);
+  assert.ok(!("scoreboard" in old.result.teams[0]), "옛 BAR-O 는 칸 자체가 없다");
+});

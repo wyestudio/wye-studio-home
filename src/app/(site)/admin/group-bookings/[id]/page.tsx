@@ -58,6 +58,7 @@ import { BaroCard } from "./BaroCard";
 import { PresenterTab } from "@/components/admin/PresenterTab";
 import { loadPresenterContext } from "@/lib/presenterServer";
 import { ReportTab } from "./ReportTab";
+import { blogLinkOf, refCodeFromContent } from "@/lib/groupBlogLink";
 import { BaroResultTab, type BaroRun } from "./BaroResultTab";
 import { readBaroGroupResult } from "@/lib/baroGroupResult";
 import { ReviewsTab } from "./ReviewsTab";
@@ -166,6 +167,12 @@ export default async function AdminGroupBookingDetailPage({
   const required = requiredDeposit({ total: s.total, eventDate: sch.date ?? today, today, payType, company: isCompanyGroup(g.group_kind) });
   const todo = nextAction(g, today, left);
   const name = g.group_name ?? `${maskName(g.organizer_name)} 님`;
+  // 다른 단체의 방문기(블로그 글)를 보고 문의했으면 그 단체를 찾는다 — 개요 탭에서만, 글 번호가 있을 때만 읽는다.
+  // 참조 번호는 중복 불가라 많아야 한 단체다.
+  const blogCode = tab === "overview" ? refCodeFromContent(g.utm_content) : null;
+  const blogFrom = blogCode
+    ? (((await createAdminClient().from("admin_group_booking_inquiries_view").select("id, group_name").eq("ref_code", blogCode).limit(1)).data ?? []) as { id: string; group_name: string | null }[])
+    : [];
   const badge: { tone: AdminTone; label: string } = cancelled
     ? { tone: "danger", label: "취소" }
     : { tone: stage === "new" ? "warn" : stage === "contacted" ? "progress" : stage === "report" ? "idle" : "done", label: stageLabel(stage) };
@@ -505,7 +512,7 @@ export default async function AdminGroupBookingDetailPage({
       ) : tab === "baro" && baroRuns ? (
         <BaroResultTab id={id} runs={baroRuns} timetableHref={self("timetable")} />
       ) : tab === "report" ? (
-        <ReportTab id={id} cancelled={cancelled} savedAt={reportSavedAt ? formatDateTimeFull(reportSavedAt) : null} />
+        <ReportTab id={id} blogLink={blogLinkOf(g.ref_code)} cancelled={cancelled} savedAt={reportSavedAt ? formatDateTimeFull(reportSavedAt) : null} />
       ) : tab === "forms" ? (
         <MessagesTab id={id} messages={messages} links={links} santaQr={santaQr} />
       ) : tab === "money" && confirmationView ? (
@@ -655,6 +662,7 @@ export default async function AdminGroupBookingDetailPage({
             <AdminCard title="접수">
               <Info
                 rows={[
+                  ["참조 번호", g.ref_code],
                   ["접수 시각", formatDateTimeFull(g.created_at)],
                   ["경로", g.source === "manual" ? "운영자 직접 등록" : "홈페이지 단체 견적"],
                   [
@@ -663,12 +671,26 @@ export default async function AdminGroupBookingDetailPage({
                       "직접 방문"
                     ) : (
                       <span key="u" className="break-all">
-                        {[g.utm_source && `${g.utm_source}${g.utm_medium ? ` / ${g.utm_medium}` : ""}`, g.utm_campaign, g.referrer, g.landing_path]
+                        {[g.utm_source && `${g.utm_source}${g.utm_medium ? ` / ${g.utm_medium}` : ""}`, g.utm_campaign, g.utm_content, g.referrer, g.landing_path]
                           .filter(Boolean)
                           .join(" · ")}
                       </span>
                     ),
                   ],
+                  ...(blogCode
+                    ? [
+                        [
+                          "본 글",
+                          blogFrom.length > 0 ? (
+                            <Link key="b" href={withBack(`/group-bookings/${blogFrom[0].id}`, `/group-bookings/${id}`)} className="text-glow underline">
+                              {blogFrom[0].group_name ?? "이름 없는 단체"} 방문기
+                            </Link>
+                          ) : (
+                            `참조 번호 ${blogCode} 의 단체를 찾지 못했습니다`
+                          ),
+                        ] as [string, React.ReactNode],
+                      ]
+                    : []),
                 ]}
               />
             </AdminCard>
