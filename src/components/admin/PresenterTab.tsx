@@ -52,6 +52,7 @@ const pick = (s: PresenterState): PresenterSettings => ({
   bingoBgmMinutes: s.bingoBgmMinutes,
   teamFirst: s.teamFirst,
   showTeams: s.showTeams,
+  drawGender: s.drawGender,
   extraWelcome: s.extraWelcome,
   banner: s.banner,
   welcome: s.welcome,
@@ -211,6 +212,11 @@ export function PresenterTab(p: PresenterTabProps) {
             <Check label="조편성 페이지를 먼저 보여주기" checked={form.teamFirst} onChange={(v) => set("teamFirst", v)} />
             <Check label="조별 명단 페이지 보이기" checked={form.showTeams} onChange={(v) => set("showTeams", v)} />
             <Check label="환영 2페이지(추가 환영) 보이기" checked={form.extraWelcome} onChange={(v) => set("extraWelcome", v)} />
+            <Check label="현장 추첨 때 성별 고루 섞기" checked={form.drawGender} onChange={(v) => set("drawGender", v)} />
+            {/* pl-8 = 체크박스(h-5 w-5 = 20px) + gap-3(12px) — 안내 글을 체크박스 글자 줄에 맞춘다 */}
+            <p className="-mt-1 pl-8 text-body-sm text-muted">
+              {genderNote(p.state.drawPeople)} 켜 두면 한 팀에 한 성별이 쏠리지 않게 성비를 먼저 맞추고, 그 안에서 방수를 고르게 나눕니다. 진행 화면 「04 · 팀 배정」 에서도 바꿀 수 있습니다.
+            </p>
           </div>
 
           <label className="flex flex-col gap-1">
@@ -263,6 +269,20 @@ function Radios<T extends string>({ label, name, value, options, onChange, hint 
       </div>
     </div>
   );
+}
+
+/** 명단의 성별 인원 — 「남성 6명 · 여성 5명 · 성별 모름 1명.」 */
+function genderNote(people: readonly { gender?: string }[]): string {
+  const counts = new Map<string, number>();
+  let unknown = 0;
+  for (const person of people) {
+    const g = person.gender?.trim();
+    if (g) counts.set(g, (counts.get(g) ?? 0) + 1);
+    else unknown++;
+  }
+  const parts = [...counts].map(([g, n]) => `${g} ${n}명`);
+  if (unknown) parts.push(`성별 모름 ${unknown}명`);
+  return parts.length ? `${parts.join(" · ")}.` : "";
 }
 
 function Check({ label, checked, onChange }: { label: string; checked: boolean; onChange: (v: boolean) => void }) {

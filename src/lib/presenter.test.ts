@@ -232,3 +232,27 @@ test("첫인상 빙고 BGM 시간: 5 · 10 · 15 · 20분, 기본 10분(원본 V
   assert.equal(cleanPresenterState({ bingoBgmMinutes: "5" })!.bingoBgmMinutes, undefined);
   assert.equal(cleanPresenterSettings({ bingoBgmMinutes: 5 }).bingoBgmMinutes, 5);
 });
+
+test("현장 추첨 성별 고루 섞기: 기본 켬 · 저장값 · 명단 성별(2026-12-20 대표님)", () => {
+  const withGender: PresenterPerson[] = [
+    { id: uuid(1), name: "가", rooms: 3, gender: "남성" },
+    { id: uuid(2), name: "나", rooms: 0, gender: "여성" },
+    { id: uuid(3), name: "다", rooms: 9 },
+  ];
+  const on = buildPresenterState(facts({ people: withGender }), null);
+  assert.equal(on.drawGender, true);
+  assert.deepEqual(
+    on.drawPeople.map((p) => p.gender ?? null),
+    ["남성", "여성", null]
+  );
+  assert.equal(buildPresenterState(facts({ people: withGender }), { drawGender: false }).drawGender, false);
+  // 진행 화면 · 관리자 탭이 보낸 값도 남긴다.
+  const cleaned = cleanPresenterState({ drawGender: false, drawPeople: [{ id: uuid(1), name: "가", rooms: 3, gender: "남성\u0000" }, { name: "나", rooms: 1, gender: 7 }] })!;
+  assert.equal(cleaned.drawGender, false);
+  assert.deepEqual(
+    cleaned.drawPeople!.map((p) => p.gender ?? null),
+    ["남성", null]
+  );
+  assert.equal(cleanPresenterSettings({ drawGender: true }).drawGender, true);
+  assert.equal("drawGender" in cleanPresenterSettings({ drawGender: "yes" }), false);
+});

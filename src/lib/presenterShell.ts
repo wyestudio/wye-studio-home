@@ -77,11 +77,47 @@ beginObserveBgm=function(){cancel();endFade();if(athleticActive)stopAthletic(fal
 }catch(e){}}
 if(document.readyState==='loading')addEventListener('DOMContentLoaded',install);else install()})();`;
 
-/** 문서 머리에 넣을 보정 — 스타일 + 팀 배정 맞춤 스크립트 + 목격! 기억! 답안 뒤 BGM. */
+/**
+ * 4. 현장 추첨 성별 고루 섞기(2026-12-20 대표님 — 한 팀에 한 성별이 쏠리지 않게, 기본 켬 · 끌 수 있음).
+ *    원본 추첨(wyeDrawTemplate 의 drawTeams)에는 이미 성비 맞추기(genderBalance — 성비 → 방수 균형 → 일행 순으로 고른다)가 있는데
+ *    진행 화면이 켜지 않고 성별도 넘기지 않았다. 원본을 다시 분리하지 않고(자산 판 그대로) 셸이 열 때 템플릿 글자를 고친다(DRAW_GENDER_PATCHES):
+ *      ① 추첨 iframe 설정에 state.drawGender 를 싣고 ② 추첨이 그 값으로 genderBalance 를 켜고
+ *      ③ 편집 화면 「04 · 팀 배정」 의 일행 배정 방식 아래에 「성별 고루 섞기」 체크박스를 넣고
+ *      ④ 명단 칸(닉네임 | 방수 | 일행)을 고쳐도 같은 닉네임의 성별은 그대로 둔다.
+ *    고칠 글자가 원본에 꼭 한 번 있을 때만 고친다 — 새 판에서 글자가 바뀌면 조용히 예전처럼(성별 안 봄) 돈다.
+ *    성별은 drawPeople[].gender(단체 설문 · 회차 신청서, presenterServer.ts)이고 화면에는 찍지 않는다(편집 화면에 인원 수만).
+ */
+export const DRAW_GENDER_PATCHES: readonly (readonly [string, string])[] = [
+  ["result:state.drawResult,token:drawToken}", "result:state.drawResult,token:drawToken,genderBalance:state.drawGender!==false}"],
+  [
+    "drawTeams(PARTICIPANTS, draw.seats.length, draw.policy, biggestSeatIndex(draw.seats))",
+    "drawTeams(PARTICIPANTS, draw.seats.length, draw.policy, biggestSeatIndex(draw.seats), { genderBalance: CONFIG.genderBalance === true })",
+  ],
+  [
+    '<option value="keep">일행 최대한 유지</option></select>',
+    '<option value="keep">일행 최대한 유지</option></select><label><input type="checkbox" id="drawGender"> 성별 고루 섞기</label><p id="drawGenderInfo" class="hint"></p>',
+  ],
+  ["let p={name,group};", "let p={name,group},wyeOld=(state.drawPeople||[]).find(x=>x&&x.name===name);if(wyeOld&&wyeOld.gender)p.gender=wyeOld.gender;"],
+];
+
+/** 4 의 체크박스를 상태와 잇는다 — 원본 전역(state · drawStatus · invalidateDraw)을 감싸 쓴다. 없으면 아무것도 안 한다. */
+const DRAW_GENDER = String.raw`(function(){if(window.__wyeDrawGender)return;window.__wyeDrawGender=1;
+function install(){try{var cb=document.getElementById('drawGender');if(!cb||typeof state!=='object'||!state||typeof drawStatus!=='function'||typeof invalidateDraw!=='function')return;
+var info=document.getElementById('drawGenderInfo');
+function show(){cb.checked=state.drawGender!==false;if(!info)return;var c={},u=0;(state.drawPeople||[]).forEach(function(p){var g=p&&typeof p.gender==='string'?p.gender.trim():'';if(g)c[g]=(c[g]||0)+1;else u++});
+var parts=Object.keys(c).map(function(k){return k+' '+c[k]+'명'});if(u)parts.push('성별 모름 '+u+'명');
+info.textContent=(parts.length?parts.join(' · '):'명단 없음')+(cb.checked?' — 팀마다 성비를 먼저 맞추고, 그 안에서 방수를 고르게 나눕니다.':' — 성별은 보지 않고 방수만 고르게 나눕니다.')}
+var od=drawStatus;drawStatus=function(){var r=od.apply(this,arguments);show();return r};
+cb.addEventListener('change',function(){if(state.drawResult&&!confirm('추첨 결과를 지우고 다시 추첨하게 됩니다. 바꿀까요?')){cb.checked=state.drawGender!==false;return}state.drawGender=cb.checked;invalidateDraw()});
+show()}catch(e){}}
+if(document.readyState==='loading')addEventListener('DOMContentLoaded',install);else install()})();`;
+
+/** 문서 머리에 넣을 보정 — 스타일 + 팀 배정 맞춤 스크립트 + 목격! 기억! 답안 뒤 BGM + 성별 고루 섞기 체크박스. */
 export const PRESENTER_FIX_HTML =
   "<style>html:has(body.wyeAudience),body.wyeAudience,html:has(.present.active),html:has(.present.active) body{overflow:hidden!important}</style>" +
   "<script>" + SCREEN_FIX.replace("__FIT__", () => JSON.stringify(DRAW_FIT).replace(/</g, "\\u003c")) + "<\/script>" +
-  "<script>" + MEMORY_BGM.replace("__WAIT__", String(MEMORY_AFTER_MS)).replace("__FADE__", String(MEMORY_FADE_MS)) + "<\/script>";
+  "<script>" + MEMORY_BGM.replace("__WAIT__", String(MEMORY_AFTER_MS)).replace("__FADE__", String(MEMORY_FADE_MS)) + "<\/script>" +
+  "<script>" + DRAW_GENDER + "<\/script>";
 
 const LOADER = String.raw`(function () {
   var CFG = __CFG__;
@@ -121,7 +157,9 @@ const LOADER = String.raw`(function () {
     await Promise.all(workers);
     var template = await templateP;
     el.msg.textContent = "진행 화면을 여는 중…";
-    var html = template
+    var html = template;
+    CFG.patches.forEach(function (p) { if (html.split(p[0]).length === 2) html = html.replace(p[0], function () { return p[1]; }); });
+    html = html
       .replace(/__WYE_ASSET_(\d+)__/g, function (m, id) { return urls[id] || m; })
       .replace("__WYE_SESSION__", function () { return CFG.sessionJson; })
       .replace("<head>", function () { return "<head><script>window.WYE_BOOT=" + CFG.bootJson + ";<\/script>" + CFG.fixHtml; });
@@ -144,6 +182,7 @@ export function renderPresenterShell(input: { title: string; state: PresenterSta
     sessionJson: jsonForScript(input.state),
     bootJson: jsonForScript(input.boot),
     fixHtml: PRESENTER_FIX_HTML,
+    patches: DRAW_GENDER_PATCHES,
   };
   const title = input.title.replace(/[<&>]/g, (c) => ({ "<": "&lt;", "&": "&amp;", ">": "&gt;" })[c] as string);
   return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>WYE · 진행 화면 · ${title}</title>
