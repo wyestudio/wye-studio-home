@@ -48,7 +48,7 @@ import { loadScriptBlocks, loadScriptRuns } from "@/lib/groupScriptServer";
 import { loadMergedTimetable } from "@/lib/groupScriptView";
 import { TEAM_MAX, TEAM_NAME_MAX, TEAM_SLOGAN_MAX, isNametagMode, nametagColor, type Team } from "@/lib/groupTeams";
 import { loadNametagMode, loadTeamPeople } from "@/lib/groupPeople";
-import { REPORT_FILE, buildReportFill, cleanReportState, reportTeams, type ReportFill, type ReportState, type ReportTeam } from "@/lib/groupReport";
+import { REPORT_FILE, buildReportFill, cleanReportState, reportBoardFromBaro, reportTeams, type ReportFill, type ReportState, type ReportTeam } from "@/lib/groupReport";
 import { loadSavedTeams } from "@/lib/groupPeople";
 import { reconcileTeams, suggestTeams, teamCountFor } from "@/lib/groupTeams";
 import { REPORT_DEFAULTS_KEY, cleanReportDefaults } from "@/lib/groupToolRules";
@@ -1636,13 +1636,15 @@ export type ReportOpen = {
 export async function openReport(input: { id: string }): Promise<ReportOpen | { error: string }> {
   try {
     const { supabase, group } = await open(input.id);
-    const [signed, people, savedTeams, savedRes, defaultsRow, catalog] = await Promise.all([
+    const [signed, people, savedTeams, savedRes, defaultsRow, catalog, baroRow] = await Promise.all([
       supabase.storage.from(NAMETAG_BUCKET).createSignedUrl(REPORT_FILE, 300),
       loadTeamPeople(input.id),
       loadSavedTeams(input.id),
       supabase.from("group_reports").select("state").eq("inquiry_id", input.id).maybeSingle(),
       supabase.from("site_settings").select("value").eq("key", REPORT_DEFAULTS_KEY).maybeSingle(),
       loadActivityCatalog(true),
+      // 가장 늦게 끝낸 BAR-O 회차 — 집계표가 있으면 점수표를 그것으로 채운다(reportBoardFromBaro)
+      supabase.from("group_baro_results").select("payload").eq("inquiry_id", input.id).order("sealed_at", { ascending: false }).limit(1).maybeSingle(),
     ]);
     const defaultsRes = cleanReportDefaults((defaultsRow.data as { value?: unknown } | null)?.value);
     if (signed.error || !signed.data?.signedUrl) {
@@ -1655,8 +1657,11 @@ export async function openReport(input: { id: string }): Promise<ReportOpen | { 
     const title = group.display_name ?? group.group_name ?? "";
     // 타임테이블 탭에서 고른 레크 · 미니게임 → 리포트 게임 열과 점수표(2026-11-30 대표님). 안 골랐으면 기본 게임.
     const activities = await loadActivities(input.id, catalog, Math.max(teams.length, 1));
-    const games = reportGamesOf(activities, catalog);
-    const scores = teams.length ? reportScoresOf(activities, catalog, teams.length) : null;
+    // BAR-O 집계표가 있으면 그 값 그대로(다시 더하지 않는다 · 순위도 BAR-O 것), 없으면 타임테이블 점수(2026-12-20 BAR-O 요청).
+    const baroResult = baroRow.data ? readBaroGroupResult((baroRow.data as { payload: unknown }).payload) : null;
+    const board = baroResult ? reportBoardFromBaro(baroResult, teams.length) : null;
+    const games = board?.games ?? reportGamesOf(activities, catalog);
+    const scores = board?.scores ?? (teams.length ? reportScoresOf(activities, catalog, teams.length) : null);
     return {
       url: signed.data.signedUrl,
       docId: `wye-${input.id}`,
@@ -1673,6 +1678,7 @@ export async function openReport(input: { id: string }): Promise<ReportOpen | { 
         defaults: "value" in defaultsRes ? defaultsRes.value : undefined,
         games,
         scores,
+        baro: board?.baro ?? null,
       }),
       teamsNow: reportTeams(teams, people),
       teamsSaved: !!savedTeams,

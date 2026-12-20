@@ -19,6 +19,9 @@ import { rankingFromScores, type ActivityResult, type ScoreMode } from "@/lib/gr
  *                                       slot 은 /api/baro-sessions 단체 상세 recreations 의 slot. 여기 보낸 지급은 adjustments 에 다시 싣지 않는다
  *     adjustments: [{ seat: "A", amount: 10, note: "보너스" }]     관리자 보너스 · 시작 포인트
  *   }
+ *   teams[].scoreboard(2026-12-20 부터, 없을 수 있다): { recreation1, recreation2, minigame1, minigame2, escape, total, rank }
+ *     BAR-O 집계표 그대로다 — total 은 팀 최종 포인트, escape 는 total 에서 레크 · 미니게임을 뺀 나머지(힌트 · 보너스 · 조정 포함,
+ *     음수일 수 있다), rank 는 1..N 동점 없음(포인트 → 먼저 도달한 팀). 리포트 점수표는 이 값을 다시 계산하지 않고 그대로 쓴다.
  *
  * ⚠️ 닉네임 말고 개인정보는 받지 않는다 — members 에 출생년도 등이 실려 와도 닉네임만 남긴다.
  * ⚠️ 상점 구매는 BAR-O 가 기록하지 않는다(현장에서 물건으로 바꿔 준다). 칸을 두지 않는다.
@@ -27,6 +30,7 @@ import { rankingFromScores, type ActivityResult, type ScoreMode } from "@/lib/gr
 export const BARO_RESULT_TEAMS_MAX = 12;
 export const BARO_RESULT_BODY_MAX = 100_000;
 
+export type BaroScoreboard = { recreation1: number; recreation2: number; minigame1: number; minigame2: number; escape: number; total: number; rank: number };
 export type BaroResultTeam = {
   seat: string;
   name: string;
@@ -43,6 +47,8 @@ export type BaroResultTeam = {
   solvedOrder?: BaroSolvedEvent[];
   hintLog?: BaroTimedEvent[];
   answerLog?: BaroTimedEvent[];
+  /** BAR-O 집계표 한 줄 — 2026-12-20 부터 받는다. 그 전 기록 · 옛 BAR-O 는 없다. */
+  scoreboard?: BaroScoreboard;
 };
 /** at = epoch ms. 모르면 null(2026-11-12 이전 회차의 힌트 · 정답 보기). */
 export type BaroTimedEvent = { number: number; at: number | null };
@@ -120,6 +126,25 @@ function teamTimings(t: Record<string, unknown>) {
   };
 }
 
+/** 집계표 한 줄. 칸 하나라도 정수가 아니면 통째로 버린다(결과 전체를 4xx 로 돌려보내지 않는다). */
+export function cleanScoreboard(v: unknown): BaroScoreboard | null {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+  const o = v as Record<string, unknown>;
+  const n = (k: string, min: number) => {
+    const x = int(o[k]);
+    return x != null && x >= min && x <= 99_999 ? x : null;
+  };
+  const recreation1 = n("recreation1", -99_999);
+  const recreation2 = n("recreation2", -99_999);
+  const minigame1 = n("minigame1", -99_999);
+  const minigame2 = n("minigame2", -99_999);
+  const escape = n("escape", -99_999);
+  const total = n("total", -99_999);
+  const rank = n("rank", 1);
+  if ([recreation1, recreation2, minigame1, minigame2, escape, total, rank].some((x) => x == null)) return null;
+  return { recreation1: recreation1!, recreation2: recreation2!, minigame1: minigame1!, minigame2: minigame2!, escape: escape!, total: total!, rank: rank! };
+}
+
 /** 받은 값을 걸러 저장할 모양으로. 꼭 있어야 할 것이 틀리면 오류 문구. */
 export function cleanBaroGroupResult(raw: unknown): { result: BaroGroupResult } | { error: string } {
   const b = obj(raw);
@@ -143,6 +168,7 @@ export function cleanBaroGroupResult(raw: unknown): { result: BaroGroupResult } 
     if (teams.some((x) => x.seat === seat)) return { error: `같은 자리(${seat})가 두 번 있습니다.` };
     const remaining = int(t.remainingSec);
     const rank = int(t.rank);
+    const scoreboard = cleanScoreboard(t.scoreboard);
     teams.push({
       seat,
       name: text(t.name, 30) || seat,
@@ -157,6 +183,7 @@ export function cleanBaroGroupResult(raw: unknown): { result: BaroGroupResult } 
       escaped: t.escaped === true,
       remainingSec: remaining != null && remaining >= 0 ? remaining : null,
       ...teamTimings(t),
+      ...(scoreboard ? { scoreboard } : {}),
     });
   }
   const seats = new Set(teams.map((t) => t.seat));

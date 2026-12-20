@@ -103,3 +103,46 @@ test("저장할 상태 정리 — 포토로그 사진틀 꾸밈 · 캡션(새 �
   assert.deepEqual(old?.frames, {});
   assert.deepEqual(old?.albumCaptions, {});
 });
+
+test("BAR-O 집계표 → 리포트 점수표 — 다시 더하지 않고, 순위는 BAR-O 것", async () => {
+  const { reportBoardFromBaro } = await import("@/lib/groupReport");
+  const row = (r1: number, r2: number, m1: number, m2: number, e: number, total: number, rank: number) => ({ recreation1: r1, recreation2: r2, minigame1: m1, minigame2: m2, escape: e, total, rank });
+  // 방빼미(2026-12-19) 미리보기 값 — A 와 D 가 138 동점, A 가 먼저 도달
+  const seats = [
+    ["A", row(0, 1, 2, 0, 135, 138, 3)],
+    ["B", row(0, 10, 1, 1, 131, 143, 2)],
+    ["C", row(5, 3, 0, 1, 105, 114, 6)],
+    ["D", row(0, 5, 6, 3, 124, 138, 4)],
+    ["E", row(0, 3, 2, 6, 92, 103, 7)],
+    ["F", row(0, 10, 1, 2, 118, 131, 5)],
+    ["G", row(0, 3, 3, 2, 138, 146, 1)],
+  ] as const;
+  // 자리 순서를 섞어 보내도 A = 1팀
+  const teams = [...seats].reverse().map(([seat, scoreboard]) => ({ seat, scoreboard }));
+  const result = {
+    teams,
+    minigames: [{ name: "방탈출 테마 초성 퀴즈" }, { name: "소리 퀴즈" }],
+    recreations: [{ slot: 2, name: "스톱! 앤 고!", teams: [] }],
+  } as unknown as Parameters<typeof reportBoardFromBaro>[0];
+  const b = reportBoardFromBaro(result, 7);
+  assert.ok(b);
+  assert.deepEqual(b.games, ["레크레이션 1", "스톱! 앤 고!", "방탈출 테마 초성 퀴즈", "소리 퀴즈", "바-ㅇ탈출"]);
+  assert.deepEqual(b.scores[0], ["0", "1", "2", "0", "135"]);
+  assert.deepEqual(b.baro.ranks, [3, 2, 6, 4, 7, 5, 1]);
+  b.scores.forEach((r, i) => assert.equal(r.reduce((a, v) => a + Number(v), 0), b.baro.totals[i], "가로 합 = BAR-O 총점"));
+
+  assert.equal(reportBoardFromBaro(result, 6), null, "팀 수가 다르면 예전 방식");
+  const noBoard = { ...result, teams: teams.map((t, i) => (i === 0 ? { seat: t.seat } : t)) } as typeof result;
+  assert.equal(reportBoardFromBaro(noBoard, 7), null, "집계표 없는 팀이 있으면 예전 방식");
+
+  const fill = buildReportFill({ title: "t", date: null, time: null, headcount: 20, icebreaking: true, teams: [], people: [], games: b.games, scores: b.scores, baro: b.baro });
+  assert.deepEqual(fill.baro?.ranks, [3, 2, 6, 4, 7, 5, 1]);
+});
+
+test("저장할 상태 — BAR-O 순위는 1..N 을 한 번씩 쓸 때만 남는다", () => {
+  const base = { games: [{ name: "g" }], teams: [{ name: "a" }, { name: "b" }], scores: [["1"], ["1"]] };
+  assert.deepEqual(cleanReportState({ ...base, baro: { ranks: [2, 1], totals: [1, 1] } })?.baro, { ranks: [2, 1], totals: [1, 1] });
+  assert.equal(cleanReportState({ ...base, baro: { ranks: [1, 1], totals: [1, 1] } })?.baro, undefined, "공동 순위는 받지 않는다");
+  assert.equal(cleanReportState({ ...base, baro: { ranks: [1, 2, 3], totals: [1, 1, 1] } })?.baro, undefined, "팀 수가 다르면 뺀다");
+  assert.equal(cleanReportState(base)?.baro, undefined);
+});

@@ -7,6 +7,7 @@
  */
 import { BASE_MINUTES, OPTION, addMinutes } from "@/lib/groupPricing";
 import { teamLabel, type Team, type TeamPerson } from "@/lib/groupTeams";
+import { seatIndex, type BaroGroupResult } from "@/lib/baroGroupResult";
 
 export const REPORT_FILE = "play-report.html";
 
@@ -89,16 +90,60 @@ export type ReportState = {
   frames: Record<string, ReportFrame>;
   /** 포토로그 사진틀 캡션(틀 id → 한마디). 사진은 저장하지 않아도 캡션은 글자라 남긴다. */
   albumCaptions: Record<string, string>;
+  /** BAR-O 집계표의 순위 · 총점(팀 순서대로). 점수표 합이 totals 와 같을 때만 리포트가 이 순위를 쓴다(아래 ReportBaro). */
+  baro?: ReportBaro;
 };
+/**
+ * BAR-O 가 매긴 순위(1..N, 동점 없음)와 그때의 총점. 리포트 틀은 TOTAL 이 이 총점과 그대로일 때 이 순위로 줄을 세우고 등수를 쓴다.
+ * 리포트에서 점수를 고쳐 총점이 달라지면 예전처럼 점수로 다시 매긴다(scripts/admin-tools/patch-play-report.mjs 4단계).
+ */
+export type ReportBaro = { ranks: number[]; totals: number[] };
 export type ReportFrame = Partial<{ style: string; color: string; size: number; width: number; height: number; angle: number }>;
 export type ReportFill = {
   texts: Record<string, string>;
   games: { name: string }[];
   teams: ReportTeam[];
   scores?: string[][];
+  baro?: ReportBaro;
   photoPages: number;
   frames: Record<string, ReportFrame>;
 };
+
+/** BAR-O 집계표가 있을 때 리포트 점수표 열 — 레크 1 · 레크 2 · 미니게임 1 · 미니게임 2 · 바-ㅇ탈출. */
+export const REPORT_BARO_FALLBACK_GAMES = ["레크레이션 1", "레크레이션 2", "미니게임 1", "미니게임 2", "바-ㅇ탈출"] as const;
+
+/**
+ * BAR-O 결과 → 리포트 점수표(게임 열 · 팀 × 점수 · 순위). 2026-12-20 BAR-O 요청.
+ * 집계표(scoreboard)를 **다시 계산하지 않고** 그대로 옮긴다 — 바-ㅇ탈출 칸에 힌트 · 보너스 · 조정이 모여 가로 합이 BAR-O 총점과 같다.
+ * 팀 순서는 자리 순서(A = 1팀)로 홈페이지 팀 편성과 맞춘다. 팀 수가 다르거나, 집계표가 없는 팀이 있거나, 자리를 모르면 null
+ * — 그때는 예전처럼 타임테이블 점수로 채운다(옛 BAR-O · 2026-12-20 전 기록).
+ */
+export function reportBoardFromBaro(
+  result: Pick<BaroGroupResult, "teams" | "minigames" | "recreations">,
+  teamCount: number
+): { games: string[]; scores: string[][]; baro: ReportBaro } | null {
+  if (teamCount < 1 || result.teams.length !== teamCount) return null;
+  const rows: (NonNullable<BaroGroupResult["teams"][number]["scoreboard"]> | undefined)[] = Array.from({ length: teamCount });
+  for (const t of result.teams) {
+    const i = seatIndex(t.seat);
+    if (i == null || i >= teamCount || rows[i] || !t.scoreboard) return null;
+    rows[i] = t.scoreboard;
+  }
+  const board = rows as NonNullable<(typeof rows)[number]>[];
+  const rec = (slot: number) => result.recreations.find((r) => r.slot === slot)?.name;
+  const games = [
+    rec(1) ?? REPORT_BARO_FALLBACK_GAMES[0],
+    rec(2) ?? REPORT_BARO_FALLBACK_GAMES[1],
+    result.minigames[0]?.name ?? REPORT_BARO_FALLBACK_GAMES[2],
+    result.minigames[1]?.name ?? REPORT_BARO_FALLBACK_GAMES[3],
+    REPORT_BARO_FALLBACK_GAMES[4],
+  ];
+  return {
+    games,
+    scores: board.map((b) => [b.recreation1, b.recreation2, b.minigame1, b.minigame2, b.escape].map(String)),
+    baro: { ranks: board.map((b) => b.rank), totals: board.map((b) => b.total) },
+  };
+}
 
 const cut = (v: unknown, max: number) =>
   Array.from(String(v ?? "").normalize("NFC").replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "")).slice(0, max).join("");
@@ -129,6 +174,8 @@ export function buildReportFill(input: {
   games?: readonly string[] | null;
   /** 고른 게임의 팀별 점수(팀 × 게임). 처음 열 때만 채운다 — 저장된 리포트가 있으면 그쪽이 이긴다. */
   scores?: readonly (readonly string[])[] | null;
+  /** BAR-O 순위 · 총점(reportBoardFromBaro). games · scores 와 같이 온다. */
+  baro?: ReportBaro | null;
 }): ReportFill {
   const d = input.defaults;
   const play = BASE_MINUTES - (input.icebreaking ? 0 : OPTION.icebreaking.minutes);
@@ -152,7 +199,10 @@ export function buildReportFill(input: {
     photoPages: REPORT_DEFAULT_PHOTO_PAGES,
     frames: Object.fromEntries(Object.entries(REPORT_DEFAULT_FRAMES).map(([id, f]) => [id, { ...f }])),
   };
-  if (input.games?.length && input.scores?.length) fill.scores = input.scores.map((row) => [...row]);
+  if (input.games?.length && input.scores?.length) {
+    fill.scores = input.scores.map((row) => [...row]);
+    if (input.baro && input.baro.ranks.length === input.scores.length) fill.baro = { ranks: [...input.baro.ranks], totals: [...input.baro.totals] };
+  }
   return fill;
 }
 
@@ -221,7 +271,20 @@ export function cleanReportState(raw: unknown): ReportState | null {
     scores,
     frames,
     albumCaptions,
+    ...(cleanReportBaro(s.baro, teams.length) ?? {}),
   };
+}
+
+/** 저장할 BAR-O 순위 · 총점 — 팀 수와 맞고 순위가 1..N 을 한 번씩 쓸 때만. 아니면 빼고 저장한다(리포트가 점수로 매긴다). */
+function cleanReportBaro(raw: unknown, teamCount: number): { baro: ReportBaro } | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Record<string, unknown>;
+  if (!Array.isArray(r.ranks) || !Array.isArray(r.totals) || r.ranks.length !== teamCount || r.totals.length !== teamCount) return null;
+  const ranks = r.ranks.map(Number);
+  const totals = r.totals.map(Number);
+  if (!totals.every((n) => Number.isFinite(n) && Math.abs(n) < 1e6)) return null;
+  if ([...ranks].sort((a, b) => a - b).some((n, i) => n !== i + 1)) return null;
+  return { baro: { ranks, totals } };
 }
 
 /** 틀 리포트의 사진틀 꾸밈 값 — 틀이 쓰는 값(테두리 다섯 가지 · 슬라이더 범위)만 받는다. */
