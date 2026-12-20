@@ -20,10 +20,10 @@ import { DEFAULT_DUE, dueAtOf, isChecklistPhase, isDueKind, type ChecklistPhase,
 /** 뷰(admin_group_booking_inquiries_view)에서 읽는 칸 — contact 는 일부러 뺐다. */
 export const GROUP_COLUMNS =
   "id, created_at, updated_at, headcount, contact_method, preferred_date, preferred_time, group_kind, group_kind_note, note, " +
-  "utm_source, utm_medium, utm_campaign, referrer, landing_path, status, admin_memo, organizer_name, group_name, options, " +
+  "utm_source, utm_medium, utm_campaign, utm_content, referrer, landing_path, status, admin_memo, organizer_name, group_name, options, " +
   "unit_price, estimate_total, team_style, repeat_player, occasion, stage, event_date, event_time, event_minutes, " +
   "is_student_group, student_count, pay_type, deposit_amount, deposit_paid_at, balance_paid_at, deposit_returned_at, " +
-  "cancelled_at, cancel_reason, refund_amount, display_name, welcome_text, source, messages_copied";
+  "cancelled_at, cancel_reason, refund_amount, display_name, welcome_text, source, messages_copied, ref_code";
 
 export type GroupRow = GroupCore & {
   id: string;
@@ -37,6 +37,9 @@ export type GroupRow = GroupCore & {
   utm_source: string | null;
   utm_medium: string | null;
   utm_campaign: string | null;
+  utm_content: string | null;
+  /** 참조 번호(8자리) — 방문기 링크 등 밖에서 단체를 가리킬 때 쓴다(groupBlogLink.ts) */
+  ref_code: string;
   referrer: string | null;
   landing_path: string | null;
   status: string;
