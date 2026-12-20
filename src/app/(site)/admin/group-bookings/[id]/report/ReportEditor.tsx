@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import AdminLink from "@/components/admin/AdminLink";
 import { adminButtonClass } from "@/components/admin/ui";
-import { openReport, saveReportState, type ReportOpen } from "../../groupActions";
+import { openReport, saveReportKeywords, saveReportState, type ReportOpen } from "../../groupActions";
+import { prepareReportHtml } from "@/lib/reportAwards";
 
 /**
  * 플레이 리포트 편집 화면(새 탭) — 단체 상세 › 리포트 탭에서 연다(관리자 개편 docs/02 11장).
@@ -40,7 +41,7 @@ export function ReportEditor({ id, backHref }: { id: string; backHref: string })
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
       if (!frame.current || event.source !== frame.current.contentWindow) return;
-      const msg = event.data as { type?: string; teams?: number; state?: unknown } | null;
+      const msg = event.data as { type?: string; teams?: number; state?: unknown; added?: unknown; removed?: unknown } | null;
       if (!msg || typeof msg !== "object") return;
       if (msg.type === "wye-report-ready" && data.current) {
         send({ type: "wye-report-fill", docId: data.current.docId, saved: data.current.saved, fill: data.current.fill });
@@ -48,6 +49,12 @@ export function ReportEditor({ id, backHref }: { id: string; backHref: string })
       if (msg.type === "wye-report-loaded") {
         setPhase("ready");
         setStatus(`${Number(msg.teams) || 0}팀으로 채웠습니다.`);
+      }
+      // 상 이름 키워드 — 리포트의 [HTML 저장] · [PDF / 인쇄] 때 바뀐 게 있으면 온다(reportAwards). 공통 목록에 한 번 저장.
+      if (msg.type === "wye-report-keywords" && data.current) {
+        void saveReportKeywords({ id, added: msg.added, removed: msg.removed }).then((res) =>
+          setNote("error" in res ? { ok: false, text: `키워드를 저장하지 못했습니다 — ${res.error}` } : { ok: true, text: res.message ?? "키워드를 저장했습니다." })
+        );
       }
       if (msg.type === "wye-report-state") {
         const list = waiters.current;
@@ -57,7 +64,7 @@ export function ReportEditor({ id, backHref }: { id: string; backHref: string })
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, []);
+  }, [id]);
 
   // 처음 한 번만 연다(개발 모드에서 효과가 두 번 돌아도 한 번).
   useEffect(() => {
@@ -76,7 +83,8 @@ export function ReportEditor({ id, backHref }: { id: string; backHref: string })
       try {
         const file = await fetch(res.url, { cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer" });
         if (!file.ok) throw new Error(`틀 파일을 받지 못했습니다(${file.status}).`);
-        setSrc(URL.createObjectURL(new Blob([await file.blob()], { type: "text/html" })));
+        // 팀 번호 A~G · 상 이름 고르기 창 · 키워드 목록을 넣어서 연다(틀 파일은 그대로 — reportAwards).
+        setSrc(URL.createObjectURL(new Blob([prepareReportHtml(await file.text(), res.keywords)], { type: "text/html" })));
       } catch (err) {
         setPhase("error");
         setStatus(err instanceof Error ? err.message : "리포트 틀을 받지 못했습니다.");
