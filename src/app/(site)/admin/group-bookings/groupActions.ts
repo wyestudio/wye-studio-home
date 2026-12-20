@@ -54,6 +54,7 @@ import { REPORT_FILE, buildReportFill, cleanReportState, reportBoardFromBaro, re
 import { loadSavedTeams } from "@/lib/groupPeople";
 import { reconcileTeams, suggestTeams, teamCountFor, teamLabel } from "@/lib/groupTeams";
 import { REPORT_DEFAULTS_KEY, cleanReportDefaults } from "@/lib/groupToolRules";
+import { REPORT_AWARDS_KEY, awardLibraryOf, mergeAwardKeywords, type AwardKeyword } from "@/lib/reportAwards";
 import { NAMETAG_BUCKET, NAMETAG_FILE, cleanNametagState, nametagRoster, type NametagOpen, type NametagState } from "@/lib/groupNametag";
 import { charCount, cleanLine } from "@/lib/textClean";
 import { syncGroupTotal } from "@/lib/financeGroup";
@@ -1625,6 +1626,8 @@ export type ReportOpen = {
   group: string;
   /** 저장해 둔 내용(글자 · 팀 · 점수). 없으면 null — fill 로 새로 채운다. */
   saved: ReportState | null;
+  /** TEAM RECORDS 상 이름 키워드(모든 단체 공통) — 틀을 열 때 고르기 창과 함께 넣는다(reportAwards). */
+  keywords: AwardKeyword[];
   fill: ReportFill;
   /** 지금의 팀 편성 — 「팀 편성 다시 가져오기」 에 쓴다. */
   teamsNow: ReportTeam[];
@@ -1639,7 +1642,7 @@ export type ReportOpen = {
 export async function openReport(input: { id: string }): Promise<ReportOpen | { error: string }> {
   try {
     const { supabase, group } = await open(input.id);
-    const [signed, people, savedTeams, savedRes, defaultsRow, catalog, baroRow] = await Promise.all([
+    const [signed, people, savedTeams, savedRes, defaultsRow, catalog, baroRow, awardsRow] = await Promise.all([
       supabase.storage.from(NAMETAG_BUCKET).createSignedUrl(REPORT_FILE, 300),
       loadTeamPeople(input.id),
       loadSavedTeams(input.id),
@@ -1648,6 +1651,7 @@ export async function openReport(input: { id: string }): Promise<ReportOpen | { 
       loadActivityCatalog(true),
       // 가장 늦게 끝낸 BAR-O 회차 — 집계표가 있으면 점수표를 그것으로 채운다(reportBoardFromBaro)
       supabase.from("group_baro_results").select("payload").eq("inquiry_id", input.id).order("sealed_at", { ascending: false }).limit(1).maybeSingle(),
+      supabase.from("site_settings").select("value").eq("key", REPORT_AWARDS_KEY).maybeSingle(),
     ]);
     const defaultsRes = cleanReportDefaults((defaultsRow.data as { value?: unknown } | null)?.value);
     if (signed.error || !signed.data?.signedUrl) {
@@ -1670,6 +1674,7 @@ export async function openReport(input: { id: string }): Promise<ReportOpen | { 
       docId: `wye-${input.id}`,
       group: title || "단체 모임",
       saved: cleanReportState((savedRes.data as { state?: unknown } | null)?.state),
+      keywords: awardLibraryOf((awardsRow.data as { value?: unknown } | null)?.value),
       fill: buildReportFill({
         title,
         date: sch.date,
@@ -1705,6 +1710,36 @@ export async function saveReportState(input: { id: string; state: unknown }): Pr
     return { success: true, message: "글자 · 팀 · 점수를 저장했습니다. 사진은 저장되지 않습니다." };
   } catch (err) {
     return toActionError(err, "저장에 실패했습니다.");
+  }
+}
+
+/**
+ * 리포트에서 새로 넣거나 지운 상 이름 키워드를 공통 목록에 반영한다(2026-12-20 대표님).
+ * 리포트의 [HTML 저장] · [PDF / 인쇄] 때, 바뀐 게 있을 때만 불린다. 지금 목록에 더하고 빼기만 해서 동시에 저장해도 서로 덮지 않는다.
+ */
+export async function saveReportKeywords(input: { id: string; added: unknown; removed: unknown }): Promise<ActionResult> {
+  try {
+    const { supabase } = await openLite(input.id);
+    const row = await supabase.from("site_settings").select("value").eq("key", REPORT_AWARDS_KEY).maybeSingle();
+    if (row.error) return { error: row.error.message };
+    const merged = mergeAwardKeywords(awardLibraryOf((row.data as { value?: unknown } | null)?.value), input.added, input.removed);
+    if ("error" in merged) return merged;
+    if (!merged.changed) return { success: true, message: "바뀐 키워드가 없습니다." };
+    const { error } = await supabase.from("site_settings").upsert(
+      {
+        key: REPORT_AWARDS_KEY,
+        value: merged.list,
+        description: "단체 플레이 리포트 TEAM RECORDS 상 이름 키워드(카테고리별)",
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "key" }
+    );
+    if (error) return { error: error.message };
+    const added = Array.isArray(input.added) ? input.added.length : 0;
+    const removed = Array.isArray(input.removed) ? input.removed.length : 0;
+    return { success: true, message: `상 이름 키워드를 저장했습니다${added ? ` — 새 키워드 ${added}개` : ""}${removed ? ` · 지운 키워드 ${removed}개` : ""}.` };
+  } catch (err) {
+    return toActionError(err, "키워드를 저장하지 못했습니다.");
   }
 }
 
