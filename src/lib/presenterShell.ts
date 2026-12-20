@@ -127,6 +127,15 @@ export const TEAM_LETTER_PATCHES: readonly (readonly [string, string, number])[]
   ["gameFrame?.contentWindow?.WYEStopControl?.names(state.stopTeamNames);", "gameFrame?.contentWindow?.WYEStopControl?.names(wyeStopLabels(state.stopTeamNames));", 1],
 ];
 
+/**
+ * 8. 처음 열 때 뜨던 「팀 배정 · 회차 설정」 창을 띄우지 않는다(2026-12-20 대표님 — 어차피 관리자에서 가져온다:
+ *    미리 배정은 팀 편성 탭에서, 현장 추첨은 현장에서 추첨한다). 원본은 팀이 「설정됨」 이 아니고 현장 추첨도 아니면 열자마자 창을 열었다.
+ *    관리자가 연 진행 화면(WYE_BOOT 이 있음)에서만 막는다 — 왼쪽 「팀 배정」 칸의 단추로 직접 여는 것은 그대로다.
+ */
+export const TEAM_SETUP_PATCHES: readonly (readonly [string, string, number])[] = [
+  ["else if(!state.teamConfigured&&!state.onsiteDraw){openTeamSetup()}", "else if(!state.teamConfigured&&!state.onsiteDraw&&!window.WYE_BOOT){openTeamSetup()}", 1],
+];
+
 /** 6 의 이름 붙이기 — groupTeams.letterLabel 과 같은 규칙. 중계 창(WYE_AUDIENCE)은 그대로 돌려준다. */
 const STOP_LABELS = String.raw`window.wyeStopLabels=function(list){list=Array.isArray(list)?list:[];if(window.WYE_AUDIENCE)return list;
 return list.map(function(v,i){var s=String(v==null?'':v).trim(),l=String.fromCharCode(65+i)+'팀';if(!s)return s;if(s===l||s===l.charAt(0))return l;if(s.slice(-(l.length+2))==='('+l+')')return s;return s+'('+l+')'})};`;
@@ -302,7 +311,7 @@ export function renderPresenterShell(input: { title: string; state: PresenterSta
     sessionJson: jsonForScript(input.state),
     bootJson: jsonForScript(input.boot),
     fixHtml: PRESENTER_FIX_HTML,
-    patches: [...DRAW_GENDER_PATCHES, ...TEAM_LETTER_PATCHES],
+    patches: [...DRAW_GENDER_PATCHES, ...TEAM_LETTER_PATCHES, ...TEAM_SETUP_PATCHES],
   };
   const title = input.title.replace(/[<&>]/g, (c) => ({ "<": "&lt;", "&": "&amp;", ">": "&gt;" })[c] as string);
   return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>WYE · 진행 화면 · ${title}</title>
