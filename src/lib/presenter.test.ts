@@ -12,6 +12,7 @@ import {
   presenterWarnings,
   teamsFromDraw,
   validDrawResult,
+  stopTotalsFrom,
   type PresenterFacts,
   type PresenterPerson,
 } from "@/lib/presenter";
@@ -231,4 +232,37 @@ test("첫인상 빙고 BGM 시간: 5 · 10 · 15 · 20분, 기본 10분(원본 V
   assert.equal(cleanPresenterState({ bingoBgmMinutes: 20 })!.bingoBgmMinutes, 20);
   assert.equal(cleanPresenterState({ bingoBgmMinutes: "5" })!.bingoBgmMinutes, undefined);
   assert.equal(cleanPresenterSettings({ bingoBgmMinutes: 5 }).bingoBgmMinutes, 5);
+});
+
+test("현장 추첨 성별 고루 섞기: 기본 켬 · 저장값 · 명단 성별(2026-12-20 대표님)", () => {
+  const withGender: PresenterPerson[] = [
+    { id: uuid(1), name: "가", rooms: 3, gender: "남성" },
+    { id: uuid(2), name: "나", rooms: 0, gender: "여성" },
+    { id: uuid(3), name: "다", rooms: 9 },
+  ];
+  const on = buildPresenterState(facts({ people: withGender }), null);
+  assert.equal(on.drawGender, true);
+  assert.deepEqual(
+    on.drawPeople.map((p) => p.gender ?? null),
+    ["남성", "여성", null]
+  );
+  assert.equal(buildPresenterState(facts({ people: withGender }), { drawGender: false }).drawGender, false);
+  // 진행 화면 · 관리자 탭이 보낸 값도 남긴다.
+  const cleaned = cleanPresenterState({ drawGender: false, drawPeople: [{ id: uuid(1), name: "가", rooms: 3, gender: "남성\u0000" }, { name: "나", rooms: 1, gender: 7 }] })!;
+  assert.equal(cleaned.drawGender, false);
+  assert.deepEqual(
+    cleaned.drawPeople!.map((p) => p.gender ?? null),
+    ["남성", null]
+  );
+  assert.equal(cleanPresenterSettings({ drawGender: true }).drawGender, true);
+  assert.equal("drawGender" in cleanPresenterSettings({ drawGender: "yes" }), false);
+});
+
+test("STOP & GO 최종 결과: 총점 = 1R + 2R, 모양이 틀리거나 모두 0점이면 받지 않는다", () => {
+  assert.deepEqual(stopTotalsFrom({ teams: [{ r1: 10, r2: 100 }, { r1: 3, r2: 0 }, { r1: 18, r2: 20 }] }), { totals: [110, 3, 38] });
+  assert.ok("error" in stopTotalsFrom({ teams: [{ r1: 0, r2: 0 }, { r1: 0, r2: 0 }] }));
+  assert.ok("error" in stopTotalsFrom({ teams: [{ r1: -1, r2: 0 }] }));
+  assert.ok("error" in stopTotalsFrom({ teams: [{ r1: 1.5, r2: 0 }] }));
+  assert.ok("error" in stopTotalsFrom({ teams: Array.from({ length: 8 }, () => ({ r1: 1, r2: 1 })) }));
+  assert.ok("error" in stopTotalsFrom(null));
 });

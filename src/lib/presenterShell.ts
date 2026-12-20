@@ -14,7 +14,17 @@ import type { PresenterAssets } from "@/lib/presenterServer";
  * 중계 창은 원본 코드가 `window.open` + `document.write` 로 같은 문서를 복제한다 — blob 주소는 같은 출처라 그대로 쓸 수 있다.
  */
 
-export type PresenterBoot = { kind: string; id: string; api: string; saveDraw: boolean; warnings: string[]; /** 진행 결과 초기화 횟수 — STOP & GO 저장 열쇠에 붙는다. */ epoch: number };
+export type PresenterBoot = {
+  kind: string;
+  id: string;
+  api: string;
+  saveDraw: boolean;
+  /** STOP & GO 최종 결과를 진행 게임 기록에 보낼지(단체 · 취소 전만). */
+  saveStop: boolean;
+  warnings: string[];
+  /** 진행 결과 초기화 횟수 — STOP & GO 저장 열쇠에 붙는다. */
+  epoch: number;
+};
 
 const jsonForScript = (v: unknown) => JSON.stringify(v).replace(/</g, "\\u003c");
 
@@ -77,11 +87,84 @@ beginObserveBgm=function(){cancel();endFade();if(athleticActive)stopAthletic(fal
 }catch(e){}}
 if(document.readyState==='loading')addEventListener('DOMContentLoaded',install);else install()})();`;
 
-/** 문서 머리에 넣을 보정 — 스타일 + 팀 배정 맞춤 스크립트 + 목격! 기억! 답안 뒤 BGM. */
+/**
+ * 4. 현장 추첨 성별 고루 섞기(2026-12-20 대표님 — 한 팀에 한 성별이 쏠리지 않게, 기본 켬 · 끌 수 있음).
+ *    원본 추첨(wyeDrawTemplate 의 drawTeams)에는 이미 성비 맞추기(genderBalance — 성비 → 방수 균형 → 일행 순으로 고른다)가 있는데
+ *    진행 화면이 켜지 않고 성별도 넘기지 않았다. 원본을 다시 분리하지 않고(자산 판 그대로) 셸이 열 때 템플릿 글자를 고친다(DRAW_GENDER_PATCHES):
+ *      ① 추첨 iframe 설정에 state.drawGender 를 싣고 ② 추첨이 그 값으로 genderBalance 를 켜고
+ *      ③ 편집 화면 「04 · 팀 배정」 의 일행 배정 방식 아래에 「성별 고루 섞기」 체크박스를 넣고
+ *      ④ 명단 칸(닉네임 | 방수 | 일행)을 고쳐도 같은 닉네임의 성별은 그대로 둔다.
+ *    고칠 글자가 원본에 꼭 한 번 있을 때만 고친다 — 새 판에서 글자가 바뀌면 조용히 예전처럼(성별 안 봄) 돈다.
+ *    성별은 drawPeople[].gender(단체 설문 · 회차 신청서, presenterServer.ts)이고 화면에는 찍지 않는다(편집 화면에 인원 수만).
+ */
+export const DRAW_GENDER_PATCHES: readonly (readonly [string, string])[] = [
+  ["result:state.drawResult,token:drawToken}", "result:state.drawResult,token:drawToken,genderBalance:state.drawGender!==false}"],
+  [
+    "drawTeams(PARTICIPANTS, draw.seats.length, draw.policy, biggestSeatIndex(draw.seats))",
+    "drawTeams(PARTICIPANTS, draw.seats.length, draw.policy, biggestSeatIndex(draw.seats), { genderBalance: CONFIG.genderBalance === true })",
+  ],
+  [
+    '<option value="keep">일행 최대한 유지</option></select>',
+    '<option value="keep">일행 최대한 유지</option></select><label><input type="checkbox" id="drawGender"> 성별 고루 섞기</label><p id="drawGenderInfo" class="hint"></p>',
+  ],
+  ["let p={name,group};", "let p={name,group},wyeOld=(state.drawPeople||[]).find(x=>x&&x.name===name);if(wyeOld&&wyeOld.gender)p.gender=wyeOld.gender;"],
+];
+
+/** 4 의 체크박스를 상태와 잇는다 — 원본 전역(state · drawStatus · invalidateDraw)을 감싸 쓴다. 없으면 아무것도 안 한다. */
+const DRAW_GENDER = String.raw`(function(){if(window.__wyeDrawGender)return;window.__wyeDrawGender=1;
+function install(){try{var cb=document.getElementById('drawGender');if(!cb||typeof state!=='object'||!state||typeof drawStatus!=='function'||typeof invalidateDraw!=='function')return;
+var info=document.getElementById('drawGenderInfo');
+function show(){cb.checked=state.drawGender!==false;if(!info)return;var c={},u=0;(state.drawPeople||[]).forEach(function(p){var g=p&&typeof p.gender==='string'?p.gender.trim():'';if(g)c[g]=(c[g]||0)+1;else u++});
+var parts=Object.keys(c).map(function(k){return k+' '+c[k]+'명'});if(u)parts.push('성별 모름 '+u+'명');
+info.textContent=(parts.length?parts.join(' · '):'명단 없음')+(cb.checked?' — 팀마다 성비를 먼저 맞추고, 그 안에서 방수를 고르게 나눕니다.':' — 성별은 보지 않고 방수만 고르게 나눕니다.')}
+var od=drawStatus;drawStatus=function(){var r=od.apply(this,arguments);show();return r};
+cb.addEventListener('change',function(){if(state.drawResult&&!confirm('추첨 결과를 지우고 다시 추첨하게 됩니다. 바꿀까요?')){cb.checked=state.drawGender!==false;return}state.drawGender=cb.checked;invalidateDraw()});
+show()}catch(e){}}
+if(document.readyState==='loading')addEventListener('DOMContentLoaded',install);else install()})();`;
+
+/**
+ * 5. STOP & GO 최종 결과 → 관리자 진행 게임 기록(2026-12-20 대표님 — 점수 · 포인트 · 순위 반영, 단체만).
+ *    게임 iframe(embeddedGames, WYEStopControl 이 있는 문서)에 STOP_FINAL 을 넣는다: 게임이 저장(save)할 때마다 지금이
+ *    최종 순위 쪽(FINAL_PAGE — 일반 25 · 크리스마스 24)이면 0.8초 뒤 팀별 1R · 2R 점수를 부모 창에 알린다.
+ *    원본 전역(game · save · total · SETS · FINAL_PAGE)을 쓴다 — 없으면(새 판에서 이름이 바뀌면) 조용히 아무것도 안 한다.
+ *    받는 쪽(STOP_SEND, 문서 머리): 중계 창(WYE_AUDIENCE)이면 편집 창(opener)으로 넘기고, 편집 창이 같은 결과는 한 번만 POST ?action=stop.
+ *    순위 · 포인트는 서버가 다시 센다(같은 점수 같은 순위, 10 · 7 · 5 · 3 · 1 — 게임 화면과 같은 규칙). 팀 순서 = 조 순서 = 팀 편성 탭 순서.
+ */
+const STOP_FINAL = String.raw`(function(){if(window.__wyeStopFinal)return;window.__wyeStopFinal=1;
+try{if(typeof save!=='function'||typeof game!=='object'||!game||typeof total!=='function'||typeof SETS!=='object'||typeof FINAL_PAGE!=='number')return}catch(e){return}
+var os=save,t=0;
+function send(){t=0;try{if(game.page!==FINAL_PAGE)return;var k=SETS[game.set]&&SETS[game.set].slot;if(typeof k!=='number')return;
+parent.postMessage({type:'wye-stop-final',set:game.set,teams:game.teams.map(function(x){return {name:x.name,r1:x.scores[0],r2:x.scores[k]}})},'*')}catch(e){}}
+save=function(){var r=os.apply(this,arguments);if(!t)t=setTimeout(send,800);return r};
+if(game.page===FINAL_PAGE)t=setTimeout(send,800)})();`;
+
+const STOP_SEND = String.raw`(function(){if(window.__wyeStopSend)return;window.__wyeStopSend=1;
+var FINAL=__FINAL__;
+function inject(f){try{var w=f.contentWindow,d=f.contentDocument;if(!w||!d||!d.body||!w.WYEStopControl||w.__wyeStopFinal)return;var s=d.createElement('script');s.textContent=FINAL;d.body.appendChild(s)}catch(e){}}
+function watch(f){if(f.__wyeStopWatch)return;f.__wyeStopWatch=1;f.addEventListener('load',function(){inject(f)});inject(f)}
+function scan(root){if(!root||!root.querySelectorAll)return;if(root.tagName==='IFRAME')watch(root);var l=root.querySelectorAll('iframe');for(var i=0;i<l.length;i++)watch(l[i])}
+function mine(src){var l=document.querySelectorAll('iframe');for(var i=0;i<l.length;i++)if(l[i].contentWindow===src)return true;try{return typeof dualWindow!=='undefined'&&!!dualWindow&&src===dualWindow}catch(e){return false}}
+var last='',busy=false,queued=null;
+function post(d){var boot=window.WYE_BOOT||{};if(!boot.api||!boot.saveStop)return;
+var body=JSON.stringify({set:String(d.set||''),teams:d.teams.map(function(x){return {r1:Number(x&&x.r1)||0,r2:Number(x&&x.r2)||0}})});
+if(body===last)return;if(busy){queued=d;return}busy=true;
+fetch(boot.api+'?action=stop',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:body}).then(function(r){return r.json().catch(function(){return {}}).then(function(j){
+if(r.ok){last=body;if(j.changed&&typeof toast==='function')toast('STOP & GO 결과를 관리자 진행 게임 기록에 저장했습니다.')}
+else if(r.status===400&&j.error==='아직 점수가 없습니다.'){last=body}
+else if(typeof toast==='function')toast('STOP & GO 결과를 관리자에 저장하지 못했습니다 — '+(j.error||r.status))})}).catch(function(){if(typeof toast==='function')toast('STOP & GO 결과를 관리자에 저장하지 못했습니다 — 인터넷 연결을 확인해 주세요.')}).then(function(){busy=false;if(queued){var q=queued;queued=null;post(q)}})}
+addEventListener('message',function(e){var d=e.data;if(!d||d.type!=='wye-stop-final'||!Array.isArray(d.teams)||!mine(e.source))return;
+if(window.WYE_AUDIENCE){try{if(window.opener&&!window.opener.closed)window.opener.postMessage(d,'*')}catch(x){}return}
+post(d)});
+function go(){new MutationObserver(function(ms){for(var i=0;i<ms.length;i++)for(var j=0;j<ms[i].addedNodes.length;j++)scan(ms[i].addedNodes[j])}).observe(document.body,{childList:true,subtree:true});scan(document.body)}
+if(document.body)go();else addEventListener('DOMContentLoaded',go)})();`;
+
+/** 문서 머리에 넣을 보정 — 스타일 + 팀 배정 맞춤 스크립트 + 목격! 기억! 답안 뒤 BGM + 성별 고루 섞기 체크박스 + STOP & GO 결과 보내기. */
 export const PRESENTER_FIX_HTML =
   "<style>html:has(body.wyeAudience),body.wyeAudience,html:has(.present.active),html:has(.present.active) body{overflow:hidden!important}</style>" +
   "<script>" + SCREEN_FIX.replace("__FIT__", () => JSON.stringify(DRAW_FIT).replace(/</g, "\\u003c")) + "<\/script>" +
-  "<script>" + MEMORY_BGM.replace("__WAIT__", String(MEMORY_AFTER_MS)).replace("__FADE__", String(MEMORY_FADE_MS)) + "<\/script>";
+  "<script>" + MEMORY_BGM.replace("__WAIT__", String(MEMORY_AFTER_MS)).replace("__FADE__", String(MEMORY_FADE_MS)) + "<\/script>" +
+  "<script>" + DRAW_GENDER + "<\/script>" +
+  "<script>" + STOP_SEND.replace("__FINAL__", () => JSON.stringify(STOP_FINAL).replace(/</g, "\\u003c")) + "<\/script>";
 
 const LOADER = String.raw`(function () {
   var CFG = __CFG__;
@@ -121,7 +204,9 @@ const LOADER = String.raw`(function () {
     await Promise.all(workers);
     var template = await templateP;
     el.msg.textContent = "진행 화면을 여는 중…";
-    var html = template
+    var html = template;
+    CFG.patches.forEach(function (p) { if (html.split(p[0]).length === 2) html = html.replace(p[0], function () { return p[1]; }); });
+    html = html
       .replace(/__WYE_ASSET_(\d+)__/g, function (m, id) { return urls[id] || m; })
       .replace("__WYE_SESSION__", function () { return CFG.sessionJson; })
       .replace("<head>", function () { return "<head><script>window.WYE_BOOT=" + CFG.bootJson + ";<\/script>" + CFG.fixHtml; });
@@ -144,6 +229,7 @@ export function renderPresenterShell(input: { title: string; state: PresenterSta
     sessionJson: jsonForScript(input.state),
     bootJson: jsonForScript(input.boot),
     fixHtml: PRESENTER_FIX_HTML,
+    patches: DRAW_GENDER_PATCHES,
   };
   const title = input.title.replace(/[<&>]/g, (c) => ({ "<": "&lt;", "&": "&amp;", ">": "&gt;" })[c] as string);
   return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>WYE · 진행 화면 · ${title}</title>

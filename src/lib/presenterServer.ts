@@ -7,9 +7,11 @@ import { loadActivities, loadActivityCatalog } from "@/lib/groupRunServer";
 import { TEAM_NAME_MAX, teamCountFor } from "@/lib/groupTeams";
 import { rangeCount } from "@/lib/sessionNametag";
 import { cleanLine } from "@/lib/textClean";
+import { ACTIVITY_SLOTS_MAX, rankingFromScores, rankingPoints, type ActivityResult, type CatalogItem } from "@/lib/groupActivities";
 import {
   buildPresenterState,
   cleanText,
+  gameOfActivity,
   kstDateTime,
   presenterWarnings,
   type PresenterFacts,
@@ -69,10 +71,19 @@ async function loadSessionPeople(sessionId: string) {
   if (order.size === 0) return [];
   const { data: atts, error: tErr } = await supabase
     .from("admin_attendee_view")
-    .select("id, application_id, is_representative, created_at, name, nickname, experience_range")
+    .select("id, application_id, is_representative, created_at, name, nickname, gender, experience_range")
     .in("application_id", [...order.keys()]);
   if (tErr) throw new Error(tErr.message);
-  type Row = { id: string; application_id: string; is_representative: boolean; created_at: string; name: string | null; nickname: string | null; experience_range: string | null };
+  type Row = {
+    id: string;
+    application_id: string;
+    is_representative: boolean;
+    created_at: string;
+    name: string | null;
+    nickname: string | null;
+    gender: string | null;
+    experience_range: string | null;
+  };
   return ((atts ?? []) as Row[])
     .sort(
       (a, b) =>
@@ -80,7 +91,11 @@ async function loadSessionPeople(sessionId: string) {
         Number(b.is_representative) - Number(a.is_representative) ||
         a.created_at.localeCompare(b.created_at)
     )
-    .map((r) => ({ id: r.id, name: cleanText(r.nickname?.trim() || r.name?.trim() || "이름 없음", 40), rooms: rangeCount(r.experience_range) }));
+    .map((r) => {
+      // 신청서 성별은 M · F — 단체 설문(「남성」·「여성」)과 같은 글자로 맞춘다(진행 화면의 성별 고루 섞기는 같은 글자끼리 묶는다).
+      const gender = r.gender === "M" ? "남성" : r.gender === "F" ? "여성" : null;
+      return { id: r.id, name: cleanText(r.nickname?.trim() || r.name?.trim() || "이름 없음", 40), rooms: rangeCount(r.experience_range), ...(gender ? { gender } : {}) };
+    });
 }
 
 export async function loadPresenterContext(kind: PresenterKind, id: string): Promise<PresenterContext | null> {
@@ -109,7 +124,7 @@ export async function loadPresenterContext(kind: PresenterKind, id: string): Pro
       nametagMode,
       recreations: activities.filter((a) => a.kind === "recreation").map((a) => (a.catalog_id ? byId.get(a.catalog_id) ?? null : null)),
       fallbackGames: ["memory", "stop"],
-      people: people.map((p) => ({ id: p.id, name: p.nick, rooms: p.count })),
+      people: people.map((p) => ({ id: p.id, name: p.nick, rooms: p.count, ...(p.gender ? { gender: p.gender } : {}) })),
       teams: teams ? teams.map((t) => ({ name: t.name, members: t.members })) : null,
       teamMode: baro.teamMode,
     };
@@ -242,4 +257,59 @@ export async function presenterAssets(): Promise<PresenterAssets> {
     template: { path: m.template, url: urlOf.get(base + m.template)!, bytes: m.templateBytes },
     files: m.files.map((f) => ({ ...f, url: urlOf.get(base + f.path)! })),
   };
+}
+
+/** STOP & GO 최종 결과 → 그 게임의 점수 방식에 맞는 결과(보통 순위). 게임 안 총점은 game 에 같이 남긴다. */
+function stopActivityResult(mode: CatalogItem["score_mode"], totals: readonly number[]): ActivityResult {
+  const game = Object.fromEntries(totals.map((n, i) => [String(i), n]));
+  const ranking = rankingFromScores(game);
+  if (mode === "winner") return { winners: ranking[0] ?? [], game };
+  // 점수 방식이면 순위 배점(10 · 7 · 5 · 3 · 1)을 점수 칸에 — 게임 총점은 문제 수 · 99 한도를 넘는다.
+  if (mode === "points" || mode === "custom") return { scores: Object.fromEntries(Object.entries(rankingPoints(ranking)).map(([t, p]) => [t, p])), game };
+  return { ranking, game };
+}
+
+/**
+ * 진행 화면 STOP & GO 최종 결과를 단체의 「진행 게임」 기록에 넣는다(2026-12-20 대표님 — 점수 · 포인트 · 순위 반영).
+ * 레크 칸 가운데 STOP & GO(이름에 스톱 · STOP) 칸이 있으면 그 칸의 결과를 바꾸고, 없으면 레크 맨 뒤에 칸을 더한다.
+ * 같은 총점이 이미 들어 있으면 아무것도 안 한다(진행 화면을 다시 열어 최종 화면이 다시 뜰 때 — 손으로 고친 순위를 덮지 않게).
+ */
+export async function saveStopResult(id: string, totals: readonly number[]): Promise<{ changed: boolean; message: string }> {
+  const supabase = createAdminClient();
+  const [catalog, { data, error }] = await Promise.all([
+    loadActivityCatalog(true),
+    supabase.from("group_activities").select("id, idx, catalog_id, result").eq("inquiry_id", id).eq("kind", "recreation").order("idx"),
+  ]);
+  if (error) throw new Error(error.message);
+  const rows = (data ?? []) as { id: string; idx: number; catalog_id: string | null; result: ActivityResult | null }[];
+  const stops = catalog.filter((c) => c.kind === "recreation" && gameOfActivity(c.name) === "stop");
+  const byId = new Map(stops.map((c) => [c.id, c]));
+  const target = rows.find((r) => r.catalog_id && byId.has(r.catalog_id));
+  const summary = `${totals.length}팀 · 1위 ${Math.max(...totals)}점`;
+  if (target) {
+    const item = byId.get(target.catalog_id!)!;
+    const prev = target.result ?? {};
+    const next = stopActivityResult(item.score_mode, totals);
+    if (JSON.stringify(prev.game ?? null) === JSON.stringify(next.game)) return { changed: false, message: "이미 들어 있는 결과입니다." };
+    const { error: uErr } = await supabase
+      .from("group_activities")
+      .update({ result: { ...prev, ...next }, updated_at: new Date().toISOString() })
+      .eq("id", target.id);
+    if (uErr) throw new Error(uErr.message);
+    return { changed: true, message: `STOP & GO 결과를 진행 게임 기록에 넣었습니다(${summary}).` };
+  }
+  const item = stops.find((c) => !c.hidden) ?? stops[0];
+  if (!item) throw new Error("「단체 도구 › 레크 · 미니게임」 목록에 STOP & GO 게임이 없습니다.");
+  if (rows.length >= ACTIVITY_SLOTS_MAX) throw new Error(`레크 칸이 ${ACTIVITY_SLOTS_MAX}개라 더 넣을 수 없습니다. 진행 게임에서 한 칸을 비워 주세요.`);
+  const { error: iErr } = await supabase.from("group_activities").insert({
+    inquiry_id: id,
+    kind: "recreation",
+    idx: rows.reduce((m, r) => Math.max(m, r.idx + 1), 0),
+    catalog_id: item.id,
+    variant: null,
+    result: stopActivityResult(item.score_mode, totals),
+    memo: null,
+  });
+  if (iErr) throw new Error(iErr.message);
+  return { changed: true, message: `진행 게임에 STOP & GO 칸을 더하고 결과를 넣었습니다(${summary}).` };
 }

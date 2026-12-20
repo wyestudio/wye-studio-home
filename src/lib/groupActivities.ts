@@ -65,7 +65,12 @@ export type CatalogInput = Omit<CatalogItem, "id" | "idx" | "hidden">;
  *   ranking  순위 묶음 — [[0],[2,3],[1]] = 1등 0팀, 공동 2등 2 · 3팀, 4등 1팀
  *   scores   팀 → 점수(points · custom)
  */
-export type ActivityResult = { winners?: number[]; ranking?: number[][]; scores?: Record<string, number> };
+/**
+ * game: 게임 안 점수(팀 번호 → 점수) — 보기 · 기록용이고 리포트 배점에는 쓰지 않는다. 지금은 STOP & GO 최종 총점만
+ * (진행 화면이 최종 순위 화면에서 보내 순위 · 포인트와 함께 넣는다, 2026-12-20 대표님).
+ */
+export type ActivityResult = { winners?: number[]; ranking?: number[][]; scores?: Record<string, number>; game?: Record<string, number> };
+export const GAME_SCORE_MAX = 1_000_000;
 
 export type Activity = {
   id: string | null;
@@ -249,6 +254,14 @@ export function cleanActivities(raw: unknown, catalog: readonly CatalogItem[], t
         if (teamOk(Number(t)) && Number.isInteger(n) && n >= 0 && n <= max) scores[t] = n;
       }
       result.scores = scores;
+    }
+    if (c && res.game && typeof res.game === "object") {
+      const game: Record<string, number> = {};
+      for (const [t, v] of Object.entries(res.game as Record<string, unknown>)) {
+        const n = Number(v);
+        if (teamOk(Number(t)) && Number.isInteger(n) && n >= 0 && n <= GAME_SCORE_MAX) game[t] = n;
+      }
+      if (Object.keys(game).length) result.game = game;
     }
     out.push({ id, kind, idx: perKind[kind] - 1, catalog_id, variant, result, memo: memo || null });
   }

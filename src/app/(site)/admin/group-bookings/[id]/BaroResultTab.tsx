@@ -9,7 +9,9 @@ import { ActionNote, useGroupAction } from "./GroupDetailClient";
 /**
  * 단체 상세 › 현장 결과 탭 — BAR-O 가 회차를 마칠 때 보낸 결과(group_baro_results). 회차마다 카드 하나, 최근 것이 위.
  * 고치는 곳이 아니다 — 현장 기록 그대로 보여 준다. 넘길 수 있는 것은 둘:
- *   팀명 · 팀원 → 팀 편성(설문 닉네임으로 찾는다), 미니게임 맞힌 수 · 레크 지급 → 타임테이블 결과 칸(리포트 점수표가 그 칸을 읽는다).
+ *   팀명 · 팀원 → 팀 편성(설문 닉네임으로 찾는다), 미니게임 맞힌 수 · 레크 지급 → 타임테이블 결과 칸.
+ * 미니게임 · 레크는 결과를 받을 때 저절로 들어간다(/api/baro-result/group). 버튼은 타임테이블을 나중에 바꿨을 때 다시 넣는 용도다.
+ * 리포트 점수표는 BAR-O 집계표를 그대로 쓴다(없는 옛 회차만 타임테이블 결과 칸을 읽는다).
  * 상점 구매는 BAR-O 가 기록하지 않아 없다.
  */
 
@@ -134,7 +136,8 @@ export function BaroResultTab({ id, runs, timetableHref }: { id: string; runs: B
                   ))}
                 </ul>
                 <p className="mb-5 text-micro text-muted">
-                  저장하면 <a href={timetableHref} className="text-glow underline">타임테이블</a>의 같은 BAR-O 번호 미니게임에 맞힌 수가 들어갑니다. 팀은 자리 순서(A = 1팀)로 맞춥니다.
+                  결과를 받을 때 <a href={timetableHref} className="text-glow underline">타임테이블</a>의 같은 BAR-O 번호 미니게임에 맞힌 수가 저절로 들어갑니다. 팀은 자리 순서(A = 1팀)로 맞춥니다.
+                  타임테이블을 나중에 바꿨다면 버튼으로 다시 넣어 주세요.
                 </p>
               </>
             ) : (
@@ -176,7 +179,8 @@ export function BaroResultTab({ id, runs, timetableHref }: { id: string; runs: B
                   ))}
                 </ul>
                 <p className="mb-5 text-micro text-muted">
-                  저장하면 <a href={timetableHref} className="text-glow underline">타임테이블</a>의 같은 순서 · 같은 이름 레크에 결과가 들어갑니다. 점수표는 그 레크의 점수 방식(1등만 · 순위 · 자유 점수)으로 계산합니다.
+                  결과를 받을 때 <a href={timetableHref} className="text-glow underline">타임테이블</a>의 같은 순서 · 같은 이름 레크와 팀별 포인트를 맞춰 보고, 다를 때만 BAR-O 값으로 덮습니다.
+                  타임테이블을 나중에 바꿨다면 버튼으로 다시 넣어 주세요.
                 </p>
               </>
             ) : (
