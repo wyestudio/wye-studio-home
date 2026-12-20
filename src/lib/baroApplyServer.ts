@@ -44,7 +44,8 @@ export async function putBaroMinigames(db: SupabaseClient, inquiryId: string, re
 /**
  * 레크 지급 → 타임테이블 레크 결과 칸.
  * 레크 점수는 홈페이지(타임테이블 · 진행 화면)가 먼저 기록하고 BAR-O 가 그것을 받아 쓴다 — 그래서 보통 같다.
- * 팀별 포인트가 지금 칸과 같으면 손대지 않고(진행 화면이 남긴 게임 점수 등 그대로), 다를 때만 BAR-O 값으로 덮는다(2026-12-20 대표님).
+ * 팀별 포인트가 지금 칸과 같으면 손대지 않고(라운드 점수 · 진행 화면 게임 점수 그대로), 다를 때만 BAR-O 값으로 덮는다(2026-12-20 대표님).
+ * 홈페이지가 기록한 포인트는 /api/baro-sessions 의 recreations[].teamPoints 로 BAR-O 에 넘어간다.
  * BAR-O 의 slot 은 /api/baro-sessions 가 보낸 레크 순서(게임을 고른 칸만, idx 순)다 — 같은 셈으로 짝짓고, 이름이 다르면 넣지 않는다
  * (BAR-O 로 보낸 뒤 타임테이블 레크를 바꾼 경우). 점수는 카탈로그 점수 방식으로 바꿔 넣는다(recreationResult).
  */
@@ -79,9 +80,13 @@ export async function putBaroRecreations(db: SupabaseClient, inquiryId: string, 
       continue;
     }
     const next = recreationResult(mode, rec, TEAM_MAX);
+    // 덮을 때는 홈페이지가 남긴 세부 기록(목격! 기억! 라운드 점수 rounds · STOP & GO 게임 총점 game)을 뺀다 — BAR-O 결과와 안 맞는다.
+    const { rounds: _rounds, game: _game, ...kept } = target.result;
+    void _rounds;
+    void _game;
     const { error: uErr } = await db
       .from("group_activities")
-      .update({ result: { ...target.result, ...next }, updated_at: new Date().toISOString() })
+      .update({ result: { ...kept, ...next }, updated_at: new Date().toISOString() })
       .eq("id", target.id);
     if (uErr) return { error: uErr.message };
     done.push(rec.name);

@@ -80,11 +80,32 @@ test("레크리에이션 — 안 고른 칸은 빼고 진행 순서로 번호를
       { name: "너도?! 나도?!", variant: null, scoreMode: "엉뚱함", points: 3 },
     ]),
     [
-      { slot: 1, name: "목격! 기억!", variant: "사진", scoreMode: "winner", points: 5 },
-      { slot: 2, name: "첫인상 빙고", variant: null, scoreMode: "winner", points: 5 },
-      { slot: 3, name: "스톱! 앤 고!", variant: null, scoreMode: "ranking", points: null },
-      { slot: 4, name: "너도?! 나도?!", variant: null, scoreMode: "custom", points: null },
+      { slot: 1, name: "목격! 기억!", variant: "사진", scoreMode: "winner", points: 5, teamPoints: null },
+      { slot: 2, name: "첫인상 빙고", variant: null, scoreMode: "winner", points: 5, teamPoints: null },
+      { slot: 3, name: "스톱! 앤 고!", variant: null, scoreMode: "ranking", points: null, teamPoints: null },
+      { slot: 4, name: "너도?! 나도?!", variant: null, scoreMode: "custom", points: null, teamPoints: null },
     ]
   );
   assert.deepEqual(baroRecreations([]), []);
+});
+
+test("레크에 홈페이지가 기록한 결과가 있으면 팀별 포인트(teamPoints)를 같이 보낸다 — 방빼미 값", () => {
+  const out = baroRecreations(
+    [
+      // 목격! 기억!(1등만 5점) — 라운드 점수표 합계로 3팀(C) 1등
+      { name: "목격! 기억!", variant: null, scoreMode: "winner", points: 5, result: { winners: [2], rounds: { "0": [0, 0], "2": [2, 1] } } },
+      // 스톱! 앤 고!(순위) — 10 · 7 · 5 · 3 · 1, 공동 순위는 같은 점수이고 다음 순위는 건너뛴다
+      { name: "스톱! 앤 고!", variant: null, scoreMode: "ranking", points: 0, result: { ranking: [[1, 5], [3], [2, 4, 6], [0]], game: { "1": 40 } } },
+      // 아직 기록 없음
+      { name: "첫인상 빙고", variant: null, scoreMode: "winner", points: 5, result: {} },
+    ],
+    7
+  );
+  assert.deepEqual(out[0].teamPoints?.map((t) => t.points), [0, 0, 5, 0, 0, 0, 0]);
+  assert.deepEqual(out[0].teamPoints?.[0], { seat: 1, points: 0 });
+  // 공동 1등 둘 다음은 3위(5점) — 방빼미 BAR-O 지급(A1 · B10 · C3 · D5 · E3 · F10 · G3)과 같다
+  assert.deepEqual(out[1].teamPoints?.map((t) => t.points), [1, 10, 3, 5, 3, 10, 3]);
+  assert.equal(out[2].teamPoints, null);
+  // 팀 편성이 없으면(팀 수 0) 기록이 있어도 null
+  assert.equal(baroRecreations([{ name: "목격! 기억!", variant: null, scoreMode: "winner", points: 5, result: { winners: [0] } }]).at(0)?.teamPoints, null);
 });

@@ -1,4 +1,4 @@
-import { QUESTION_COUNT_DEFAULT, WINNER_POINTS_DEFAULT, isScoreMode, type ScoreMode } from "@/lib/groupActivities";
+import { QUESTION_COUNT_DEFAULT, WINNER_POINTS_DEFAULT, activityPoints, isScoreMode, type ActivityResult, type ScoreMode } from "@/lib/groupActivities";
 import { fillTeams, reconcileTeams, suggestTeams, teamName, type Team, type TeamPerson } from "@/lib/groupTeams";
 
 /**
@@ -37,10 +37,25 @@ export function baroMinigames(picked: readonly { name: string | null; variant: s
  * 단체가 고른 레크리에이션(진행 순서대로) → BAR-O 칸(2026-12-10 BAR-O 요청). 게임을 안 고른 칸은 뺀다.
  * BAR-O 는 레크마다 팀별 점수를 진행자가 숫자로 적어 지급한다 — scoreMode · points 는 기본값 안내용일 뿐이다.
  *   points: winner 면 1등 점수, points 면 문제 수, 그 밖(ranking · custom)은 null. 점수 규칙은 groupActivities.ts 머리말.
+ *   teamPoints: 홈페이지(타임테이블 점수표 · 진행 화면)가 이미 기록한 결과를 그 레크 점수 방식으로 센 팀별 포인트
+ *     (2026-12-20 대표님 — 레크 점수는 홈페이지가 먼저 기록하고 BAR-O 가 받아 지급한다). seat 은 teams[].seat 과 같은 1부터(1 = A팀).
+ *     아직 기록이 없거나 팀 편성이 없으면 null. BAR-O 가 돌려보낸 결과가 이것과 같으면 홈페이지는 기록을 그대로 둔다(baroApplyServer.ts).
  */
-export type BaroRecreation = { slot: number; name: string; variant: string | null; scoreMode: ScoreMode; points: number | null };
+export type BaroRecreation = {
+  slot: number;
+  name: string;
+  variant: string | null;
+  scoreMode: ScoreMode;
+  points: number | null;
+  teamPoints: { seat: number; points: number }[] | null;
+};
+
+const hasResult = (r: ActivityResult | null | undefined) =>
+  !!r && (!!r.winners?.length || !!r.ranking?.length || Object.keys(r.scores ?? {}).length > 0);
+
 export function baroRecreations(
-  picked: readonly { name: string | null; variant: string | null; scoreMode: string | null; points: number | null }[]
+  picked: readonly { name: string | null; variant: string | null; scoreMode: string | null; points: number | null; result?: ActivityResult | null }[],
+  teamCount = 0
 ): BaroRecreation[] {
   return picked
     .filter((p) => !!p.name?.trim())
@@ -48,7 +63,11 @@ export function baroRecreations(
       const scoreMode: ScoreMode = isScoreMode(p.scoreMode) ? p.scoreMode : "custom";
       const points =
         scoreMode === "winner" ? p.points || WINNER_POINTS_DEFAULT : scoreMode === "points" ? p.points || QUESTION_COUNT_DEFAULT : null;
-      return { slot: i + 1, name: p.name!.trim(), variant: p.variant?.trim() || null, scoreMode, points };
+      const teamPoints =
+        teamCount > 0 && hasResult(p.result)
+          ? activityPoints(scoreMode, p.points ?? 0, p.result!, teamCount).map((v, t) => ({ seat: t + 1, points: v }))
+          : null;
+      return { slot: i + 1, name: p.name!.trim(), variant: p.variant?.trim() || null, scoreMode, points, teamPoints };
     });
 }
 
