@@ -4,11 +4,13 @@
  * - 키워드 목록은 site_settings 의 `group.report_award_keywords` 한 줄에 둔다. 없으면 DEFAULT_AWARD_KEYWORDS
  *   (지난 리포트 12개 — 사업 폴더 「단체 플레이 리포트」 — 에서 모은 것, 팀 이름이 들어간 문구는 뺐다).
  * - 리포트 틀은 고치지 않는다: 관리자 리포트 편집 화면이 틀을 받아 열 때 prepareReportHtml 로
- *   팀 번호를 A~G 로 바꾸고 상 이름 고르기 창(REPORT_AWARD_PICKER_JS)과 키워드 목록을 넣는다.
+ *   팀 번호를 A~G 로 바꾸고 상 이름 고르기 창(REPORT_AWARD_PICKER_JS)과 키워드 목록, 사진 회전 · 편집 도구(reportPhotoTools)를 넣는다.
  *   그래서 [HTML 저장] 으로 받은 파일에도 고르기 창과 그때의 키워드가 함께 들어간다.
  * - 새로 넣거나 지운 키워드는 리포트의 [HTML 저장] · [PDF / 인쇄] 를 누를 때만 관리자 창으로 넘어와 한 번 저장된다
  *   (바뀐 게 없으면 서버 호출 없음). 서버는 지금 목록에 더하고 빼기만 한다(mergeAwardKeywords) — 두 사람이 동시에 넣어도 서로 덮지 않는다.
  */
+
+import { REPORT_PHOTO_EDIT_JS, REPORT_ROTATE_JS } from "@/lib/reportPhotoTools";
 
 export const REPORT_AWARDS_KEY = "group.report_award_keywords";
 
@@ -150,7 +152,7 @@ export const REPORT_TEAM_LETTER_PATCHES: readonly (readonly [string, string, num
   ['<span class="tno">${i+1}팀</span>', '<span class="tno">${String.fromCharCode(65+i)}팀</span>', 1],
 ];
 
-/** 틀에 팀 번호 바꾸기 · 키워드 목록 · 고르기 창을 넣는다. 넣을 자리(</body>)가 없으면 팀 번호만 바꾼다. */
+/** 틀에 팀 번호 바꾸기 · 키워드 목록 · 고르기 창 · 사진 회전 · 편집 도구를 넣는다. 넣을 자리(</body>)가 없으면 팀 번호만 바꾼다. */
 export function prepareReportHtml(html: string, keywords: readonly AwardKeyword[]): string {
   let out = html;
   for (const [from, to, count] of REPORT_TEAM_LETTER_PATCHES) {
@@ -162,7 +164,9 @@ export function prepareReportHtml(html: string, keywords: readonly AwardKeyword[
   const json = JSON.stringify(keywords).replace(/</g, "\\u003c");
   const add =
     '<script id="wye-award-keywords" type="application/json">' + json + "</script>\n" +
-    "<script>\n" + REPORT_AWARD_PICKER_JS + "\n</script>\n";
+    "<script>\n" + REPORT_AWARD_PICKER_JS + "\n</script>\n" +
+    "<script>\n" + REPORT_ROTATE_JS + "\n</script>\n" +
+    "<script>\n" + REPORT_PHOTO_EDIT_JS + "\n</script>\n";
   return out.slice(0, at) + add + out.slice(at);
 }
 
