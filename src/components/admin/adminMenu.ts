@@ -49,8 +49,8 @@ export const ADMIN_MENU: AdminMenuGroup[] = [
       { href: "/group-tools/staff", label: "스태프" },
       { href: "/group-tools/activities", label: "레크 · 미니게임" },
       { href: "/group-tools/report", label: "플레이 리포트" },
-      // 진행자 대본 라이브러리(2026-11-30 대표님) — 단체 상세 › 대본 탭이 여기 블록을 조합한다
-      { href: "/group-tools/scripts", label: "대본 라이브러리" },
+      // 진행자 대본(2026-11-30 대표님, 2026-12-20 슬라이드 대본으로) — 단체 · 회차 상세 › 대본 탭이 여기 버전을 고른다
+      { href: "/group-tools/scripts", label: "대본" },
     ],
   },
   {

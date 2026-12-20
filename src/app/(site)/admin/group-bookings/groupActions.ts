@@ -45,6 +45,7 @@ import { cleanFlags, cleanTimetable } from "@/lib/groupTimetable";
 import { loadActivityCatalog, loadActivities } from "@/lib/groupRunServer";
 import { STAGE_SEGMENT, cleanEntries, cleanSettings, findBlock, stageOfCode } from "@/lib/groupScript";
 import { loadScriptBlocks, loadScriptRuns } from "@/lib/groupScriptServer";
+import { SLIDE_RUN_VARIANT, cleanPages, cleanSlideRuns, stageOfRun } from "@/lib/slideScript";
 import { loadMergedTimetable } from "@/lib/groupScriptView";
 import { TEAM_MAX, TEAM_NAME_MAX, TEAM_SLOGAN_MAX, isNametagMode, nametagColor, type Team } from "@/lib/groupTeams";
 import { loadNametagMode, loadTeamPeople } from "@/lib/groupPeople";
@@ -1924,6 +1925,41 @@ export async function recordScriptRun(input: { id: string; code: string; variant
   }
 }
 
+/**
+ * 슬라이드 대본(2026-12-20) — 이 단체가 쓰는 버전 · 이 단체에서만 고친 장 · 진행자/스태프 설정을 저장한다.
+ * 예전 블록 대본(entries)은 그대로 둔다(보관).
+ */
+export async function saveGroupSlideScript(input: { id: string; version: string | null; overrides: unknown; settings: unknown }): Promise<ActionResult> {
+  try {
+    const { supabase } = await openLite(input.id);
+    const res = cleanPages(input.overrides, true);
+    if ("error" in res) return res;
+    const version = input.version && UUID.test(input.version) ? input.version : null;
+    const { error } = await supabase
+      .from("group_scripts")
+      .upsert({ inquiry_id: input.id, slide_version: version, slide_pages: res.pages, settings: cleanSettings(input.settings), updated_at: new Date().toISOString() }, { onConflict: "inquiry_id" });
+    if (error) return { error: error.message };
+    refresh(input.id);
+    return { success: true, message: "대본을 저장했습니다." };
+  } catch (err) {
+    return toActionError(err, "저장에 실패했습니다.");
+  }
+}
+
+/** 진행 모드가 모아 보낸 장별 실제 소요(장마다 부르지 않는다 — 몇 장씩 모아 한 번). */
+export async function recordGroupSlideRuns(input: { id: string; runs: unknown }): Promise<ActionResult> {
+  try {
+    const { supabase } = await openLite(input.id);
+    const res = cleanSlideRuns(input.runs);
+    if ("error" in res) return res;
+    const { error } = await supabase.from("group_script_runs").insert(res.runs.map((r) => ({ inquiry_id: input.id, variant: SLIDE_RUN_VARIANT, ...r })));
+    if (error) return { error: error.message };
+    return { success: true };
+  } catch (err) {
+    return toActionError(err, "기록하지 못했습니다.");
+  }
+}
+
 /** 진행 기록 지우기 — 리허설 뒤에 처음부터 다시 잴 때. */
 export async function clearScriptRuns(input: { id: string }): Promise<ActionResult> {
   try {
@@ -1948,8 +1984,9 @@ export async function applyScriptRunsToTimetable(input: { id: string }): Promise
     if (runs.length === 0) return { error: "아직 진행 기록이 없어요. 진행 모드에서 「다음」 을 누르면 쌓입니다." };
     const bySegment = new Map<string, number>();
     for (const r of runs) {
-      const b = findBlock(blocks, r.code, r.variant);
-      const seg = STAGE_SEGMENT[b?.stage ?? stageOfCode(r.code)];
+      // 슬라이드 대본(2026-12-20~)의 기록은 장 이름으로, 예전 블록 대본의 기록은 블록으로 단계를 찾는다.
+      const b = r.variant === SLIDE_RUN_VARIANT ? null : findBlock(blocks, r.code, r.variant);
+      const seg = STAGE_SEGMENT[r.variant === SLIDE_RUN_VARIANT ? stageOfRun(r.code) : (b?.stage ?? stageOfCode(r.code))];
       bySegment.set(seg, (bySegment.get(seg) ?? 0) + (Date.parse(r.ended_at) - Date.parse(r.started_at)));
     }
     const tt = await loadMergedTimetable(group, 2);
