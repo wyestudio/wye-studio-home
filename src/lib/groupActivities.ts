@@ -69,8 +69,65 @@ export type CatalogInput = Omit<CatalogItem, "id" | "idx" | "hidden">;
  * game: 게임 안 점수(팀 번호 → 점수) — 보기 · 기록용이고 리포트 배점에는 쓰지 않는다. 지금은 STOP & GO 최종 총점만
  * (진행 화면이 최종 순위 화면에서 보내 순위 · 포인트와 함께 넣는다, 2026-12-20 대표님).
  */
-export type ActivityResult = { winners?: number[]; ranking?: number[][]; scores?: Record<string, number>; game?: Record<string, number> };
+/**
+ * rounds: 라운드 점수표(팀 번호 → [1R, 2R], 라운드마다 0~3) — 목격! 기억!(2026-12-20 대표님). 타임테이블의 점수표에서
+ * 모든 팀 · 모든 라운드를 누른 뒤에만 저장되고, 합계로 winners(공동 1등 포함)를 함께 정한다. 진행 화면이 「불러오기」 로 읽는다.
+ */
+export type ActivityResult = {
+  winners?: number[];
+  ranking?: number[][];
+  scores?: Record<string, number>;
+  game?: Record<string, number>;
+  rounds?: Record<string, number[]>;
+};
 export const GAME_SCORE_MAX = 1_000_000;
+
+// ── 라운드 점수표(목격! 기억!) ───────────────────────────────────
+
+export const ROUND_COUNT = 2;
+export const ROUND_SCORE_MAX = 3;
+/** 한 칸 — 아직 안 누르면 null(처음에는 0 도 눌려 있지 않다, 2026-12-20 대표님). */
+export type RoundDraft = (number | null)[][];
+
+const roundScoreOk = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= ROUND_SCORE_MAX;
+
+/** 저장된 rounds → 팀 수만큼의 칸(없는 팀 · 라운드는 null). */
+export function roundDraftOf(rounds: ActivityResult["rounds"], teamCount: number): RoundDraft {
+  return Array.from({ length: teamCount }, (_, t) => Array.from({ length: ROUND_COUNT }, (_, r) => (roundScoreOk(rounds?.[String(t)]?.[r]) ? rounds![String(t)][r] : null)));
+}
+
+/** 아직 안 누른 칸 — [팀 번호, 라운드 번호(0 부터)]. */
+export function roundMissing(draft: RoundDraft): [number, number][] {
+  const out: [number, number][] = [];
+  draft.forEach((row, t) => row.forEach((v, r) => v == null && out.push([t, r])));
+  return out;
+}
+
+/** 다 누른 칸 → rounds. 한 칸이라도 비었거나 범위 밖이면 error(어느 팀 · 라운드인지). */
+export function cleanRounds(raw: unknown, teamCount: number, teamNames: readonly string[] = []): { rounds: Record<string, number[]> } | { error: string } {
+  if (!Array.isArray(raw) || raw.length !== teamCount || teamCount < 1) return { error: "팀 수가 바뀌었어요. 새로고침한 뒤 다시 눌러 주세요." };
+  const draft: RoundDraft = raw.map((row) => Array.from({ length: ROUND_COUNT }, (_, r) => (Array.isArray(row) && roundScoreOk(row[r]) ? (row[r] as number) : null)));
+  const missing = roundMissing(draft);
+  if (missing.length) {
+    const name = (t: number) => teamNames[t] ?? `${String.fromCharCode(65 + t)}팀`;
+    return { error: `아직 안 누른 칸이 ${missing.length}개 있어요 — ${missing.map(([t, r]) => `${name(t)} ${r + 1}R`).join(" · ")}` };
+  }
+  return { rounds: Object.fromEntries(draft.map((row, t) => [String(t), row as number[]])) };
+}
+
+/** 팀별 합계(1R + 2R). */
+export function roundTotals(rounds: Readonly<Record<string, readonly number[]>>): Record<string, number> {
+  return Object.fromEntries(Object.entries(rounds).map(([t, row]) => [t, row.reduce((a, v) => a + (roundScoreOk(v) ? v : 0), 0)]));
+}
+
+/** 합계 → 점수 방식의 결과(1등만이면 합계 최고 팀들 — 공동 1등 모두). 합계가 모두 0 이어도 다 1등이다(전원 동점). */
+export function roundResult(mode: ScoreMode, rounds: Readonly<Record<string, readonly number[]>>): ActivityResult {
+  const totals = roundTotals(rounds);
+  if (mode === "ranking") return { ranking: rankingFromScores(totals) };
+  if (mode === "points" || mode === "custom") return { scores: totals };
+  const top = Math.max(...Object.values(totals));
+  return { winners: Object.entries(totals).filter(([, v]) => v === top).map(([t]) => Number(t)).sort((a, b) => a - b) };
+}
 
 export type Activity = {
   id: string | null;
@@ -120,7 +177,7 @@ export function activityPoints(mode: ScoreMode, points: number, result: Activity
 
 /** 결과를 한 줄로 — '1위 2팀 · 2위 1팀' / '1등 3팀' / '2팀 9 · 1팀 7 …'. 아직 없으면 null. */
 export function resultText(mode: ScoreMode, result: ActivityResult, teamNames: readonly string[]): string | null {
-  const name = (t: number) => teamNames[t] ?? `${t + 1}팀`;
+  const name = (t: number) => teamNames[t] ?? `${String.fromCharCode(65 + t)}팀`;
   if (mode === "winner") return result.winners?.length ? `1등 ${result.winners.map(name).join(" · ")}` : null;
   if (mode === "ranking") {
     if (!result.ranking?.length) return null;
@@ -254,6 +311,13 @@ export function cleanActivities(raw: unknown, catalog: readonly CatalogItem[], t
         if (teamOk(Number(t)) && Number.isInteger(n) && n >= 0 && n <= max) scores[t] = n;
       }
       result.scores = scores;
+    }
+    if (c && res.rounds && typeof res.rounds === "object") {
+      const rounds: Record<string, number[]> = {};
+      for (const [t, v] of Object.entries(res.rounds as Record<string, unknown>)) {
+        if (teamOk(Number(t)) && Array.isArray(v) && v.length === ROUND_COUNT && v.every(roundScoreOk)) rounds[t] = v as number[];
+      }
+      if (Object.keys(rounds).length) result.rounds = rounds;
     }
     if (c && res.game && typeof res.game === "object") {
       const game: Record<string, number> = {};

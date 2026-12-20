@@ -22,6 +22,8 @@ export type PresenterBoot = {
   /** STOP & GO 최종 결과를 진행 게임 기록에 보낼지(단체 · 취소 전만). */
   saveStop: boolean;
   warnings: string[];
+  /** 목격! 기억! 점수 사회자 칸을 둘지(단체만). */
+  rounds: boolean;
   /** 진행 결과 초기화 횟수 — STOP & GO 저장 열쇠에 붙는다. */
   epoch: number;
 };
@@ -110,6 +112,74 @@ export const DRAW_GENDER_PATCHES: readonly (readonly [string, string])[] = [
   ["let p={name,group};", "let p={name,group},wyeOld=(state.drawPeople||[]).find(x=>x&&x.name===name);if(wyeOld&&wyeOld.gender)p.gender=wyeOld.gender;"],
 ];
 
+/**
+ * 6. 팀 표기 1~7 → A~G(2026-12-20 대표님). 원본은 팀 이름 칸 제목만 「A팀」 이고 빈칸 안내 · STOP & GO 기본 팀명 · 게임 설정 창이 「1팀」 이었다.
+ *    [고칠 글자, 바꿀 글자, 원본에 있어야 하는 횟수] — STOP & GO 는 일반 · 크리스마스 두 판이 템플릿에 들어 있어 두 번이다.
+ *    마지막 둘은 편집 창의 STOP & GO 화면에 「산타(A팀)」 으로 넘긴다(wyeStopLabels — 중계 창은 팀명 그대로, 손님 화면은 짧게).
+ *    횟수가 다르면(새 판에서 글자가 바뀌면) 그 줄만 건너뛴다 — 예전처럼 「1팀」 으로 돈다.
+ */
+export const TEAM_LETTER_PATCHES: readonly (readonly [string, string, number])[] = [
+  ["f.placeholder=(i+1)+'팀'", "f.placeholder=String.fromCharCode(65+i)+'팀'", 1],
+  ["fresh=i=>({name:(i+1)+'팀'", "fresh=i=>({name:String.fromCharCode(65+i)+'팀'", 2],
+  ["input.setAttribute('aria-label',(i+1)+'팀 이름')", "input.setAttribute('aria-label',String.fromCharCode(65+i)+'팀 이름')", 2],
+  ["label.append(el('span','',(i+1)+'팀'),input)", "label.append(el('span','',String.fromCharCode(65+i)+'팀'),input)", 2],
+  ["gameFrame.contentWindow?.WYEStopControl?.names(state.stopTeamNames||[])", "gameFrame.contentWindow?.WYEStopControl?.names(wyeStopLabels(state.stopTeamNames||[]))", 1],
+  ["gameFrame?.contentWindow?.WYEStopControl?.names(state.stopTeamNames);", "gameFrame?.contentWindow?.WYEStopControl?.names(wyeStopLabels(state.stopTeamNames));", 1],
+];
+
+/** 6 의 이름 붙이기 — groupTeams.letterLabel 과 같은 규칙. 중계 창(WYE_AUDIENCE)은 그대로 돌려준다. */
+const STOP_LABELS = String.raw`window.wyeStopLabels=function(list){list=Array.isArray(list)?list:[];if(window.WYE_AUDIENCE)return list;
+return list.map(function(v,i){var s=String(v==null?'':v).trim(),l=String.fromCharCode(65+i)+'팀';if(!s)return s;if(s===l||s===l.charAt(0))return l;if(s.slice(-(l.length+2))==='('+l+')')return s;return s+'('+l+')'})};`;
+
+/**
+ * 7. 목격! 기억! 점수 — 사회자 칸(2026-12-20 대표님 시안). 편집 창에만(중계 창에는 띄우지 않는다), 단체만(boot.rounds).
+ *    머리 「팀명 불러오기」 옆 · 발표 중 아래 단추(중계 창이 열려 있을 때만 — 한 창으로 발표하면 손님 화면이라 숨긴다)로 연다.
+ *    서버 호출은 「불러오기」 를 누를 때 한 번뿐이다(GET ?part=rounds, 이 게임 점수만). 주기적으로 묻지 않는다.
+ *    같은 브라우저의 관리자 탭에서 저장하면 BroadcastChannel(wye-rounds-<단체 id>)로 바로 들어온다 — 서버 호출 없음.
+ *    받은 값은 글자로만 그린다(textContent) — 팀명은 사람이 적은 글이다.
+ */
+const ROUND_BOARD = String.raw`(function(){if(window.WYE_AUDIENCE||window.__wyeRounds)return;window.__wyeRounds=1;
+var boot=window.WYE_BOOT||{};if(!boot.api||!boot.rounds)return;
+var games=null,at='',busy=false,panel,list,stamp,loadBtn;
+function el(t,c,x){var e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=String(x);return e}
+function clock(){var d=new Date();return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')}
+function say(m){if(typeof toast==='function')toast(m)}
+function ok(v){return typeof v==='number'&&v>=0&&v<=99&&Math.floor(v)===v}
+function clean(g){if(!g||typeof g!=='object'||!Array.isArray(g.teams)||!g.rounds||typeof g.rounds!=='object')return null;
+var teams=g.teams.slice(0,10).map(function(x,i){return String(x||String.fromCharCode(65+i)+'팀').slice(0,40)});
+var rows=teams.map(function(n,i){var r=Array.isArray(g.rounds)?g.rounds[i]:g.rounds[String(i)];r=Array.isArray(r)?r.slice(0,2):[];return {n:n,r1:ok(r[0])?r[0]:null,r2:ok(r[1])?r[1]:null}});
+rows.forEach(function(x){x.t=(x.r1||0)+(x.r2||0)});return {name:String(g.name||'목격! 기억!').slice(0,40),points:ok(g.points)?g.points:5,rows:rows}}
+function draw(){if(!list)return;list.replaceChildren();
+if(!games||!games.length){list.append(el('p','wyeRbEmpty','저장된 점수가 없습니다. 타임테이블 › 목격! 기억! 점수표에서 2R 까지 누르고 저장한 뒤 「불러오기」 를 누르세요.'));stamp.textContent='';return}
+games.forEach(function(g){var box=el('section','wyeRbGame');if(games.length>1)box.append(el('h3','',g.name));
+var done=g.rows.length&&g.rows.every(function(x){return x.r1!=null&&x.r2!=null});
+var sorted=g.rows.slice().sort(function(a,b){return b.t-a.t});var top=sorted.length?sorted[0].t:0;
+var tb=el('table','wyeRbTable'),hd=el('tr');['팀','1R','2R','합계'].forEach(function(h){hd.append(el('th','',h))});tb.append(hd);
+sorted.forEach(function(x){var tr=el('tr',done&&x.t===top?'win':'');tr.append(el('td','',x.n),el('td','',x.r1==null?'–':x.r1),el('td','',x.r2==null?'–':x.r2),el('td','sum',x.t));tb.append(tr)});box.append(tb);
+if(done){var w=sorted.filter(function(x){return x.t===top});var c=el('div','wyeRbChamp');c.append(el('div','k','최종 우승'+(w.length>1?' · 공동':'')));
+w.forEach(function(x){c.append(el('div','v',x.n))});c.append(el('div','p',top+'점 · '+g.points+'포인트'));box.append(c)}
+else box.append(el('p','wyeRbEmpty','아직 다 누르지 않은 팀이 있습니다.'));list.append(box)});
+stamp.textContent='불러온 시각 '+at+' · 다시 누르면 새로 가져옵니다'}
+function set(raw){games=(Array.isArray(raw)?raw:[]).map(clean).filter(Boolean);at=clock();draw()}
+function open(){if(panel)panel.hidden=false}
+function load(){if(busy)return;busy=true;if(loadBtn)loadBtn.disabled=true;
+fetch(boot.api+'?part=rounds',{credentials:'same-origin',cache:'no-store'}).then(function(r){return r.json().catch(function(){return {}}).then(function(j){
+if(r.status===401){say('관리자 로그인이 만료되었습니다.');return}if(!r.ok){say(j.error||'점수를 불러오지 못했습니다.');return}
+set(j.games);open();say(games.length?'목격! 기억! 점수를 불러왔습니다.':'아직 저장된 목격! 기억! 점수가 없습니다.')})}).catch(function(){say('서버에 연결하지 못했습니다. 인터넷 연결을 확인해 주세요.')}).then(function(){busy=false;if(loadBtn)loadBtn.disabled=false})}
+function install(){if(panel)return;
+var css=el('style');css.textContent='#wyeRb{position:fixed;top:72px;right:16px;width:min(380px,calc(100vw - 32px));max-height:calc(100vh - 96px);overflow:auto;z-index:2147483000;background:#141127;color:#eef1ff;border:1px solid #3a3560;border-radius:14px;box-shadow:0 18px 50px #000a;padding:14px;font:14px/1.5 system-ui,-apple-system,"Malgun Gothic",sans-serif}#wyeRb[hidden]{display:none}#wyeRb .hd{display:flex;align-items:center;gap:8px;margin-bottom:8px}#wyeRb .hd b{flex:1;font-size:15px}#wyeRb button{font:inherit;cursor:pointer;border:1px solid #4a4470;background:#2a2547;color:#fff;border-radius:8px;padding:5px 12px}#wyeRb button.pri{background:#6f8cff;border-color:#6f8cff;color:#050619;font-weight:700}#wyeRb h3{font-size:13px;margin:10px 0 4px;color:#b9b2e0}.wyeRbTable{width:100%;border-collapse:collapse;font-size:15px}.wyeRbTable th{font-size:12px;color:#9c95c7;font-weight:600;padding:5px 6px;border-bottom:1px solid #3a3560;text-align:center}.wyeRbTable td{padding:8px 6px;border-bottom:1px solid #2a2647;text-align:center;font-variant-numeric:tabular-nums}.wyeRbTable th:first-child,.wyeRbTable td:first-child{text-align:left}.wyeRbTable td.sum{font-weight:800;font-size:17px}.wyeRbTable tr.win td{color:#ffb85c}.wyeRbTable tr.win td:first-child::after{content:" 👑"}.wyeRbChamp{margin-top:10px;text-align:center;padding:12px;border-radius:12px;background:#3a2a0d;border:1px solid #5a4214}.wyeRbChamp .k{font-size:12px;color:#d8b47a;letter-spacing:.08em}.wyeRbChamp .v{font-size:20px;font-weight:800;color:#ffb85c}.wyeRbChamp .p{font-size:12px;color:#d8b47a;margin-top:2px}.wyeRbEmpty{color:#9c95c7;font-size:13px;margin:8px 0}.wyeRbStamp{font-size:11px;color:#7d77a8;text-align:right;margin-top:8px}#wyeRbNav{margin-left:6px}';
+document.head.append(css);
+panel=el('aside');panel.id='wyeRb';panel.hidden=true;panel.setAttribute('aria-label','목격! 기억! 점수');
+var hd=el('div','hd');hd.append(el('b','','목격! 기억! 점수'));loadBtn=el('button','pri','불러오기');loadBtn.type='button';loadBtn.onclick=load;
+var x=el('button','','닫기');x.type='button';x.onclick=function(){panel.hidden=true};hd.append(loadBtn,x);
+list=el('div');stamp=el('p','wyeRbStamp');panel.append(hd,list,stamp);document.body.append(panel);draw();
+function opener(){var b=el('button','','목격! 기억! 점수');b.type='button';b.onclick=function(){if(panel.hidden){open();if(!games)load()}else panel.hidden=true};return b}
+var names=document.getElementById('wyeNames');if(names&&names.parentNode)names.parentNode.insertBefore(opener(),names.nextSibling);
+var nav=document.querySelector('#present .presentNav');if(nav){var nb=opener();nb.id='wyeRbNav';nb.textContent='점수';nav.append(nb);
+setInterval(function(){var on=typeof dualConnected==='function'&&dualConnected();nb.style.display=on?'':'none';if(!on&&typeof showing!=='undefined'&&showing&&!panel.hidden)panel.hidden=true},1000)}
+try{var ch=new BroadcastChannel('wye-rounds-'+boot.id);ch.onmessage=function(e){var d=e.data;if(!d||d.type!=='wye-rounds'||!Array.isArray(d.games))return;set(d.games);open();say('목격! 기억! 점수가 들어왔습니다.')}}catch(e){}}
+if(document.readyState==='loading')addEventListener('DOMContentLoaded',install);else install()})();`;
+
 /** 4 의 체크박스를 상태와 잇는다 — 원본 전역(state · drawStatus · invalidateDraw)을 감싸 쓴다. 없으면 아무것도 안 한다. */
 const DRAW_GENDER = String.raw`(function(){if(window.__wyeDrawGender)return;window.__wyeDrawGender=1;
 function install(){try{var cb=document.getElementById('drawGender');if(!cb||typeof state!=='object'||!state||typeof drawStatus!=='function'||typeof invalidateDraw!=='function')return;
@@ -158,13 +228,16 @@ post(d)});
 function go(){new MutationObserver(function(ms){for(var i=0;i<ms.length;i++)for(var j=0;j<ms[i].addedNodes.length;j++)scan(ms[i].addedNodes[j])}).observe(document.body,{childList:true,subtree:true});scan(document.body)}
 if(document.body)go();else addEventListener('DOMContentLoaded',go)})();`;
 
-/** 문서 머리에 넣을 보정 — 스타일 + 팀 배정 맞춤 스크립트 + 목격! 기억! 답안 뒤 BGM + 성별 고루 섞기 체크박스 + STOP & GO 결과 보내기. */
+/** 문서 머리에 넣을 보정 — 스타일 + 팀 배정 맞춤 스크립트 + 목격! 기억! 답안 뒤 BGM + 성별 고루 섞기 체크박스 + STOP & GO 결과 보내기
+ *  + STOP & GO 팀명(A팀) + 목격! 기억! 점수 사회자 칸. */
 export const PRESENTER_FIX_HTML =
   "<style>html:has(body.wyeAudience),body.wyeAudience,html:has(.present.active),html:has(.present.active) body{overflow:hidden!important}</style>" +
   "<script>" + SCREEN_FIX.replace("__FIT__", () => JSON.stringify(DRAW_FIT).replace(/</g, "\\u003c")) + "<\/script>" +
   "<script>" + MEMORY_BGM.replace("__WAIT__", String(MEMORY_AFTER_MS)).replace("__FADE__", String(MEMORY_FADE_MS)) + "<\/script>" +
   "<script>" + DRAW_GENDER + "<\/script>" +
-  "<script>" + STOP_SEND.replace("__FINAL__", () => JSON.stringify(STOP_FINAL).replace(/</g, "\\u003c")) + "<\/script>";
+  "<script>" + STOP_SEND.replace("__FINAL__", () => JSON.stringify(STOP_FINAL).replace(/</g, "\\u003c")) + "<\/script>" +
+  "<script>" + STOP_LABELS + "<\/script>" +
+  "<script>" + ROUND_BOARD + "<\/script>";
 
 const LOADER = String.raw`(function () {
   var CFG = __CFG__;
@@ -205,7 +278,7 @@ const LOADER = String.raw`(function () {
     var template = await templateP;
     el.msg.textContent = "진행 화면을 여는 중…";
     var html = template;
-    CFG.patches.forEach(function (p) { if (html.split(p[0]).length === 2) html = html.replace(p[0], function () { return p[1]; }); });
+    CFG.patches.forEach(function (p) { var parts = html.split(p[0]); if (parts.length === (p[2] || 1) + 1) html = parts.join(p[1]); });
     html = html
       .replace(/__WYE_ASSET_(\d+)__/g, function (m, id) { return urls[id] || m; })
       .replace("__WYE_SESSION__", function () { return CFG.sessionJson; })
@@ -229,7 +302,7 @@ export function renderPresenterShell(input: { title: string; state: PresenterSta
     sessionJson: jsonForScript(input.state),
     bootJson: jsonForScript(input.boot),
     fixHtml: PRESENTER_FIX_HTML,
-    patches: DRAW_GENDER_PATCHES,
+    patches: [...DRAW_GENDER_PATCHES, ...TEAM_LETTER_PATCHES],
   };
   const title = input.title.replace(/[<&>]/g, (c) => ({ "<": "&lt;", "&": "&amp;", ">": "&gt;" })[c] as string);
   return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>WYE · 진행 화면 · ${title}</title>

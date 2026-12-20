@@ -79,7 +79,23 @@ export function fillTeams(teams: readonly Team[], free: readonly string[], peopl
   return out;
 }
 
-export const teamLabel = (t: Pick<Team, "name">, i: number) => t.name.trim() || `${i + 1}팀`;
+/**
+ * 팀 표기(2026-12-20 대표님 — 1~7팀 → A~G팀). 저장된 팀 순서(0 부터)는 그대로 두고 보이는 글자만 바꾼다.
+ *   teamLetter   A팀 · B팀 …(순서만)
+ *   teamName     손님이 보는 곳(리포트 · BAR-O 현장 앱) — 팀명, 없으면 A팀
+ *   teamLabel    직원이 보는 곳(팀 편성 · 대본 · 타임테이블 · 진행 화면) — 「산타(A팀)」, 팀명이 없으면 A팀
+ */
+export const teamLetter = (i: number) => `${String.fromCharCode(65 + Math.max(0, Math.min(25, i)))}팀`;
+export const teamName = (t: Pick<Team, "name">, i: number) => t.name.trim() || teamLetter(i);
+/** 글자만 있는 팀명(진행 화면 · 서버가 돌려준 이름)에도 쓴다. 이미 「(A팀)」 이 붙었거나 이름이 「A팀」 · 「A」 면 겹쳐 붙이지 않는다. */
+export function letterLabel(name: string, i: number): string {
+  const n = name.trim();
+  const l = teamLetter(i);
+  if (!n || n === l || n === l.slice(0, 1)) return l;
+  if (n.endsWith(`(${l})`)) return n;
+  return `${n}(${l})`;
+}
+export const teamLabel = (t: Pick<Team, "name">, i: number) => letterLabel(t.name, i);
 
 /** 「팀 명단 복사」 — `팀명 "구호"` 줄과 닉네임 목록. */
 export function teamsText(teams: readonly Team[], people: readonly TeamPerson[]): string {

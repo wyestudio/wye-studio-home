@@ -35,13 +35,13 @@ const people = [
   { id: "c", nick: "Rachel", count: 0 },
 ];
 
-test("저장한 편성이 없으면 추천 편성, 이름은 닉네임 · 팀명이 비면 n팀", () => {
+test("저장한 편성이 없으면 추천 편성, 이름은 닉네임 · 팀명이 비면 A팀(2026-12-20 — 1~7팀 → A~G)", () => {
   const { teams, autoPlaced } = baroTeams(people, null);
   assert.equal(autoPlaced, 0);
   assert.equal(teams.length, 1);
   assert.deepEqual(teams[0], {
     seat: 1,
-    name: "1팀",
+    name: "A팀",
     members: [
       { name: "엘레나", rooms: 30, gender: "여성" },
       { name: "Cindy", rooms: 5, gender: "남성" },
@@ -61,7 +61,7 @@ test("저장한 편성은 그대로, 없어진 사람은 빼고 미배정은 채
     [
       // 인원이 같으면 방수 합이 적은 팀으로(fillTeams 규칙)
       [1, "호랑이", ["엘레나"]],
-      [2, "2팀", ["Cindy", "Rachel"]],
+      [2, "B팀", ["Cindy", "Rachel"]],
     ]
   );
 });

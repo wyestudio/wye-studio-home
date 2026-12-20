@@ -13,6 +13,7 @@ import {
   reconcileTeams,
   suggestTeams,
   teamLabel,
+  teamLetter,
   teamsText,
   type Team,
   type TeamPerson,
@@ -242,7 +243,7 @@ export function TeamsTab({
                   label="팀명"
                   max={TEAM_NAME_MAX}
                   value={t.name}
-                  placeholder={`${i + 1}팀`}
+                  placeholder={teamLetter(i)}
                   disabled={cancelled}
                   onSave={(v) => setField(i, "name", v)}
                 />

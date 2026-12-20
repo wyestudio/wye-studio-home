@@ -4,10 +4,10 @@ import { loadGroup } from "@/lib/groupAdmin";
 import { scheduleOf } from "@/lib/groupStage";
 import { loadBaroSettings, loadNametagMode, loadSavedTeams, loadTeamPeople } from "@/lib/groupPeople";
 import { loadActivities, loadActivityCatalog } from "@/lib/groupRunServer";
-import { TEAM_NAME_MAX, teamCountFor } from "@/lib/groupTeams";
+import { TEAM_MAX, TEAM_NAME_MAX, teamCountFor, teamLabel } from "@/lib/groupTeams";
 import { rangeCount } from "@/lib/sessionNametag";
 import { cleanLine } from "@/lib/textClean";
-import { ACTIVITY_SLOTS_MAX, rankingFromScores, rankingPoints, type ActivityResult, type CatalogItem } from "@/lib/groupActivities";
+import { ACTIVITY_SLOTS_MAX, WINNER_POINTS_DEFAULT, rankingFromScores, rankingPoints, type ActivityResult, type CatalogItem } from "@/lib/groupActivities";
 import {
   buildPresenterState,
   cleanText,
@@ -257,6 +257,31 @@ export async function presenterAssets(): Promise<PresenterAssets> {
     template: { path: m.template, url: urlOf.get(base + m.template)!, bytes: m.templateBytes },
     files: m.files.map((f) => ({ ...f, url: urlOf.get(base + f.path)! })),
   };
+}
+
+/** 진행 화면 사회자 칸(목격! 기억! 점수)이 받는 한 게임 — 팀은 팀 편성 순서의 「산타(A팀)」, rounds 는 팀 번호 → [1R, 2R]. */
+export type RoundBoardGame = { name: string; points: number; teams: string[]; rounds: Record<string, number[]> };
+
+/**
+ * 목격! 기억! 라운드 점수(타임테이블 점수표가 저장한 것) → 진행 화면 「불러오기」(2026-12-20 대표님). 단체만.
+ * 점수표를 저장한 칸만 돌려준다(아직 없으면 빈 목록). 이름 · 연락처는 없다 — 팀명과 점수뿐이다.
+ */
+export async function loadRoundBoard(id: string): Promise<RoundBoardGame[]> {
+  const supabase = createAdminClient();
+  const [catalog, teams, { data, error }] = await Promise.all([
+    loadActivityCatalog(true),
+    loadSavedTeams(id),
+    supabase.from("group_activities").select("idx, catalog_id, result").eq("inquiry_id", id).eq("kind", "recreation").order("idx"),
+  ]);
+  if (error) throw new Error(error.message);
+  const labels = (teams ?? []).slice(0, TEAM_MAX).map((t, i) => teamLabel(t, i));
+  const byId = new Map(catalog.map((c) => [c.id, c]));
+  return (data ?? []).flatMap((row) => {
+    const c = byId.get(row.catalog_id as string);
+    const rounds = (row.result as ActivityResult | null)?.rounds;
+    if (!c || gameOfActivity(c.name) !== "memory" || !rounds || !labels.length) return [];
+    return [{ name: c.name, points: c.points || WINNER_POINTS_DEFAULT, teams: labels, rounds }];
+  });
 }
 
 /** STOP & GO 최종 결과 → 그 게임의 점수 방식에 맞는 결과(보통 순위). 게임 안 총점은 game 에 같이 남긴다. */

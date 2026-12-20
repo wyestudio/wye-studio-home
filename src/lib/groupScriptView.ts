@@ -5,7 +5,7 @@ import { loadScriptBlocks, loadGroupScript, loadScriptRuns, type ScriptRun } fro
 import { loadSavedTeams, loadTeamPeople } from "@/lib/groupPeople";
 import { DEFAULT_SETTINGS, assembleScript, scriptVars, type ScriptBlock, type ScriptEntry, type ScriptSettings } from "@/lib/groupScript";
 import { DEFAULT_FLAGS, buildTimetable, layoutTimetable, mergeTimetable, type Segment, type TimetableFlags } from "@/lib/groupTimetable";
-import { TEAM_SIZE, reconcileTeams, suggestTeams, teamCountFor, teamLabel } from "@/lib/groupTeams";
+import { TEAM_SIZE, reconcileTeams, suggestTeams, teamCountFor, teamLabel, teamLetter } from "@/lib/groupTeams";
 import { scheduleOf, toSettlementOptions } from "@/lib/groupStage";
 import { dateLabel } from "@/lib/groupPricing";
 import { getSiteSkin } from "@/lib/siteSeason";
@@ -57,7 +57,7 @@ export async function loadScriptView(id: string): Promise<ScriptView | null> {
     getSiteSkin(),
   ]);
   const teams = savedTeams ? reconcileTeams(savedTeams, people).teams : people.length ? suggestTeams(people) : [];
-  const teamNames = teams.length ? teams.map((t, i) => teamLabel(t, i)) : Array.from({ length: teamCountFor(g.headcount) }, (_, i) => `${i + 1}팀`);
+  const teamNames = teams.length ? teams.map((t, i) => teamLabel(t, i)) : Array.from({ length: teamCountFor(g.headcount) }, (_, i) => teamLetter(i));
   const activities = await loadActivities(id, catalog, teamNames.length);
   const byId = new Map(catalog.map((c) => [c.id, c]));
   const nameOf = (a: (typeof activities)[number]) => {
