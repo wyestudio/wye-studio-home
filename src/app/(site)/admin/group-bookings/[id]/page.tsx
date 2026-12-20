@@ -412,6 +412,7 @@ export default async function AdminGroupBookingDetailPage({
           id={id}
           cancelled={cancelled}
           startTime={sch.time}
+          date={sch.date}
           dateText={sch.date ? dateLabel(sch.date) : null}
           eventMinutes={sch.minutes}
           segments={runData.segments}

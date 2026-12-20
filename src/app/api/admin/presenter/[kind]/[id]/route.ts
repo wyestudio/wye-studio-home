@@ -2,8 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { revalidatePath } from "next/cache";
 import { currentAdminSession } from "@/lib/adminSession";
 import { writeAuditLog } from "@/lib/auditLog";
-import { PRESENTER_STATE_MAX_BYTES, cleanPresenterState, isPresenterKind, teamsFromDraw, type PresenterKind } from "@/lib/presenter";
-import { loadPresenterContext, loadPresenterTeamNames, saveDrawTeams, savePresenterState } from "@/lib/presenterServer";
+import { PRESENTER_STATE_MAX_BYTES, cleanPresenterState, isPresenterKind, stopTotalsFrom, teamsFromDraw, type PresenterKind } from "@/lib/presenter";
+import { loadPresenterContext, loadPresenterTeamNames, saveDrawTeams, savePresenterState, saveStopResult } from "@/lib/presenterServer";
 
 export const dynamic = "force-dynamic";
 
@@ -14,6 +14,7 @@ export const dynamic = "force-dynamic";
  *   GET                지금 상태 → { state, warnings }
  *   PUT  { state }     진행 화면의 상태를 저장(아는 모양만 — cleanPresenterState)
  *   POST ?action=draw  { teams: [[참가자 id…]…], names }   현장 추첨 결과를 팀 편성에 저장하고 BAR-O 를 「미리 배정」 으로(단체만)
+ *   POST ?action=stop  { teams: [{ r1, r2 }…] }           STOP & GO 최종 결과(조 순서) → 진행 게임 기록의 순위 · 포인트 · 게임 점수(단체만)
  *
  * ⚠️ 상태에는 닉네임 · 방수 · 팀명 · 그림만 있다. 이름 · 연락처는 오가지 않는다(회차는 닉네임이 없으면 이름 — 명찰과 같은 결정).
  */
@@ -83,7 +84,9 @@ export async function PUT(request: NextRequest, ctx: Params) {
 export async function POST(request: NextRequest, ctx: Params) {
   const g = await guard(request, ctx, true);
   if (g instanceof NextResponse) return g;
-  if (request.nextUrl.searchParams.get("action") !== "draw") return json({ error: "없는 동작입니다." }, 400);
+  const action = request.nextUrl.searchParams.get("action");
+  if (action === "stop") return postStop(request, g);
+  if (action !== "draw") return json({ error: "없는 동작입니다." }, 400);
   if (g.kind !== "group") return json({ error: "회차의 추첨 결과는 진행 화면 안에만 저장됩니다(팀 편성 탭이 없습니다)." }, 400);
   let body: { teams?: unknown; names?: unknown } | null = null;
   try {
@@ -110,6 +113,40 @@ export async function POST(request: NextRequest, ctx: Params) {
     return json({ ok: true, teams: res.teams.length });
   } catch (err) {
     console.error("[presenter] 추첨 저장 실패", err);
+    return json({ error: err instanceof Error ? err.message : "저장하지 못했습니다." }, 500);
+  }
+}
+
+/** STOP & GO 최종 결과 → 진행 게임 기록(단체만 — 회차에는 진행 게임 기록이 없다). 같은 결과면 아무것도 안 한다. */
+async function postStop(request: NextRequest, g: { kind: PresenterKind; id: string }) {
+  if (g.kind !== "group") return json({ error: "회차의 STOP & GO 결과는 진행 화면 안에만 남습니다." }, 400);
+  if (Number(request.headers.get("content-length") ?? 0) > 16 * 1024) return json({ error: "요청이 너무 큽니다." }, 413);
+  let body: unknown = null;
+  try {
+    body = await request.json();
+  } catch {
+    return json({ error: "요청 모양이 다릅니다." }, 400);
+  }
+  const res = stopTotalsFrom(body);
+  if ("error" in res) return json({ error: res.error }, 400);
+  try {
+    const c = await loadPresenterContext(g.kind, g.id);
+    if (!c) return json({ error: "찾을 수 없습니다." }, 404);
+    if (c.cancelled) return json({ error: "취소된 단체입니다." }, 400);
+    const saved = await saveStopResult(g.id, res.totals);
+    if (saved.changed) {
+      await writeAuditLog({
+        action: "group_booking.updated",
+        targetType: "group_booking_inquiry",
+        targetId: g.id,
+        summary: `진행 화면 STOP & GO 최종 결과를 진행 게임 기록에 넣음(${res.totals.join(" · ")})`,
+        detail: { totals: res.totals, source: "presenter" },
+      });
+      revalidatePath(`/admin/group-bookings/${g.id}`);
+    }
+    return json({ ok: true, changed: saved.changed, message: saved.message });
+  } catch (err) {
+    console.error("[presenter] STOP & GO 결과 저장 실패", err);
     return json({ error: err instanceof Error ? err.message : "저장하지 못했습니다." }, 500);
   }
 }
