@@ -10,26 +10,35 @@ import {
   WINNER_POINTS_DEFAULT,
   CUSTOM_POINTS_MAX,
   kindLabel,
+  rankPoints,
   resultText,
   scoreModeLabel,
   type Activity,
   type ActivityKind,
+  type ActivityResult,
   type CatalogItem,
+  type ScoreMode,
 } from "@/lib/groupActivities";
 import { SEGMENT_MAX, layoutTimetable, programMinutes, type Segment, type TimetableFlags } from "@/lib/groupTimetable";
 import { resetTimetable, saveActivities, saveTimetable } from "../groupActions";
 import { ActionNote, useGroupAction } from "./GroupDetailClient";
+import { Tag, TimetableView } from "./TimetableView";
 
 /**
  * 타임테이블 탭(2026-11-30 대표님) — 행사 시작 시각 기준 자동 시간표 + 단체별 수정, 그리고 이 단체가 하는 레크 · 미니게임 기록.
  *
  * 구간은 길이를 고치면 뒤가 밀린다(본편은 순서대로 이어 붙음). 손댄 구간은 「수정」 표시가 붙고 옵션이 바뀌어도 그대로 남는다.
  * 세팅 · 정리 구간은 파티룸 · 정리 체크리스트로, 방탈출 구간은 게임 카드로 이어진다. 저장은 카드마다 따로.
+ *
+ * 두 카드 모두 처음에는 「보기 화면」(TimetableView · GameView)이고, 「편집」 을 눌렀을 때만 입력 칸이 나온다(2026-12-20 대표님 —
+ * 편집 화면 같아서 보기 불편하다). 저장하면 보기 화면으로 돌아오고, 「취소」 는 고친 것을 버린다.
  */
 export function TimetableTab(props: {
   id: string;
   cancelled: boolean;
   startTime: string | null;
+  /** 행사 날짜 YYYY-MM-DD(KST) — 보기 화면의 당일 「진행 중」 강조에만 쓴다. */
+  date: string | null;
   dateText: string | null;
   eventMinutes: number;
   segments: Segment[];
@@ -47,13 +56,19 @@ export function TimetableTab(props: {
   teamsHref: string;
   reportHref: string;
 }) {
+  const [editTimetable, setEditTimetable] = useState(false);
+  const [editGames, setEditGames] = useState(false);
+  // 둘 다 보기 화면이면 넓은 화면에서 나란히(시안), 하나라도 편집 중이면 입력 칸이 넓게 쓰도록 한 줄씩.
+  const side = !editTimetable && !editGames;
   return (
-    <div className="flex flex-col gap-4">
-      <TimetableCard {...props} />
-      <ActivitiesCard {...props} />
+    <div className={side ? "grid items-start gap-4 lg:grid-cols-[3fr_2fr]" : "flex flex-col gap-4"}>
+      <TimetableCard {...props} editing={editTimetable} setEditing={setEditTimetable} />
+      <ActivitiesCard {...props} editing={editGames} setEditing={setEditGames} />
     </div>
   );
 }
+
+type CardProps = Parameters<typeof TimetableTab>[0] & { editing: boolean; setEditing: (v: boolean) => void };
 
 // ── 타임테이블 ──────────────────────────────────────────────────
 
@@ -61,6 +76,7 @@ function TimetableCard({
   id,
   cancelled,
   startTime,
+  date,
   dateText,
   eventMinutes,
   segments: initial,
@@ -68,9 +84,13 @@ function TimetableCard({
   saved,
   staff,
   activities,
+  icebreaking,
+  teamNames,
   venueHref,
   afterHref,
-}: Parameters<typeof TimetableTab>[0]) {
+  editing,
+  setEditing,
+}: CardProps) {
   const { pending, note, run } = useGroupAction();
   const [rows, setRows] = useState<Segment[]>(initial);
   const [flags, setFlags] = useState<TimetableFlags>(initialFlags);
@@ -99,11 +119,38 @@ function TimetableCard({
     setRows((cur) => [...cur.slice(0, after + 1), seg, ...cur.slice(after + 1)]);
   };
   // 토글은 저장하면 서버가 자동 구간을 다시 만든다(시상 · 생파 구간이 생기거나 사라진다).
-  const save = () => run(() => saveTimetable({ id, segments: rows, flags }));
+  const save = () => run(() => saveTimetable({ id, segments: rows, flags }), () => setEditing(false));
+  const cancel = () => {
+    if (dirty && !window.confirm("고친 내용을 버리고 보기 화면으로 돌아갈까요?")) return;
+    setRows(initial);
+    setFlags(initialFlags);
+    setEditing(false);
+  };
+
+  if (!editing)
+    return (
+      <div className="flex flex-col gap-1">
+        <TimetableView
+          laid={layoutTimetable(initial, startTime, minigames)}
+          date={date}
+          dateText={dateText}
+          startTime={startTime}
+          eventMinutes={eventMinutes}
+          flags={initialFlags}
+          icebreaking={icebreaking}
+          teamCount={teamNames.length}
+          venueHref={venueHref}
+          afterHref={afterHref}
+          onEdit={() => setEditing(true)}
+          cancelled={cancelled}
+        />
+        <ActionNote note={note} />
+      </div>
+    );
 
   return (
     <AdminCard
-      title="타임테이블"
+      title="타임테이블 편집"
       aside={
         <span className="text-body-sm text-muted">
           {dateText ?? "날짜 미정"} {startTime ?? ""} · 본편 {total}분{total !== eventMinutes ? <span className="text-wait"> (예약 {eventMinutes}분)</span> : ""}
@@ -207,6 +254,9 @@ function TimetableCard({
           <button type="button" onClick={save} disabled={pending || !dirty} className={adminButtonClass("primary")}>
             {pending ? "저장 중…" : "타임테이블 저장"}
           </button>
+          <button type="button" onClick={cancel} disabled={pending} className={adminButtonClass("secondary")}>
+            취소
+          </button>
           {saved && (
             <button
               type="button"
@@ -252,14 +302,15 @@ const ranksToGroups = (ranks: Record<string, string>): number[][] => {
   return [...byRank.entries()].sort((a, b) => a[0] - b[0]).map(([, g]) => g.sort((a, b) => a - b));
 };
 
-function ActivitiesCard({ id, cancelled, activities, catalog, teamNames, teamsSaved, icebreaking, teamsHref, reportHref }: Parameters<typeof TimetableTab>[0]) {
+function ActivitiesCard({ id, cancelled, activities, catalog, teamNames, teamsSaved, icebreaking, teamsHref, reportHref, editing, setEditing }: CardProps) {
   const { pending, note, run } = useGroupAction();
   const [rows, setRows] = useState<Draft[]>(() => activities.map(toDraft));
   const byId = new Map(catalog.map((c) => [c.id, c]));
   const toSave = (list: Draft[]): Activity[] =>
     list.map(({ ranks, ...a }) => {
       const c = a.catalog_id ? byId.get(a.catalog_id) : null;
-      return { ...a, result: c?.score_mode === "ranking" ? { ranking: ranksToGroups(ranks) } : a.result };
+      // 게임 안 점수(STOP & GO 총점 — 진행 화면이 넣는다)는 순위를 손으로 고쳐도 남긴다. 칸 순서는 cleanActivities 와 같게(바뀐 것 비교가 글자 비교다).
+      return { ...a, result: c?.score_mode === "ranking" ? { ranking: ranksToGroups(ranks), ...(a.result.game ? { game: a.result.game } : {}) } : a.result };
     });
   const noId = (list: Activity[]) => list.map((a) => ({ kind: a.kind, idx: a.idx, catalog_id: a.catalog_id, variant: a.variant, result: a.result, memo: a.memo }));
   const dirty = JSON.stringify(noId(toSave(rows))) !== JSON.stringify(noId(activities));
@@ -269,11 +320,93 @@ function ActivitiesCard({ id, cancelled, activities, catalog, teamNames, teamsSa
     if (rows.filter((r) => r.kind === kind).length >= ACTIVITY_SLOTS_MAX) return;
     setRows((cur) => [...cur, { id: null, kind, idx: cur.filter((r) => r.kind === kind).length, catalog_id: null, variant: null, result: {}, memo: null, ranks: {} }]);
   };
-  const save = () => run(() => saveActivities({ id, activities: toSave(rows) }));
+  const save = () => run(() => saveActivities({ id, activities: toSave(rows) }), () => setEditing(false));
+  const cancel = () => {
+    if (dirty && !window.confirm("고친 내용을 버리고 보기 화면으로 돌아갈까요?")) return;
+    setRows(activities.map(toDraft));
+    setEditing(false);
+  };
+
+  if (!editing)
+    return (
+      <AdminCard
+        title="진행 게임"
+        aside={
+          !cancelled && (
+            <button type="button" onClick={() => setEditing(true)} className={adminButtonClass("secondary")}>
+              편집
+            </button>
+          )
+        }
+      >
+        <p className="-mt-2 mb-1 text-body-sm text-muted">
+          팀 {teamNames.length}개{teamsSaved ? "" : " (추천 편성 · 저장 전)"} ·{" "}
+          <Link href={teamsHref} className="text-glow underline">
+            팀 편성
+          </Link>{" "}
+          · 결과는{" "}
+          <Link href={reportHref} className="text-glow underline">
+            리포트
+          </Link>{" "}
+          점수표에 들어갑니다.
+        </p>
+        {ACTIVITY_KINDS.map((kind) => {
+          const list = activities.filter((a) => a.kind === kind.key);
+          return (
+            <section key={kind.key} className="mt-4">
+              <h3 className="text-label font-semibold text-muted">
+                {kind.label} <span className="font-normal">— {kind.hint}</span>
+              </h3>
+              {list.length === 0 ? (
+                <p className="mt-2 text-body-sm text-muted">아직 고른 게임이 없어요.</p>
+              ) : (
+                <ol className="mt-1 divide-y divide-border">
+                  {list.map((a, n) => {
+                    const c = a.catalog_id ? byId.get(a.catalog_id) : null;
+                    const chips = c ? resultChips(c.score_mode, c.points, a.result, teamNames) : [];
+                    return (
+                      <li key={`${kind.key}-${n}`} className="grid grid-cols-[1.5rem_1fr] gap-2 py-2.5">
+                        <span className="grid h-6 w-6 place-items-center rounded-full bg-fill text-micro tabular-nums text-muted">{n + 1}</span>
+                        <div className="min-w-0">
+                          <p className="font-semibold text-foreground">
+                            {c?.name ?? "게임 미정"}
+                            {c && (
+                              <span className="ml-2 text-micro font-normal text-muted">
+                                {[a.variant, c.default_minutes ? `${c.default_minutes}분` : null, scoreModeLabel(c.score_mode)].filter(Boolean).join(" · ")}
+                              </span>
+                            )}
+                          </p>
+                          {c &&
+                            (chips.length ? (
+                              <div className="mt-1.5 flex flex-wrap gap-1.5">
+                                {chips.map((x) => (
+                                  <Tag key={x.text} tone={x.first ? "warn" : "idle"}>
+                                    {x.text}
+                                  </Tag>
+                                ))}
+                              </div>
+                            ) : (
+                              <p className="mt-1 text-body-sm text-muted">결과 아직 없음</p>
+                            ))}
+                          {a.memo && <p className="mt-1 text-body-sm text-muted">{a.memo}</p>}
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ol>
+              )}
+            </section>
+          );
+        })}
+        <div className="mt-1">
+          <ActionNote note={note} />
+        </div>
+      </AdminCard>
+    );
 
   return (
     <AdminCard
-      title="진행 게임 — 레크리에이션 · 미니게임"
+      title="진행 게임 편집 — 레크리에이션 · 미니게임"
       aside={
         <span className="text-body-sm text-muted">
           팀 {teamNames.length}개{teamsSaved ? "" : " (추천 편성 · 저장 전)"} ·{" "}
@@ -407,6 +540,15 @@ function ActivitiesCard({ id, cancelled, activities, catalog, teamNames, teamsSa
                       </div>
                     )}
                     {c && <p className="mt-1 text-micro text-muted">{summary ?? "결과 아직 없음"}</p>}
+                    {c && d.result.game && (
+                      <p className="mt-0.5 text-micro text-muted">
+                        진행 화면 게임 점수 —{" "}
+                        {Object.entries(d.result.game)
+                          .sort((x, y) => y[1] - x[1])
+                          .map(([t, n]) => `${teamNames[Number(t)] ?? `${Number(t) + 1}팀`} ${n}점`)
+                          .join(" · ")}
+                      </p>
+                    )}
                     <input value={d.memo ?? ""} disabled={cancelled} onChange={(e) => patch(i, () => ({ memo: e.target.value || null }))} maxLength={200} placeholder="한 줄 메모(반응 · 특이사항)" aria-label="메모" className={`${adminInputClass} mt-2`} />
                   </li>
                 );
@@ -420,6 +562,9 @@ function ActivitiesCard({ id, cancelled, activities, catalog, teamNames, teamsSa
           <button type="button" onClick={save} disabled={pending || !dirty} className={adminButtonClass("primary")}>
             {pending ? "저장 중…" : "게임 기록 저장"}
           </button>
+          <button type="button" onClick={cancel} disabled={pending} className={adminButtonClass("secondary")}>
+            취소
+          </button>
           {dirty && !pending && <span className="text-body-sm text-wait">저장하지 않은 변경이 있어요.</span>}
           <span className="text-micro text-muted">{kindLabel("recreation")} · {kindLabel("minigame")} 모두 한 번에 저장돼요.</span>
         </div>
@@ -429,4 +574,28 @@ function ActivitiesCard({ id, cancelled, activities, catalog, teamNames, teamsSa
       </div>
     </AdminCard>
   );
+}
+
+/**
+ * 보기 화면의 결과 칩 — 1등(1위 · 최고 점수)은 강조. 순위는 리포트 배점(10 · 7 · 5 · 3 · 1)을 「포인트」 로 함께,
+ * 게임 안 점수(result.game — STOP & GO 총점)가 있으면 「112점」 도 함께 — 게임 최종 화면과 같은 말(점수 · 포인트).
+ */
+function resultChips(mode: ScoreMode, points: number, result: ActivityResult, teamNames: readonly string[]): { text: string; first: boolean }[] {
+  const name = (t: number) => teamNames[t] ?? `${t + 1}팀`;
+  if (mode === "winner") return (result.winners ?? []).map((t) => ({ text: `1등 ${name(t)} · ${points || WINNER_POINTS_DEFAULT}포인트`, first: true }));
+  if (mode === "ranking") {
+    const out: { text: string; first: boolean }[] = [];
+    let pos = 1;
+    for (const g of result.ranking ?? []) {
+      for (const t of g) {
+        const game = result.game?.[String(t)];
+        out.push({ text: `${pos}위 ${name(t)}${game != null ? ` · ${game}점` : ""} · ${rankPoints(pos)}포인트`, first: pos === 1 });
+      }
+      pos += g.length;
+    }
+    return out;
+  }
+  const entries = Object.entries(result.scores ?? {}).sort((a, b) => b[1] - a[1] || Number(a[0]) - Number(b[0]));
+  const top = entries[0]?.[1];
+  return entries.map(([t, p]) => ({ text: `${name(Number(t))} ${p}점`, first: p === top }));
 }
