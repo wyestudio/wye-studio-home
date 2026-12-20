@@ -9,6 +9,7 @@ import { loadTemplate, loadTemplateVersion } from "@/lib/groupFormTemplates";
 import { cleanCatalog } from "@/lib/groupActivities";
 import { BLOCKS_MAX, cleanBlockSeed } from "@/lib/groupScript";
 import { DEFAULT_SCRIPT_BLOCKS, seedRow } from "@/lib/groupScriptServer";
+import { cleanPages, cleanVersionName } from "@/lib/slideScript";
 
 /**
  * 단체 도구(관리자 개편 7단계) — 안내 문자 문구 · 체크리스트 양식 · 리포트 기본값.
@@ -226,6 +227,81 @@ export async function restoreScriptLibrary(): Promise<ActionResult> {
     return { success: true, message: `기본 블록 ${missing.length}개를 더했습니다.` };
   } catch (err) {
     return toActionError(err, "넣지 못했습니다.");
+  }
+}
+
+// ── 슬라이드 대본 버전(2026-12-20) ─────────────────────────────────
+
+const SLIDE_VERSIONS_MAX = 40;
+const dupDefault = (m: string) => (m.includes("slide_script_versions_default_key") ? "기본 버전은 종류마다 하나예요." : m);
+
+/** 버전 멘트 · 이름 저장. 이 버전을 쓰는 단체 · 회차 진행 모드에 바로 보인다(단체에서 고친 장은 그 단체 것이 이긴다). */
+export async function saveSlideVersion(input: { id: string; name: unknown; pages: unknown }): Promise<ActionResult> {
+  try {
+    const supabase = await requireAdmin();
+    if (!UUID_RE.test(input.id)) return { error: "버전을 찾을 수 없습니다." };
+    const n = cleanVersionName(input.name);
+    if ("error" in n) return n;
+    const res = cleanPages(input.pages);
+    if ("error" in res) return res;
+    const { data, error } = await supabase
+      .from("slide_script_versions")
+      .update({ name: n.name, pages: res.pages, updated_at: new Date().toISOString() })
+      .eq("id", input.id)
+      .select("id");
+    if (error) return { error: error.message };
+    if (!data?.length) return { error: "버전을 찾을 수 없습니다." };
+    await writeAuditLog({ action: "group_booking.updated", targetType: "group_booking_inquiry", targetId: "slide-script", summary: `슬라이드 대본 버전 저장 — ${n.name}` });
+    revalidatePath("/admin/group-tools/scripts");
+    return { success: true, message: "저장했습니다. 이 버전을 쓰는 단체 · 회차의 진행 모드에 바로 반영돼요." };
+  } catch (err) {
+    return toActionError(err, "저장에 실패했습니다.");
+  }
+}
+
+/** 버전 복사 — 특별 행사용(크리스마스 · 기업 행사 …). 복사본은 기본 표시 없이 맨 뒤에 붙는다. */
+export async function copySlideVersion(input: { id: string; name: unknown }): Promise<{ id: string; success: true; message: string } | { error: string }> {
+  try {
+    const supabase = await requireAdmin();
+    if (!UUID_RE.test(input.id)) return { error: "버전을 찾을 수 없습니다." };
+    const n = cleanVersionName(input.name);
+    if ("error" in n) return n;
+    const { data: src, error } = await supabase.from("slide_script_versions").select("pages").eq("id", input.id).maybeSingle();
+    if (error) return { error: error.message };
+    if (!src) return { error: "버전을 찾을 수 없습니다." };
+    const { count } = await supabase.from("slide_script_versions").select("id", { count: "exact", head: true });
+    if ((count ?? 0) >= SLIDE_VERSIONS_MAX) return { error: `버전은 ${SLIDE_VERSIONS_MAX}개까지 둘 수 있어요. 안 쓰는 버전을 삭제해 주세요.` };
+    const { data: row, error: insErr } = await supabase
+      .from("slide_script_versions")
+      .insert({ name: n.name, pages: (src as { pages: unknown }).pages, idx: (count ?? 0) + 1 })
+      .select("id")
+      .single();
+    if (insErr) return { error: insErr.message };
+    await writeAuditLog({ action: "group_booking.updated", targetType: "group_booking_inquiry", targetId: "slide-script", summary: `슬라이드 대본 버전 복사 — ${n.name}` });
+    revalidatePath("/admin/group-tools/scripts");
+    return { id: (row as { id: string }).id, success: true, message: `「${n.name}」 버전을 만들었습니다.` };
+  } catch (err) {
+    return toActionError(err, "복사하지 못했습니다.");
+  }
+}
+
+/** 버전 삭제 — 기본 버전은 지울 수 없다. 이 버전을 고른 단체 · 회차는 기본 버전으로 돌아간다(고친 장은 남는다). */
+export async function deleteSlideVersion(input: { id: string }): Promise<ActionResult> {
+  try {
+    const supabase = await requireAdmin();
+    if (!UUID_RE.test(input.id)) return { error: "버전을 찾을 수 없습니다." };
+    const { data: v, error } = await supabase.from("slide_script_versions").select("name, default_for").eq("id", input.id).maybeSingle();
+    if (error) return { error: error.message };
+    if (!v) return { error: "버전을 찾을 수 없습니다." };
+    const row = v as { name: string; default_for: string | null };
+    if (row.default_for) return { error: "기본 버전은 삭제할 수 없어요." };
+    const { error: delErr } = await supabase.from("slide_script_versions").delete().eq("id", input.id);
+    if (delErr) return { error: dupDefault(delErr.message) };
+    await writeAuditLog({ action: "group_booking.updated", targetType: "group_booking_inquiry", targetId: "slide-script", summary: `슬라이드 대본 버전 삭제 — ${row.name}` });
+    revalidatePath("/admin/group-tools/scripts");
+    return { success: true, message: `「${row.name}」 버전을 삭제했습니다.` };
+  } catch (err) {
+    return toActionError(err, "삭제하지 못했습니다.");
   }
 }
 

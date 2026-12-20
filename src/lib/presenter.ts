@@ -123,6 +123,11 @@ export type PresenterState = {
   edits: Record<string, unknown[]>;
   effects: Record<string, string>;
   excluded: Record<string, boolean>;
+  /**
+   * 기본으로 빼는 장(DEFAULT_EXCLUDED)을 몇 번째 판까지 넣었는지. 관리자 쪽에서 더한 열쇠다.
+   * 판이 낮으면 열 때 그 장들을 excluded 에 더하고 판을 올린다 — 한 번 넣은 뒤 진행 화면에서 다시 켠 장은 그대로 둔다.
+   */
+  excludedDefaults: number;
   /** 진행 결과 초기화 횟수 — STOP & GO 가 브라우저에 남기는 진행 기록의 열쇠에 들어간다. 올리면 게임이 새로 시작한다. */
   gameEpoch: number;
 };
@@ -160,8 +165,20 @@ export const PRESENTER_DEFAULTS: PresenterState = {
   edits: {},
   effects: {},
   excluded: {},
+  excludedDefaults: 0,
   gameEpoch: 0,
 };
+
+/**
+ * 기본으로 빼는 장(2026-12-20 대표님) — 「더 재밌게 즐기기」(main-5) · 「탈출 순위 보너스」(main-14) · 「포인트 등급 및 코인」(main-16).
+ * 원본 HTML 은 그대로 두고 「빼는 장」(excluded, 열쇠 "스킨:장 id")으로 뺀다 — 진행 화면 편집 화면에서 다시 켤 수 있다.
+ * 장을 더 빼거나 바꾸면 EXCLUDED_DEFAULTS_VERSION 을 올린다(이미 연 단체 · 회차에도 한 번 더 들어간다).
+ */
+export const DEFAULT_EXCLUDED_SLIDES = ["main-5", "main-14", "main-16"] as const;
+export const EXCLUDED_DEFAULTS_VERSION = 1;
+export const DEFAULT_EXCLUDED: Record<string, boolean> = Object.fromEntries(
+  (["normal", "christmas"] as const).flatMap((skin) => DEFAULT_EXCLUDED_SLIDES.map((id) => [`${skin}:${id}`, true] as const))
+);
 
 /** 관리자 탭에서 고르는 칸. 나머지는 진행 화면에서 고친다. */
 export const SETTING_KEYS = ["skin", "orderVariant", "rewardMode", "game1", "game2", "stopSet", "bingoBgmMinutes", "teamFirst", "showTeams", "drawGender", "extraWelcome", "banner", "welcome"] as const;
@@ -356,7 +373,11 @@ export function buildPresenterState(facts: PresenterFacts, saved: Partial<Presen
     replacements: s.replacements && typeof s.replacements === "object" ? s.replacements : {},
     edits: s.edits && typeof s.edits === "object" ? s.edits : {},
     effects: s.effects && typeof s.effects === "object" ? s.effects : {},
-    excluded: s.excluded && typeof s.excluded === "object" ? s.excluded : {},
+    excluded: {
+      ...(s.excluded && typeof s.excluded === "object" ? s.excluded : {}),
+      ...((Number(s.excludedDefaults) || 0) < EXCLUDED_DEFAULTS_VERSION ? DEFAULT_EXCLUDED : {}),
+    },
+    excludedDefaults: Math.max(EXCLUDED_DEFAULTS_VERSION, Number.isInteger(s.excludedDefaults) ? (s.excludedDefaults as number) : 0),
     gameEpoch: Number.isInteger(s.gameEpoch) && (s.gameEpoch as number) >= 0 ? (s.gameEpoch as number) : 0,
   };
 }
@@ -468,6 +489,7 @@ export function cleanPresenterState(raw: unknown): Partial<PresenterState> | nul
   out.edits = bytesOf(edits) <= EDITS_MAX_BYTES ? edits : {};
   out.effects = cleanRecord(s.effects, (v) => (v === "" || v === "fade" || v === "pop" || v === "slide" ? v : null), 200);
   out.excluded = cleanRecord(s.excluded, (v) => (v === true ? true : null), 200);
+  if (Number.isInteger(s.excludedDefaults) && (s.excludedDefaults as number) >= 0 && (s.excludedDefaults as number) <= 99) out.excludedDefaults = s.excludedDefaults as number;
   return bytesOf(out) <= PRESENTER_STATE_MAX_BYTES ? out : null;
 }
 

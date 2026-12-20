@@ -26,6 +26,8 @@ export type PresenterBoot = {
   rounds: boolean;
   /** 진행 결과 초기화 횟수 — STOP & GO 저장 열쇠에 붙는다. */
   epoch: number;
+  /** 대본 연동(슬라이드 대본 진행 모드) — Supabase Realtime 방송 주소 · 공개 키 · 채널 이름. 없으면 같은 기기 연동(BroadcastChannel)도 끈다. */
+  slideSync: { url: string; key: string; channel: string } | null;
 };
 
 const jsonForScript = (v: unknown) => JSON.stringify(v).replace(/</g, "\\u003c");
@@ -237,8 +239,30 @@ post(d)});
 function go(){new MutationObserver(function(ms){for(var i=0;i<ms.length;i++)for(var j=0;j<ms[i].addedNodes.length;j++)scan(ms[i].addedNodes[j])}).observe(document.body,{childList:true,subtree:true});scan(document.body)}
 if(document.body)go();else addEventListener('DOMContentLoaded',go)})();`;
 
+/**
+ * 9. 대본 연동(2026-12-20 대표님 — 리모컨으로 진행 화면을 넘기면 관리자 대본 진행 모드도 같은 장으로).
+ *    지금 장(WYEPresenter.status())을 0.3초마다 이 창 안에서만 보고(네트워크 없음), 장이 바뀌면 한 번 보낸다:
+ *      같은 기기 — BroadcastChannel(비용 0) · 다른 기기(휴대폰 · 패드) — Supabase Realtime 방송 REST 한 번(DB 에 쓰지 않고 Vercel 서버를 부르지 않는다).
+ *    보내는 창은 하나: 중계 창이 열려 있으면 중계 창(리모컨이 넘기는 쪽), 없으면 편집 창이 발표 중일 때. 발표 중이 아니면 보내지 않는다.
+ *    늦게 연 대본이 따라오도록 발표 중에는 30초마다 같은 장을 한 번 더 보낸다(대본은 같은 장이면 움직이지 않는다).
+ *    덱(장 id · 제목 순서)을 늘 같이 보낸다 — 대본의 장 순서가 진행 화면과 같아진다. 원본 전역(deck · dualWindow)이 없으면 조용히 쉰다.
+ */
+const SLIDE_HEARTBEAT_MS = 30_000;
+const SLIDE_SYNC = String.raw`(function(){if(window.__wyeSlideSync)return;window.__wyeSlideSync=1;
+var cfg=(window.WYE_BOOT||{}).slideSync;if(!cfg||!cfg.channel)return;var HEART=__HEART__;
+var bc=null;try{bc=new BroadcastChannel(cfg.channel)}catch(e){}
+var last='',lastSent=0,seq=0;
+function sender(){if(window.WYE_AUDIENCE)return true;try{if(typeof dualWindow!=='undefined'&&dualWindow&&!dualWindow.closed)return false}catch(e){}return true}
+function deckList(){try{return deck.map(function(s){return [String(s.id),String(s.title||'')]})}catch(e){return null}}
+function send(st){var msg={id:String(st.id),index:st.current,title:String(st.title||''),showing:true,seq:++seq,at:Date.now(),deck:deckList()};lastSent=Date.now();
+if(bc){try{bc.postMessage(msg)}catch(e){}}
+try{fetch(cfg.url+'/realtime/v1/api/broadcast',{method:'POST',credentials:'omit',keepalive:true,headers:{apikey:cfg.key,'content-type':'application/json'},body:JSON.stringify({messages:[{topic:cfg.channel,event:'slide',payload:msg}]})}).catch(function(){})}catch(e){}}
+function tick(){try{if(!window.WYEPresenter||!sender())return;var st=WYEPresenter.status();if(!st||!st.showing||!st.id){last='';return}
+var k=st.id+'|'+st.current+'|'+(deck?deck.length:0);if(k!==last){last=k;send(st)}else if(Date.now()-lastSent>HEART)send(st)}catch(e){}}
+setInterval(tick,300)})();`;
+
 /** 문서 머리에 넣을 보정 — 스타일 + 팀 배정 맞춤 스크립트 + 목격! 기억! 답안 뒤 BGM + 성별 고루 섞기 체크박스 + STOP & GO 결과 보내기
- *  + STOP & GO 팀명(A팀) + 목격! 기억! 점수 사회자 칸. */
+ *  + STOP & GO 팀명(A팀) + 목격! 기억! 점수 사회자 칸 + 대본 연동. */
 export const PRESENTER_FIX_HTML =
   "<style>html:has(body.wyeAudience),body.wyeAudience,html:has(.present.active),html:has(.present.active) body{overflow:hidden!important}</style>" +
   "<script>" + SCREEN_FIX.replace("__FIT__", () => JSON.stringify(DRAW_FIT).replace(/</g, "\\u003c")) + "<\/script>" +
@@ -246,7 +270,8 @@ export const PRESENTER_FIX_HTML =
   "<script>" + DRAW_GENDER + "<\/script>" +
   "<script>" + STOP_SEND.replace("__FINAL__", () => JSON.stringify(STOP_FINAL).replace(/</g, "\\u003c")) + "<\/script>" +
   "<script>" + STOP_LABELS + "<\/script>" +
-  "<script>" + ROUND_BOARD + "<\/script>";
+  "<script>" + ROUND_BOARD + "<\/script>" +
+  "<script>" + SLIDE_SYNC.replace("__HEART__", String(SLIDE_HEARTBEAT_MS)) + "<\/script>";
 
 const LOADER = String.raw`(function () {
   var CFG = __CFG__;

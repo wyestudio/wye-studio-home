@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { requireAdmin, toActionError, type ActionResult } from "@/lib/adminGuard";
 import { cleanEntries, cleanSettings } from "@/lib/groupScript";
 import { charCount, cleanLine } from "@/lib/textClean";
+import { SLIDE_RUN_VARIANT, cleanPages, cleanSlideRuns } from "@/lib/slideScript";
 
 /**
  * 회차 대본 — 저장 · 다시 만들기 · 진행 기록(2026-11-30 대표님). 단체 대본(groupActions.ts)과 같은 모양을 회차에 쓴다.
@@ -81,5 +82,40 @@ export async function clearSessionScriptRuns(input: { id: string }): Promise<Act
     return { success: true, message: "진행 기록을 지웠습니다." };
   } catch (err) {
     return toActionError(err, "지우지 못했습니다.");
+  }
+}
+
+/**
+ * 슬라이드 대본(2026-12-20) — 이 회차가 쓰는 버전 · 이 회차에서만 고친 장 · 진행자/스태프 설정을 저장한다.
+ * 예전 블록 대본(entries)은 그대로 둔다(보관).
+ */
+export async function saveSessionSlideScript(input: { id: string; version: string | null; overrides: unknown; settings: unknown }): Promise<ActionResult> {
+  try {
+    const supabase = await open(input.id);
+    const res = cleanPages(input.overrides, true);
+    if ("error" in res) return res;
+    const version = input.version && UUID.test(input.version) ? input.version : null;
+    const { error } = await supabase
+      .from("session_scripts")
+      .upsert({ session_id: input.id, slide_version: version, slide_pages: res.pages, settings: cleanSettings(input.settings), updated_at: new Date().toISOString() }, { onConflict: "session_id" });
+    if (error) return { error: error.message };
+    refresh(input.id);
+    return { success: true, message: "대본을 저장했습니다." };
+  } catch (err) {
+    return toActionError(err, "저장에 실패했습니다.");
+  }
+}
+
+/** 진행 모드가 모아 보낸 장별 실제 소요. */
+export async function recordSessionSlideRuns(input: { id: string; runs: unknown }): Promise<ActionResult> {
+  try {
+    const supabase = await open(input.id);
+    const res = cleanSlideRuns(input.runs);
+    if ("error" in res) return res;
+    const { error } = await supabase.from("session_script_runs").insert(res.runs.map((r) => ({ session_id: input.id, variant: SLIDE_RUN_VARIANT, ...r })));
+    if (error) return { error: error.message };
+    return { success: true };
+  } catch (err) {
+    return toActionError(err, "기록하지 못했습니다.");
   }
 }
