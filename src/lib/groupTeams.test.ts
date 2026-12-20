@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { fillTeams, moveMember, nametagColor, reconcileTeams, suggestTeams, teamCountFor, teamsText, type TeamPerson } from "@/lib/groupTeams";
+import { fillTeams, letterLabel, moveMember, nametagColor, reconcileTeams, suggestTeams, teamCountFor, teamLabel, teamLetter, teamName, teamsText, type TeamPerson } from "@/lib/groupTeams";
 
 // 시안의 test_teams.py 와 같은 시험 데이터: 방수 = (i * 37) % 300
 const people = (n: number): TeamPerson[] => Array.from({ length: n }, (_, i) => ({ id: `p${i}`, nick: `닉${i}`, count: (i * 37) % 300 }));
@@ -77,8 +77,22 @@ test("팀 명단 글", () => {
     { id: "a", nick: "ez", count: 1 },
     { id: "b", nick: "민트", count: 2 },
   ];
-  const text = teamsText([{ name: "B팀", slogan: "가자", members: ["a", "b"] }, { name: "", slogan: "", members: [] }], ps);
-  assert.equal(text, 'B팀 "가자"\nez, 민트\n\n2팀\n(팀원 없음)');
+  const text = teamsText([{ name: "산타", slogan: "가자", members: ["a", "b"] }, { name: "", slogan: "", members: [] }], ps);
+  assert.equal(text, '산타(A팀) "가자"\nez, 민트\n\nB팀\n(팀원 없음)');
+});
+
+test("팀 표기 — 1~7팀 → A~G, 직원 화면은 팀명(A팀) · 손님 화면은 팀명만", () => {
+  assert.equal(teamLetter(0), "A팀");
+  assert.equal(teamLetter(6), "G팀");
+  assert.equal(teamLabel({ name: " 산타 " }, 0), "산타(A팀)");
+  assert.equal(teamLabel({ name: "" }, 2), "C팀");
+  assert.equal(teamName({ name: "" }, 2), "C팀");
+  assert.equal(teamName({ name: "산타" }, 2), "산타");
+  // 겹쳐 붙이지 않는다
+  assert.equal(letterLabel("A팀", 0), "A팀");
+  assert.equal(letterLabel("A", 0), "A팀");
+  assert.equal(letterLabel("산타(A팀)", 0), "산타(A팀)");
+  assert.equal(letterLabel("산타팀", 1), "산타팀(B팀)");
 });
 
 test("명찰 색 — 숙련자 · 초심자 기준", () => {

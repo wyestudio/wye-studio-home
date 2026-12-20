@@ -40,17 +40,19 @@ import { cleanText, cleanValue, isVisible, otherError, pickedOther, questionErro
 import { syncEventChecklist } from "@/lib/groupLeader";
 import { buildConfirmationDoc, confirmationBlockedReason, type ConfirmationDoc } from "@/components/group/quote/confirmationDocument";
 import { DEFAULT_DUE, dueAtOf, isChecklistPhase } from "@/lib/groupChecklist";
-import { cleanActivities, reportGamesOf, reportScoresOf } from "@/lib/groupActivities";
+import { cleanActivities, cleanRounds, reportGamesOf, reportScoresOf, roundResult, type ActivityResult, type ScoreMode } from "@/lib/groupActivities";
+import { gameOfActivity } from "@/lib/presenter";
 import { cleanFlags, cleanTimetable } from "@/lib/groupTimetable";
 import { loadActivityCatalog, loadActivities } from "@/lib/groupRunServer";
 import { STAGE_SEGMENT, cleanEntries, cleanSettings, findBlock, stageOfCode } from "@/lib/groupScript";
 import { loadScriptBlocks, loadScriptRuns } from "@/lib/groupScriptServer";
+import { SLIDE_RUN_VARIANT, cleanPages, cleanSlideRuns, stageOfRun } from "@/lib/slideScript";
 import { loadMergedTimetable } from "@/lib/groupScriptView";
 import { TEAM_MAX, TEAM_NAME_MAX, TEAM_SLOGAN_MAX, isNametagMode, nametagColor, type Team } from "@/lib/groupTeams";
 import { loadNametagMode, loadTeamPeople } from "@/lib/groupPeople";
 import { REPORT_FILE, buildReportFill, cleanReportState, reportBoardFromBaro, reportTeams, type ReportFill, type ReportState, type ReportTeam } from "@/lib/groupReport";
 import { loadSavedTeams } from "@/lib/groupPeople";
-import { reconcileTeams, suggestTeams, teamCountFor } from "@/lib/groupTeams";
+import { reconcileTeams, suggestTeams, teamCountFor, teamLabel } from "@/lib/groupTeams";
 import { REPORT_DEFAULTS_KEY, cleanReportDefaults } from "@/lib/groupToolRules";
 import { NAMETAG_BUCKET, NAMETAG_FILE, cleanNametagState, nametagRoster, type NametagOpen, type NametagState } from "@/lib/groupNametag";
 import { charCount, cleanLine } from "@/lib/textClean";
@@ -1763,6 +1765,44 @@ export async function saveActivities(input: { id: string; activities: unknown })
 }
 
 /**
+ * 목격! 기억! 라운드 점수표 저장(2026-12-20 대표님) — 그 한 칸의 결과만 바꾼다(다른 게임 기록은 건드리지 않는다).
+ * 팀 편성을 저장한 단체만. 모든 팀 · 모든 라운드(0~3)를 눌러야 저장되고, 합계로 1등(공동 포함)을 함께 정한다.
+ * 진행 화면은 「불러오기」 를 누를 때 GET ?part=rounds 로 읽는다(저장 쪽에서 진행 화면으로 보내는 호출은 없다).
+ */
+export async function saveRoundScores(input: { id: string; activityId: string; rounds: unknown }): Promise<ActionResult> {
+  try {
+    const { supabase } = await openLite(input.id);
+    if (!UUID.test(String(input.activityId ?? ""))) return { error: "게임 칸을 찾을 수 없습니다." };
+    const [catalog, savedTeams, row] = await Promise.all([
+      loadActivityCatalog(true),
+      loadSavedTeams(input.id),
+      supabase.from("group_activities").select("id, kind, catalog_id, result").eq("id", input.activityId).eq("inquiry_id", input.id).maybeSingle(),
+    ]);
+    if (row.error) return { error: row.error.message };
+    const act = row.data;
+    if (!act) return { error: "타임테이블 게임이 바뀌었어요. 새로고침한 뒤 다시 저장해 주세요." };
+    const teams = (savedTeams ?? []).slice(0, TEAM_MAX);
+    if (!teams.length) return { error: "팀 편성을 먼저 저장해 주세요." };
+    const c = catalog.find((x) => x.id === act.catalog_id);
+    if (!c || act.kind !== "recreation" || gameOfActivity(c.name) !== "memory") return { error: "목격! 기억! 칸이 아닙니다." };
+    const res = cleanRounds(input.rounds, teams.length, teams.map((t, i) => teamLabel(t, i)));
+    if ("error" in res) return res;
+    const prev = (act.result ?? {}) as ActivityResult;
+    const next = roundResult(c.score_mode as ScoreMode, res.rounds);
+    const { error } = await supabase
+      .from("group_activities")
+      .update({ result: { ...prev, ...next, rounds: res.rounds }, updated_at: new Date().toISOString() })
+      .eq("id", input.activityId);
+    if (error) return { error: error.message };
+    refresh(input.id);
+    const won = (next.winners ?? []).map((t) => teamLabel(teams[t], t));
+    return { success: true, message: won.length ? `점수를 저장했습니다 — 1등 ${won.join(" · ")}${won.length > 1 ? " (공동)" : ""}` : "점수를 저장했습니다." };
+  } catch (err) {
+    return toActionError(err, "점수를 저장하지 못했습니다.");
+  }
+}
+
+/**
  * 현장 결과(BAR-O) → 타임테이블 미니게임 결과 칸. BAR-O 번호가 같은 「문제당 1점 · 자유 점수」 게임에만 맞힌 수를 넣는다.
  * 팀은 BAR-O 자리 순서(A=1팀)로 맞춘다. 레크는 applyBaroRecreations 가 따로 넣는다.
  */
@@ -1924,6 +1964,41 @@ export async function recordScriptRun(input: { id: string; code: string; variant
   }
 }
 
+/**
+ * 슬라이드 대본(2026-12-20) — 이 단체가 쓰는 버전 · 이 단체에서만 고친 장 · 진행자/스태프 설정을 저장한다.
+ * 예전 블록 대본(entries)은 그대로 둔다(보관).
+ */
+export async function saveGroupSlideScript(input: { id: string; version: string | null; overrides: unknown; settings: unknown }): Promise<ActionResult> {
+  try {
+    const { supabase } = await openLite(input.id);
+    const res = cleanPages(input.overrides, true);
+    if ("error" in res) return res;
+    const version = input.version && UUID.test(input.version) ? input.version : null;
+    const { error } = await supabase
+      .from("group_scripts")
+      .upsert({ inquiry_id: input.id, slide_version: version, slide_pages: res.pages, settings: cleanSettings(input.settings), updated_at: new Date().toISOString() }, { onConflict: "inquiry_id" });
+    if (error) return { error: error.message };
+    refresh(input.id);
+    return { success: true, message: "대본을 저장했습니다." };
+  } catch (err) {
+    return toActionError(err, "저장에 실패했습니다.");
+  }
+}
+
+/** 진행 모드가 모아 보낸 장별 실제 소요(장마다 부르지 않는다 — 몇 장씩 모아 한 번). */
+export async function recordGroupSlideRuns(input: { id: string; runs: unknown }): Promise<ActionResult> {
+  try {
+    const { supabase } = await openLite(input.id);
+    const res = cleanSlideRuns(input.runs);
+    if ("error" in res) return res;
+    const { error } = await supabase.from("group_script_runs").insert(res.runs.map((r) => ({ inquiry_id: input.id, variant: SLIDE_RUN_VARIANT, ...r })));
+    if (error) return { error: error.message };
+    return { success: true };
+  } catch (err) {
+    return toActionError(err, "기록하지 못했습니다.");
+  }
+}
+
 /** 진행 기록 지우기 — 리허설 뒤에 처음부터 다시 잴 때. */
 export async function clearScriptRuns(input: { id: string }): Promise<ActionResult> {
   try {
@@ -1948,8 +2023,9 @@ export async function applyScriptRunsToTimetable(input: { id: string }): Promise
     if (runs.length === 0) return { error: "아직 진행 기록이 없어요. 진행 모드에서 「다음」 을 누르면 쌓입니다." };
     const bySegment = new Map<string, number>();
     for (const r of runs) {
-      const b = findBlock(blocks, r.code, r.variant);
-      const seg = STAGE_SEGMENT[b?.stage ?? stageOfCode(r.code)];
+      // 슬라이드 대본(2026-12-20~)의 기록은 장 이름으로, 예전 블록 대본의 기록은 블록으로 단계를 찾는다.
+      const b = r.variant === SLIDE_RUN_VARIANT ? null : findBlock(blocks, r.code, r.variant);
+      const seg = STAGE_SEGMENT[r.variant === SLIDE_RUN_VARIANT ? stageOfRun(r.code) : (b?.stage ?? stageOfCode(r.code))];
       bySegment.set(seg, (bySegment.get(seg) ?? 0) + (Date.parse(r.ended_at) - Date.parse(r.started_at)));
     }
     const tt = await loadMergedTimetable(group, 2);

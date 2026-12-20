@@ -15,9 +15,10 @@ import { dueView, isChecklistPhase } from "@/lib/groupChecklist";
 import { loadActivities, loadActivityCatalog, loadTimetable } from "@/lib/groupRunServer";
 import { DEFAULT_FLAGS, buildTimetable, mergeTimetable } from "@/lib/groupTimetable";
 import { defaultSlots } from "@/lib/groupActivities";
-import { reconcileTeams, suggestTeams, teamCountFor, teamLabel } from "@/lib/groupTeams";
+import { reconcileTeams, suggestTeams, teamCountFor, teamLabel, teamLetter } from "@/lib/groupTeams";
 import { TimetableTab } from "./TimetableTab";
-import { ScriptTab } from "./ScriptTab";
+import { SlideScriptTab } from "./SlideScriptTab";
+import { loadSlideScriptData } from "@/lib/slideScriptServer";
 import { loadScriptView } from "@/lib/groupScriptView";
 import {
   MESSAGE_KINDS,
@@ -196,7 +197,7 @@ export default async function AdminGroupBookingDetailPage({
       ? await (async () => {
           const [staffList, catalog, savedTt, people, savedTeams] = await Promise.all([loadStaff(), loadActivityCatalog(), loadTimetable(id), loadTeamPeople(id), loadSavedTeams(id)]);
           const teams = savedTeams ? reconcileTeams(savedTeams, people).teams : people.length ? suggestTeams(people) : [];
-          const teamNames = teams.length ? teams.map((t, i) => teamLabel(t, i)) : Array.from({ length: teamCountFor(g.headcount) }, (_, i) => `${i + 1}팀`);
+          const teamNames = teams.length ? teams.map((t, i) => teamLabel(t, i)) : Array.from({ length: teamCountFor(g.headcount) }, (_, i) => teamLetter(i));
           const opt = toSettlementOptions(g.options);
           // 아직 기록이 없으면 기본 칸(레크 옵션이면 레크 2 · 미니게임 2)을 보여준다 — 저장하기 전까지는 DB 에 없다.
           const savedActivities = await loadActivities(id, catalog, teamNames.length);
@@ -209,8 +210,8 @@ export default async function AdminGroupBookingDetailPage({
           return { staff: staffList, catalog, activities, teamNames, teamsSaved: !!savedTeams, segments, flags, saved: !!savedTt, icebreaking: opt.icebreaking, revision };
         })()
       : null;
-  // 대본 탭 — 라이브러리 · 이 단체의 대본(저장 또는 자동 조립) · 치환값.
-  const scriptView = tab === "script" ? await loadScriptView(id) : null;
+  // 대본 탭 — 슬라이드 대본(2026-12-20): 버전 · 이 단체에서 고친 장 · 진행 화면 장 순서 + 치환값(단체 대본 화면 재료).
+  const [scriptView, slideData] = tab === "script" ? await Promise.all([loadScriptView(id), loadSlideScriptData("group", id)]) : [null, null];
   // 진행 화면 탭 — 열 때 들어갈 상태(일시 · 명단 · 팀 편성은 DB, 나머지는 저장값) · 주의.
   const presenter = tab === "presenter" ? await loadPresenterContext("group", id) : null;
   // 리포트 탭 — 저장해 둔 내용이 있는지만 본다(내용은 열 때 읽는다).
@@ -389,22 +390,21 @@ export default async function AdminGroupBookingDetailPage({
         ]}
       />
 
-      {tab === "script" && scriptView ? (
-        <ScriptTab
-          key={scriptView.revision}
+      {tab === "script" && scriptView && slideData ? (
+        <SlideScriptTab
+          key={`${scriptView.revision}:${slideData.versions.map((v) => v.updatedAt).join(",")}:${JSON.stringify(slideData.choice)}`}
           id={id}
           cancelled={cancelled}
-          blocks={scriptView.blocks}
-          entries={scriptView.entries}
+          versions={slideData.versions}
+          chosen={slideData.choice.version}
+          overrides={slideData.choice.overrides}
           settings={scriptView.settings}
-          vars={scriptView.vars}
-          saved={scriptView.saved}
+          deck={slideData.deck}
           staff={scriptView.staff}
-          teamNames={scriptView.teamNames}
-          minigames={scriptView.minigames}
+          vars={scriptView.vars}
           runCount={scriptView.runs.length}
           liveHref={`/group-bookings/${id}/script`}
-          timetableHref={self("timetable")}
+          presenterHref={self("presenter")}
         />
       ) : tab === "timetable" && runData ? (
         <TimetableTab

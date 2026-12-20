@@ -6,11 +6,16 @@ import {
   activityPoints,
   cleanActivities,
   cleanCatalog,
+  cleanRounds,
   rankingFromScores,
   rankingPoints,
   reportGamesOf,
   reportScoresOf,
   resultText,
+  roundDraftOf,
+  roundMissing,
+  roundResult,
+  roundTotals,
   type CatalogItem,
 } from "@/lib/groupActivities";
 import { buildTimetable, cleanTimetable, layoutTimetable, mergeTimetable, programMinutes } from "@/lib/groupTimetable";
@@ -207,4 +212,34 @@ test("목록 정리 · 기본 목록이 마이그레이션과 같다", () => {
   // 미니게임은 BAR-O 맞추기 마이그레이션이 번호 · 채점 문제 수까지 정한다
   const sync = migration("_minigame_baro_sync.sql");
   for (const c of DEFAULT_CATALOG.filter((c) => c.kind === "minigame")) assert.ok(sync.includes(`('${c.name}', ${c.baro_number}, ${c.points})`), c.name);
+});
+
+test("목격! 기억! 라운드 점수표 — 처음엔 아무것도 안 눌림 · 다 눌러야 저장 · 합계로 공동 1등", () => {
+  // 처음: 0 도 눌려 있지 않다
+  assert.deepEqual(roundDraftOf(undefined, 2), [
+    [null, null],
+    [null, null],
+  ]);
+  assert.deepEqual(roundDraftOf({ 0: [3, 2], 1: [9, 1] }, 2), [
+    [3, 2],
+    [null, 1],
+  ]);
+  assert.deepEqual(roundMissing([[3, null], [null, 1]]), [[0, 1], [1, 0]]);
+  // 빈칸 · 범위 밖은 어느 팀 · 라운드인지 알려 준다
+  const miss = cleanRounds([[3, null], [4, 1], [0, 0]], 3, ["산타(A팀)", "B팀", "C팀"]);
+  assert.ok("error" in miss && miss.error.includes("산타(A팀) 2R") && miss.error.includes("B팀 1R") && miss.error.includes("2개"));
+  assert.ok("error" in cleanRounds([[1, 1]], 2)); // 팀 수가 다르다
+  const ok = cleanRounds([[3, 2], [1, 2], [3, 2], [0, 1]], 4);
+  assert.ok("rounds" in ok);
+  assert.deepEqual(ok.rounds, { 0: [3, 2], 1: [1, 2], 2: [3, 2], 3: [0, 1] });
+  assert.deepEqual(roundTotals(ok.rounds), { 0: 5, 1: 3, 2: 5, 3: 1 });
+  assert.deepEqual(roundResult("winner", ok.rounds), { winners: [0, 2] });
+  assert.deepEqual(activityPoints("winner", 5, roundResult("winner", ok.rounds), 4), [5, 0, 5, 0]);
+  assert.deepEqual(roundResult("ranking", ok.rounds), { ranking: [[0, 2], [1], [3]] });
+  assert.deepEqual(roundResult("winner", { 0: [0, 0], 1: [0, 0] }), { winners: [0, 1] }); // 전원 동점이면 모두 1등
+
+  // 게임 기록 저장(편집 화면)을 거쳐도 라운드 점수는 남고, 망가진 줄 · 팀 수 밖은 거른다
+  const kept = cleanActivities([{ kind: "recreation", catalog_id: C({}).id, result: { winners: [0], rounds: { 0: [3, 2], 1: [1], 2: [5, 0], 7: [1, 1] } } }], [C({})], 3);
+  assert.ok("activities" in kept);
+  assert.deepEqual(kept.activities[0].result, { winners: [0], rounds: { 0: [3, 2] } });
 });

@@ -1,5 +1,6 @@
 import Link from "@/components/admin/AdminLink";
-import { ScriptTab } from "../../group-bookings/[id]/ScriptTab";
+import { SlideScriptTab } from "../../group-bookings/[id]/SlideScriptTab";
+import { loadSlideScriptData } from "@/lib/slideScriptServer";
 import { loadSessionScriptView } from "@/lib/sessionScriptView";
 import { loadPresenterContext } from "@/lib/presenterServer";
 import { PresenterTab } from "@/components/admin/PresenterTab";
@@ -314,9 +315,9 @@ export default async function AdminSessionDetailPage(props: {
   // 대본 · 진행 화면 재료는 그 탭을 볼 때만 읽는다.
   // 표시값(테마명·정원·장소·연령)은 session_display 가 통일해준다. sessions 를 직접 읽으면 신규 회차에서 옛 컬럼이 나온다.
   // ⚠️ 참석자 phone 은 읽지 않는다 — 팝업을 열 때 getAttendeePhones() 로 받는다.
-  const [scriptView, presenter, { data: session }, { data: display }, { data: applications, error: applicationsError }, { data: attendees, error: attendeesError }, stats] =
+  const [scriptPair, presenter, { data: session }, { data: display }, { data: applications, error: applicationsError }, { data: attendees, error: attendeesError }, stats] =
     await Promise.all([
-      tab === "script" ? loadSessionScriptView(params.id) : null,
+      tab === "script" ? Promise.all([loadSessionScriptView(params.id), loadSlideScriptData("session", params.id)]) : null,
       tab === "presenter" ? loadPresenterContext("session", params.id) : null,
       supabase.from("sessions").select("*").eq("id", params.id).single(),
       supabase.from("session_display").select("*").eq("id", params.id).single(),
@@ -330,6 +331,7 @@ export default async function AdminSessionDetailPage(props: {
         return null;
       }),
     ]);
+  const [scriptView, slideData] = scriptPair ?? [null, null];
 
   if (!session) {
     return (
@@ -546,24 +548,22 @@ export default async function AdminSessionDetailPage(props: {
 
         <AdminTabs tabs={tabs} current={tab} />
 
-        {tab === "script" && scriptView && (
-          <ScriptTab
-            key={scriptView.revision}
+        {tab === "script" && scriptView && slideData && (
+          <SlideScriptTab
+            key={`${scriptView.revision}:${slideData.versions.map((v) => v.updatedAt).join(",")}:${JSON.stringify(slideData.choice)}`}
             kind="session"
             id={scriptView.session.id}
             cancelled={scriptView.session.cancelled}
-            blocks={scriptView.blocks}
-            entries={scriptView.entries}
+            versions={slideData.versions}
+            chosen={slideData.choice.version}
+            overrides={slideData.choice.overrides}
             settings={scriptView.settings}
-            vars={scriptView.vars}
-            saved={scriptView.saved}
+            deck={slideData.deck}
             staff={scriptView.staff}
-            teamNames={scriptView.teamNames}
-            minigames={[]}
+            vars={scriptView.vars}
             runCount={scriptView.runs.length}
             liveHref={`/sessions/${scriptView.session.id}/script`}
-            timetableHref={null}
-            recreationOptions={scriptView.recreationOptions}
+            presenterHref={`/sessions/${scriptView.session.id}?tab=presenter`}
           />
         )}
 

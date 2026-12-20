@@ -5,7 +5,8 @@ import { baroMinigames, baroRecreations, baroTeams, isBaroTeamMode } from "@/lib
 import { formUrl, readFormLinks } from "@/lib/groupFormLinks";
 import { cleanNametagState } from "@/lib/groupNametag";
 import { loadSavedTeams, loadTeamPeople } from "@/lib/groupPeople";
-import { isNametagMode } from "@/lib/groupTeams";
+import { isNametagMode, reconcileTeams } from "@/lib/groupTeams";
+import type { ActivityResult } from "@/lib/groupActivities";
 
 export const dynamic = "force-dynamic";
 
@@ -125,7 +126,7 @@ async function groupDetail(g: GroupRow, date: string, origin: string) {
     supabase.from("group_nametag_states").select("state").eq("inquiry_id", g.id).maybeSingle(),
     supabase
       .from("group_activities")
-      .select("kind, idx, variant, group_activity_catalog(name, baro_number, score_mode, points)")
+      .select("kind, idx, variant, result, group_activity_catalog(name, baro_number, score_mode, points)")
       .eq("inquiry_id", g.id)
       .in("kind", ["minigame", "recreation"])
       .order("idx"),
@@ -141,10 +142,11 @@ async function groupDetail(g: GroupRow, date: string, origin: string) {
   const preset = teamMode === "preset" ? baroTeams(people, saved) : null;
 
   type CatRef = { name: string; baro_number: number | null; score_mode: string | null; points: number | null };
-  type ActRow = { kind: string; variant: string | null; group_activity_catalog: CatRef | CatRef[] | null };
+  type ActRow = { kind: string; variant: string | null; result: ActivityResult | null; group_activity_catalog: CatRef | CatRef[] | null };
   const actRows = ((acts.data ?? []) as unknown as ActRow[]).map((a) => ({
     kind: a.kind,
     variant: a.variant,
+    result: a.result,
     cat: Array.isArray(a.group_activity_catalog) ? a.group_activity_catalog[0] : a.group_activity_catalog,
   }));
   const minigames = baroMinigames(
@@ -153,7 +155,9 @@ async function groupDetail(g: GroupRow, date: string, origin: string) {
   const recreations = baroRecreations(
     actRows
       .filter((a) => a.kind === "recreation")
-      .map((a) => ({ name: a.cat?.name ?? null, variant: a.variant, scoreMode: a.cat?.score_mode ?? null, points: a.cat?.points ?? null }))
+      .map((a) => ({ name: a.cat?.name ?? null, variant: a.variant, scoreMode: a.cat?.score_mode ?? null, points: a.cat?.points ?? null, result: a.result })),
+    // 홈페이지가 기록한 레크 포인트(teamPoints)는 저장한 팀 편성 순서(A = 1팀)로 센다 — 편성이 없으면 null.
+    saved?.length ? reconcileTeams(saved, people).teams.length : 0
   );
 
   return {
@@ -170,6 +174,7 @@ async function groupDetail(g: GroupRow, date: string, origin: string) {
     nametagMode,
     minigames,
     // 레크리에이션(진행 순서) — 레크 옵션이 없거나 아직 안 고른 단체는 []. BAR-O 가 레크별 팀 지급 칸으로 쓴다.
+    // teamPoints: 홈페이지가 이미 기록한 팀별 포인트(없으면 null) — BAR-O 가 받아 그대로 지급한다(baroRecreations).
     recreations,
     characterEdit: !!g.options?.character,
     // 단체 후기 설문 주소(공개 · 로그인 없음). QR 그림이 아니라 주소다 — BAR-O 가 QR 로 그린다. 링크를 아직 안 만들었으면 null.
