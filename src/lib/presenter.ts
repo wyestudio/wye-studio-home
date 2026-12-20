@@ -502,3 +502,24 @@ export function teamsFromDraw(raw: unknown, people: readonly PresenterPerson[]):
   if (seen.size !== people.length) return { error: "명단의 모든 사람이 조에 들어 있어야 합니다." };
   return { teams };
 }
+
+/**
+ * STOP & GO 최종 결과(진행 화면이 최종 순위 화면에서 보낸 것) → 팀 순서대로의 총점(1R + 2R).
+ * 팀 순서는 진행 화면의 조 순서 = 팀 편성 탭 순서다. 모양이 틀리거나 모두 0점(진행 전)이면 이유를 돌려준다.
+ * 순위 · 포인트는 홈페이지가 다시 센다(rankingFromScores — 같은 점수는 같은 순위, 10 · 7 · 5 · 3 · 1 — 게임 화면과 같은 규칙).
+ */
+export const STOP_SCORE_MAX = 100_000;
+export function stopTotalsFrom(raw: unknown): { totals: number[] } | { error: string } {
+  const teams = (raw && typeof raw === "object" ? (raw as { teams?: unknown }).teams : null) as unknown;
+  if (!Array.isArray(teams) || teams.length < 1 || teams.length > DRAW_TEAM_MAX) return { error: `팀은 1~${DRAW_TEAM_MAX}개여야 합니다.` };
+  const totals: number[] = [];
+  for (const t of teams) {
+    const o = (t && typeof t === "object" ? t : {}) as Record<string, unknown>;
+    const r1 = Number(o.r1);
+    const r2 = Number(o.r2);
+    if (![r1, r2].every((n) => Number.isInteger(n) && n >= 0 && n <= STOP_SCORE_MAX)) return { error: "점수 모양이 다릅니다." };
+    totals.push(r1 + r2);
+  }
+  if (totals.every((n) => n === 0)) return { error: "아직 점수가 없습니다." };
+  return { totals };
+}

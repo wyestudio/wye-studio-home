@@ -12,6 +12,7 @@ import {
   presenterWarnings,
   teamsFromDraw,
   validDrawResult,
+  stopTotalsFrom,
   type PresenterFacts,
   type PresenterPerson,
 } from "@/lib/presenter";
@@ -255,4 +256,13 @@ test("현장 추첨 성별 고루 섞기: 기본 켬 · 저장값 · 명단 성�
   );
   assert.equal(cleanPresenterSettings({ drawGender: true }).drawGender, true);
   assert.equal("drawGender" in cleanPresenterSettings({ drawGender: "yes" }), false);
+});
+
+test("STOP & GO 최종 결과: 총점 = 1R + 2R, 모양이 틀리거나 모두 0점이면 받지 않는다", () => {
+  assert.deepEqual(stopTotalsFrom({ teams: [{ r1: 10, r2: 100 }, { r1: 3, r2: 0 }, { r1: 18, r2: 20 }] }), { totals: [110, 3, 38] });
+  assert.ok("error" in stopTotalsFrom({ teams: [{ r1: 0, r2: 0 }, { r1: 0, r2: 0 }] }));
+  assert.ok("error" in stopTotalsFrom({ teams: [{ r1: -1, r2: 0 }] }));
+  assert.ok("error" in stopTotalsFrom({ teams: [{ r1: 1.5, r2: 0 }] }));
+  assert.ok("error" in stopTotalsFrom({ teams: Array.from({ length: 8 }, () => ({ r1: 1, r2: 1 })) }));
+  assert.ok("error" in stopTotalsFrom(null));
 });
