@@ -6,7 +6,7 @@
  * 사진은 저장하지 않는다(얼굴이 들어간다 — 2026-11-27 대표님). 사진은 그 화면에서 [HTML 저장] · [PDF / 인쇄] 로 보관한다.
  */
 import { BASE_MINUTES, OPTION, addMinutes } from "@/lib/groupPricing";
-import { teamLabel, type Team, type TeamPerson } from "@/lib/groupTeams";
+import { teamName, type Team, type TeamPerson } from "@/lib/groupTeams";
 import { seatIndex, type BaroGroupResult } from "@/lib/baroGroupResult";
 
 export const REPORT_FILE = "play-report.html";
@@ -210,7 +210,7 @@ export function buildReportFill(input: {
 export function reportTeams(teams: readonly Team[], people: readonly TeamPerson[]): ReportTeam[] {
   const byId = new Map(people.map((p) => [p.id, p.nick]));
   return teams.slice(0, 10).map((t, i) => ({
-    name: teamLabel(t, i),
+    name: teamName(t, i),
     members: t.members.map((id) => byId.get(id)).filter(Boolean).join(" · "),
     award: "",
     comment: t.slogan.trim() ? `"${t.slogan.trim()}"` : "",

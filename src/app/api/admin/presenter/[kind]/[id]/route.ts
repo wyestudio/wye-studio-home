@@ -3,7 +3,7 @@ import { revalidatePath } from "next/cache";
 import { currentAdminSession } from "@/lib/adminSession";
 import { writeAuditLog } from "@/lib/auditLog";
 import { PRESENTER_STATE_MAX_BYTES, cleanPresenterState, isPresenterKind, stopTotalsFrom, teamsFromDraw, type PresenterKind } from "@/lib/presenter";
-import { loadPresenterContext, loadPresenterTeamNames, saveDrawTeams, savePresenterState, saveStopResult } from "@/lib/presenterServer";
+import { loadPresenterContext, loadPresenterTeamNames, loadRoundBoard, saveDrawTeams, savePresenterState, saveStopResult } from "@/lib/presenterServer";
 
 export const dynamic = "force-dynamic";
 
@@ -11,6 +11,7 @@ export const dynamic = "force-dynamic";
  * 진행 화면(브라우저)이 부르는 자리. 관리자 쿠키로만 통한다 — 진행 화면은 관리자 호스트에서 열리므로 같은 출처다.
  *
  *   GET  ?part=names   팀 편성 탭의 팀명 → { names }        진행자 노트북이 15초마다(진행 중) · 「팀명 불러오기」 로 본다
+ *   GET  ?part=rounds  목격! 기억! 라운드 점수 → { games }   사회자 칸의 「불러오기」 를 누를 때만(주기적으로 부르지 않는다, 단체만)
  *   GET                지금 상태 → { state, warnings }
  *   PUT  { state }     진행 화면의 상태를 저장(아는 모양만 — cleanPresenterState)
  *   POST ?action=draw  { teams: [[참가자 id…]…], names }   현장 추첨 결과를 팀 편성에 저장하고 BAR-O 를 「미리 배정」 으로(단체만)
@@ -45,6 +46,10 @@ export async function GET(request: NextRequest, ctx: Params) {
   try {
     if (request.nextUrl.searchParams.get("part") === "names") {
       return json({ names: await loadPresenterTeamNames(g.kind, g.id) });
+    }
+    if (request.nextUrl.searchParams.get("part") === "rounds") {
+      if (g.kind !== "group") return json({ games: [] });
+      return json({ games: await loadRoundBoard(g.id) });
     }
     const c = await loadPresenterContext(g.kind, g.id);
     if (!c) return json({ error: "찾을 수 없습니다." }, 404);

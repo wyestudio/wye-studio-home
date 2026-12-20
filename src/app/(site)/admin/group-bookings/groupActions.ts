@@ -40,7 +40,8 @@ import { cleanText, cleanValue, isVisible, otherError, pickedOther, questionErro
 import { syncEventChecklist } from "@/lib/groupLeader";
 import { buildConfirmationDoc, confirmationBlockedReason, type ConfirmationDoc } from "@/components/group/quote/confirmationDocument";
 import { DEFAULT_DUE, dueAtOf, isChecklistPhase } from "@/lib/groupChecklist";
-import { cleanActivities, reportGamesOf, reportScoresOf } from "@/lib/groupActivities";
+import { cleanActivities, cleanRounds, reportGamesOf, reportScoresOf, roundResult, type ActivityResult, type ScoreMode } from "@/lib/groupActivities";
+import { gameOfActivity } from "@/lib/presenter";
 import { cleanFlags, cleanTimetable } from "@/lib/groupTimetable";
 import { loadActivityCatalog, loadActivities } from "@/lib/groupRunServer";
 import { STAGE_SEGMENT, cleanEntries, cleanSettings, findBlock, stageOfCode } from "@/lib/groupScript";
@@ -50,7 +51,7 @@ import { TEAM_MAX, TEAM_NAME_MAX, TEAM_SLOGAN_MAX, isNametagMode, nametagColor, 
 import { loadNametagMode, loadTeamPeople } from "@/lib/groupPeople";
 import { REPORT_FILE, buildReportFill, cleanReportState, reportBoardFromBaro, reportTeams, type ReportFill, type ReportState, type ReportTeam } from "@/lib/groupReport";
 import { loadSavedTeams } from "@/lib/groupPeople";
-import { reconcileTeams, suggestTeams, teamCountFor } from "@/lib/groupTeams";
+import { reconcileTeams, suggestTeams, teamCountFor, teamLabel } from "@/lib/groupTeams";
 import { REPORT_DEFAULTS_KEY, cleanReportDefaults } from "@/lib/groupToolRules";
 import { NAMETAG_BUCKET, NAMETAG_FILE, cleanNametagState, nametagRoster, type NametagOpen, type NametagState } from "@/lib/groupNametag";
 import { charCount, cleanLine } from "@/lib/textClean";
@@ -1759,6 +1760,44 @@ export async function saveActivities(input: { id: string; activities: unknown })
     return { success: true, message: "게임 기록을 저장했습니다. 리포트의 게임 열 · 점수표에 반영돼요." };
   } catch (err) {
     return toActionError(err, "저장에 실패했습니다.");
+  }
+}
+
+/**
+ * 목격! 기억! 라운드 점수표 저장(2026-12-20 대표님) — 그 한 칸의 결과만 바꾼다(다른 게임 기록은 건드리지 않는다).
+ * 팀 편성을 저장한 단체만. 모든 팀 · 모든 라운드(0~3)를 눌러야 저장되고, 합계로 1등(공동 포함)을 함께 정한다.
+ * 진행 화면은 「불러오기」 를 누를 때 GET ?part=rounds 로 읽는다(저장 쪽에서 진행 화면으로 보내는 호출은 없다).
+ */
+export async function saveRoundScores(input: { id: string; activityId: string; rounds: unknown }): Promise<ActionResult> {
+  try {
+    const { supabase } = await openLite(input.id);
+    if (!UUID.test(String(input.activityId ?? ""))) return { error: "게임 칸을 찾을 수 없습니다." };
+    const [catalog, savedTeams, row] = await Promise.all([
+      loadActivityCatalog(true),
+      loadSavedTeams(input.id),
+      supabase.from("group_activities").select("id, kind, catalog_id, result").eq("id", input.activityId).eq("inquiry_id", input.id).maybeSingle(),
+    ]);
+    if (row.error) return { error: row.error.message };
+    const act = row.data;
+    if (!act) return { error: "타임테이블 게임이 바뀌었어요. 새로고침한 뒤 다시 저장해 주세요." };
+    const teams = (savedTeams ?? []).slice(0, TEAM_MAX);
+    if (!teams.length) return { error: "팀 편성을 먼저 저장해 주세요." };
+    const c = catalog.find((x) => x.id === act.catalog_id);
+    if (!c || act.kind !== "recreation" || gameOfActivity(c.name) !== "memory") return { error: "목격! 기억! 칸이 아닙니다." };
+    const res = cleanRounds(input.rounds, teams.length, teams.map((t, i) => teamLabel(t, i)));
+    if ("error" in res) return res;
+    const prev = (act.result ?? {}) as ActivityResult;
+    const next = roundResult(c.score_mode as ScoreMode, res.rounds);
+    const { error } = await supabase
+      .from("group_activities")
+      .update({ result: { ...prev, ...next, rounds: res.rounds }, updated_at: new Date().toISOString() })
+      .eq("id", input.activityId);
+    if (error) return { error: error.message };
+    refresh(input.id);
+    const won = (next.winners ?? []).map((t) => teamLabel(teams[t], t));
+    return { success: true, message: won.length ? `점수를 저장했습니다 — 1등 ${won.join(" · ")}${won.length > 1 ? " (공동)" : ""}` : "점수를 저장했습니다." };
+  } catch (err) {
+    return toActionError(err, "점수를 저장하지 못했습니다.");
   }
 }
 

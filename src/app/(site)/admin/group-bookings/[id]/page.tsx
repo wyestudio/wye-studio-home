@@ -15,7 +15,7 @@ import { dueView, isChecklistPhase } from "@/lib/groupChecklist";
 import { loadActivities, loadActivityCatalog, loadTimetable } from "@/lib/groupRunServer";
 import { DEFAULT_FLAGS, buildTimetable, mergeTimetable } from "@/lib/groupTimetable";
 import { defaultSlots } from "@/lib/groupActivities";
-import { reconcileTeams, suggestTeams, teamCountFor, teamLabel } from "@/lib/groupTeams";
+import { reconcileTeams, suggestTeams, teamCountFor, teamLabel, teamLetter } from "@/lib/groupTeams";
 import { TimetableTab } from "./TimetableTab";
 import { ScriptTab } from "./ScriptTab";
 import { loadScriptView } from "@/lib/groupScriptView";
@@ -196,7 +196,7 @@ export default async function AdminGroupBookingDetailPage({
       ? await (async () => {
           const [staffList, catalog, savedTt, people, savedTeams] = await Promise.all([loadStaff(), loadActivityCatalog(), loadTimetable(id), loadTeamPeople(id), loadSavedTeams(id)]);
           const teams = savedTeams ? reconcileTeams(savedTeams, people).teams : people.length ? suggestTeams(people) : [];
-          const teamNames = teams.length ? teams.map((t, i) => teamLabel(t, i)) : Array.from({ length: teamCountFor(g.headcount) }, (_, i) => `${i + 1}팀`);
+          const teamNames = teams.length ? teams.map((t, i) => teamLabel(t, i)) : Array.from({ length: teamCountFor(g.headcount) }, (_, i) => teamLetter(i));
           const opt = toSettlementOptions(g.options);
           // 아직 기록이 없으면 기본 칸(레크 옵션이면 레크 2 · 미니게임 2)을 보여준다 — 저장하기 전까지는 DB 에 없다.
           const savedActivities = await loadActivities(id, catalog, teamNames.length);

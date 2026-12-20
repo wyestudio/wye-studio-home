@@ -1,5 +1,5 @@
 import { QUESTION_COUNT_DEFAULT, WINNER_POINTS_DEFAULT, isScoreMode, type ScoreMode } from "@/lib/groupActivities";
-import { fillTeams, reconcileTeams, suggestTeams, teamLabel, type Team, type TeamPerson } from "@/lib/groupTeams";
+import { fillTeams, reconcileTeams, suggestTeams, teamName, type Team, type TeamPerson } from "@/lib/groupTeams";
 
 /**
  * 단체 대관을 BAR-O(현장 앱, wye-studio-webapp)에 내보낼 때의 모양 — 전부 순수 함수다.
@@ -74,7 +74,7 @@ export function baroTeams(people: readonly TeamPerson[], saved: readonly Team[] 
   return {
     teams: teams.map((t, i) => ({
       seat: i + 1,
-      name: teamLabel(t, i),
+      name: teamName(t, i),
       members: t.members.flatMap((id) => {
         const p = byId.get(id);
         return p ? [{ name: p.nick, rooms: p.count, gender: p.gender ?? null }] : [];

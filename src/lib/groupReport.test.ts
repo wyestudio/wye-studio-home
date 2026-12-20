@@ -39,7 +39,7 @@ test("처음 채울 값 — 단체 정보와 팀 편성에서", () => {
   assert.match(fill.texts.v3, /MC NOIS/);
   assert.deepEqual(fill.teams, [
     { name: "탈출 어벤져스 ★", members: "ez · 민트", award: "", comment: '"나가자! 1등!"' },
-    { name: "2팀", members: "<b>굵게</b>", award: "", comment: "" },
+    { name: "B팀", members: "<b>굵게</b>", award: "", comment: "" },
   ]);
   assert.equal(fill.games.length, 5);
   const noName = buildReportFill({ title: "", date: null, time: null, headcount: 8, icebreaking: true, teams: [], people: [] });

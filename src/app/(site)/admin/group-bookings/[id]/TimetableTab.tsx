@@ -11,6 +11,7 @@ import {
   CUSTOM_POINTS_MAX,
   kindLabel,
   rankPoints,
+  roundTotals,
   resultText,
   scoreModeLabel,
   type Activity,
@@ -19,10 +20,13 @@ import {
   type CatalogItem,
   type ScoreMode,
 } from "@/lib/groupActivities";
+import { teamLetter } from "@/lib/groupTeams";
 import { SEGMENT_MAX, layoutTimetable, programMinutes, type Segment, type TimetableFlags } from "@/lib/groupTimetable";
 import { resetTimetable, saveActivities, saveTimetable } from "../groupActions";
 import { ActionNote, useGroupAction } from "./GroupDetailClient";
 import { Tag, TimetableView } from "./TimetableView";
+import { RoundScoreCard } from "./RoundScoreCard";
+import { gameOfActivity } from "@/lib/presenter";
 
 /**
  * 타임테이블 탭(2026-11-30 대표님) — 행사 시작 시각 기준 자동 시간표 + 단체별 수정, 그리고 이 단체가 하는 레크 · 미니게임 기록.
@@ -60,15 +64,34 @@ export function TimetableTab(props: {
   const [editGames, setEditGames] = useState(false);
   // 둘 다 보기 화면이면 넓은 화면에서 나란히(시안), 하나라도 편집 중이면 입력 칸이 넓게 쓰도록 한 줄씩.
   const side = !editTimetable && !editGames;
+  // 목격! 기억! 라운드 점수표(2026-12-20 대표님) — 팀 편성을 저장한 뒤에만. 게임 칸을 고치는 동안은 숨긴다(저장하면 칸 id 가 바뀐다).
+  const byId = new Map(props.catalog.map((c) => [c.id, c]));
+  const memory = props.teamsSaved && !editGames ? props.activities.filter((a) => a.kind === "recreation" && a.id && a.catalog_id && isMemory(byId.get(a.catalog_id)?.name)) : [];
   return (
     <div className={side ? "grid items-start gap-4 lg:grid-cols-[3fr_2fr]" : "flex flex-col gap-4"}>
       <TimetableCard {...props} editing={editTimetable} setEditing={setEditTimetable} />
       <ActivitiesCard {...props} editing={editGames} setEditing={setEditGames} />
+      {memory.map((a) => (
+        <div key={a.id} className={side ? "lg:col-span-2" : ""}>
+          <RoundScoreCard
+            id={props.id}
+            activityId={a.id!}
+            name={byId.get(a.catalog_id!)!.name}
+            points={byId.get(a.catalog_id!)!.points}
+            rounds={a.result.rounds}
+            teamNames={props.teamNames}
+            cancelled={props.cancelled}
+          />
+        </div>
+      ))}
     </div>
   );
 }
 
 type CardProps = Parameters<typeof TimetableTab>[0] & { editing: boolean; setEditing: (v: boolean) => void };
+
+/** 라운드 점수표로 1등을 정하는 레크(목격! 기억!). */
+const isMemory = (name: string | null | undefined) => gameOfActivity(name) === "memory";
 
 // ── 타임테이블 ──────────────────────────────────────────────────
 
@@ -388,6 +411,11 @@ function ActivitiesCard({ id, cancelled, activities, catalog, teamNames, teamsSa
                             ) : (
                               <p className="mt-1 text-body-sm text-muted">결과 아직 없음</p>
                             ))}
+                          {c && isMemory(c.name) && (
+                            <p className="mt-1 text-micro text-muted">
+                              {!teamsSaved ? "팀 편성을 저장하면 아래에 라운드 점수표가 열려요." : a.result.rounds ? "라운드 점수는 아래 점수표에서 고쳐요." : "아래 점수표에서 1R · 2R 을 눌러 저장하세요."}
+                            </p>
+                          )}
                           {a.memo && <p className="mt-1 text-body-sm text-muted">{a.memo}</p>}
                         </div>
                       </li>
@@ -487,7 +515,10 @@ function ActivitiesCard({ id, cancelled, activities, catalog, teamNames, teamsSa
                         </button>
                       )}
                     </div>
-                    {c && teamNames.length > 0 && (
+                    {c && isMemory(c.name) && (
+                      <p className="mt-2 text-body-sm text-muted">1등은 보기 화면 아래 「{c.name} 점수표」 에서 1R · 2R 점수를 눌러 정해요(팀 편성 저장 뒤).</p>
+                    )}
+                    {c && teamNames.length > 0 && !isMemory(c.name) && (
                       <div className="mt-2 flex flex-wrap gap-2">
                         {teamNames.map((name, t) => (
                           <label key={t} className="flex items-center gap-1 rounded-lg border border-border px-2 py-1 text-body-sm text-foreground">
@@ -545,7 +576,7 @@ function ActivitiesCard({ id, cancelled, activities, catalog, teamNames, teamsSa
                         진행 화면 게임 점수 —{" "}
                         {Object.entries(d.result.game)
                           .sort((x, y) => y[1] - x[1])
-                          .map(([t, n]) => `${teamNames[Number(t)] ?? `${Number(t) + 1}팀`} ${n}점`)
+                          .map(([t, n]) => `${teamNames[Number(t)] ?? teamLetter(Number(t))} ${n}점`)
                           .join(" · ")}
                       </p>
                     )}
@@ -581,8 +612,18 @@ function ActivitiesCard({ id, cancelled, activities, catalog, teamNames, teamsSa
  * 게임 안 점수(result.game — STOP & GO 총점)가 있으면 「112점」 도 함께 — 게임 최종 화면과 같은 말(점수 · 포인트).
  */
 function resultChips(mode: ScoreMode, points: number, result: ActivityResult, teamNames: readonly string[]): { text: string; first: boolean }[] {
-  const name = (t: number) => teamNames[t] ?? `${t + 1}팀`;
-  if (mode === "winner") return (result.winners ?? []).map((t) => ({ text: `1등 ${name(t)} · ${points || WINNER_POINTS_DEFAULT}포인트`, first: true }));
+  const name = (t: number) => teamNames[t] ?? teamLetter(t);
+  if (mode === "winner") {
+    // 라운드 점수표(목격! 기억!)로 정한 결과면 합계도 함께 — 1등 칩 뒤에 나머지 팀 합계(높은 순).
+    const totals = result.rounds ? roundTotals(result.rounds) : null;
+    const won = (result.winners ?? []).map((t) => ({ text: `1등 ${name(t)}${totals?.[String(t)] != null ? ` · ${totals[String(t)]}점` : ""} · ${points || WINNER_POINTS_DEFAULT}포인트`, first: true }));
+    if (!totals) return won;
+    const rest = Object.entries(totals)
+      .filter(([t]) => !(result.winners ?? []).includes(Number(t)))
+      .sort((a, b) => b[1] - a[1] || Number(a[0]) - Number(b[0]))
+      .map(([t, v]) => ({ text: `${name(Number(t))} ${v}점`, first: false }));
+    return [...won, ...rest];
+  }
   if (mode === "ranking") {
     const out: { text: string; first: boolean }[] = [];
     let pos = 1;
