@@ -69,10 +69,19 @@ async function loadSessionPeople(sessionId: string) {
   if (order.size === 0) return [];
   const { data: atts, error: tErr } = await supabase
     .from("admin_attendee_view")
-    .select("id, application_id, is_representative, created_at, name, nickname, experience_range")
+    .select("id, application_id, is_representative, created_at, name, nickname, gender, experience_range")
     .in("application_id", [...order.keys()]);
   if (tErr) throw new Error(tErr.message);
-  type Row = { id: string; application_id: string; is_representative: boolean; created_at: string; name: string | null; nickname: string | null; experience_range: string | null };
+  type Row = {
+    id: string;
+    application_id: string;
+    is_representative: boolean;
+    created_at: string;
+    name: string | null;
+    nickname: string | null;
+    gender: string | null;
+    experience_range: string | null;
+  };
   return ((atts ?? []) as Row[])
     .sort(
       (a, b) =>
@@ -80,7 +89,11 @@ async function loadSessionPeople(sessionId: string) {
         Number(b.is_representative) - Number(a.is_representative) ||
         a.created_at.localeCompare(b.created_at)
     )
-    .map((r) => ({ id: r.id, name: cleanText(r.nickname?.trim() || r.name?.trim() || "이름 없음", 40), rooms: rangeCount(r.experience_range) }));
+    .map((r) => {
+      // 신청서 성별은 M · F — 단체 설문(「남성」·「여성」)과 같은 글자로 맞춘다(진행 화면의 성별 고루 섞기는 같은 글자끼리 묶는다).
+      const gender = r.gender === "M" ? "남성" : r.gender === "F" ? "여성" : null;
+      return { id: r.id, name: cleanText(r.nickname?.trim() || r.name?.trim() || "이름 없음", 40), rooms: rangeCount(r.experience_range), ...(gender ? { gender } : {}) };
+    });
 }
 
 export async function loadPresenterContext(kind: PresenterKind, id: string): Promise<PresenterContext | null> {
@@ -109,7 +122,7 @@ export async function loadPresenterContext(kind: PresenterKind, id: string): Pro
       nametagMode,
       recreations: activities.filter((a) => a.kind === "recreation").map((a) => (a.catalog_id ? byId.get(a.catalog_id) ?? null : null)),
       fallbackGames: ["memory", "stop"],
-      people: people.map((p) => ({ id: p.id, name: p.nick, rooms: p.count })),
+      people: people.map((p) => ({ id: p.id, name: p.nick, rooms: p.count, ...(p.gender ? { gender: p.gender } : {}) })),
       teams: teams ? teams.map((t) => ({ name: t.name, members: t.members })) : null,
       teamMode: baro.teamMode,
     };

@@ -7,7 +7,7 @@
  *   cleanPresenterState   진행 화면(브라우저)이 PUT 으로 보낸 상태를 아는 모양만 남겨 저장
  *   teamsFromDraw         현장 추첨 결과 → 팀 편성 저장용 참가자 id 묶음
  *
- * 열 때마다 DB 에서 새로 넣는 값(live): 단체명 · 날짜 · 시간 · 명단(drawPeople) · 팀 편성(teams · teamCount · onsiteDraw) · 팀명.
+ * 열 때마다 DB 에서 새로 넣는 값(live): 단체명 · 날짜 · 시간 · 명단(drawPeople — 닉네임 · 방수 · 성별) · 팀 편성(teams · teamCount · onsiteDraw) · 팀명.
  * 저장한 값이 있으면 그것, 없으면 DB 로 기본을 정하는 값: 스킨(12월 = 크리스마스) · 포인트 등급(명찰 기준) · 게임(타임테이블 레크).
  */
 
@@ -78,7 +78,9 @@ export const PRESENTER_STATE_MAX_BYTES = 8 * 1024 * 1024;
 const REPLACEMENT_MAX_BYTES = 4 * 1024 * 1024;
 const EDITS_MAX_BYTES = 400 * 1024;
 
-export type PresenterPerson = { id: string; name: string; rooms: number; group?: string };
+/** gender: 참가자 설문 · 신청서의 성별(「남성」·「여성」). 모르면 없다 — 현장 추첨의 성별 고루 섞기(drawGender)에만 쓴다. */
+export type PresenterPerson = { id: string; name: string; rooms: number; group?: string; gender?: string };
+export const PERSON_GENDER_MAX = 10;
 export type PresenterEvent = { id: string; text: string };
 
 export type PresenterState = {
@@ -108,6 +110,11 @@ export type PresenterState = {
   drawPeople: PresenterPerson[];
   drawPolicy: "separate" | "keep";
   drawMode: RewardMode;
+  /**
+   * 현장 추첨 때 성별을 고루 섞는가(기본 켬, 2026-12-20 대표님). 관리자 쪽에서 더한 열쇠다 — 원본 추첨(drawTeams)의 genderBalance 를
+   * 셸 보정(presenterShell.ts DRAW_GENDER)이 이 값으로 켠다. 켜면 팀마다 성비를 먼저 맞추고, 그 안에서 방수를 고르게 나눈다.
+   */
+  drawGender: boolean;
   /** 추첨 결과 — 조마다 drawPeople 의 번호. */
   drawResult: number[][] | null;
   showTeams: boolean;
@@ -146,6 +153,7 @@ export const PRESENTER_DEFAULTS: PresenterState = {
   drawPeople: [],
   drawPolicy: "separate",
   drawMode: "experienced",
+  drawGender: true,
   drawResult: null,
   showTeams: true,
   replacements: {},
@@ -156,7 +164,7 @@ export const PRESENTER_DEFAULTS: PresenterState = {
 };
 
 /** 관리자 탭에서 고르는 칸. 나머지는 진행 화면에서 고친다. */
-export const SETTING_KEYS = ["skin", "orderVariant", "rewardMode", "game1", "game2", "stopSet", "bingoBgmMinutes", "teamFirst", "showTeams", "extraWelcome", "banner", "welcome"] as const;
+export const SETTING_KEYS = ["skin", "orderVariant", "rewardMode", "game1", "game2", "stopSet", "bingoBgmMinutes", "teamFirst", "showTeams", "drawGender", "extraWelcome", "banner", "welcome"] as const;
 export type PresenterSettings = Pick<PresenterState, (typeof SETTING_KEYS)[number]>;
 
 const isSkin = (v: unknown): v is PresenterSkin => v === "normal" || v === "christmas";
@@ -269,7 +277,13 @@ export function buildPresenterState(facts: PresenterFacts, saved: Partial<Presen
   const s = saved ?? {};
   const [g1, g2] = defaultGames(facts.recreations, facts.fallbackGames);
   const preset = facts.teamMode === "preset" && facts.teams != null && facts.teams.length > 0;
-  const people = facts.people.map((p) => ({ id: p.id, name: p.name, rooms: p.rooms, ...(p.group ? { group: p.group } : {}) }));
+  const people = facts.people.map((p) => ({
+    id: p.id,
+    name: p.name,
+    rooms: p.rooms,
+    ...(p.group ? { group: p.group } : {}),
+    ...(p.gender ? { gender: cleanText(p.gender, PERSON_GENDER_MAX) } : {}),
+  }));
   const names = nameOf(facts.people);
 
   let teamsText = "";
@@ -336,6 +350,7 @@ export function buildPresenterState(facts: PresenterFacts, saved: Partial<Presen
     drawPeople: people,
     drawPolicy: s.drawPolicy === "keep" ? "keep" : "separate",
     drawMode: isReward(s.drawMode) ? s.drawMode : rewardMode,
+    drawGender: typeof s.drawGender === "boolean" ? s.drawGender : true,
     drawResult,
     showTeams: typeof s.showTeams === "boolean" ? s.showTeams : true,
     replacements: s.replacements && typeof s.replacements === "object" ? s.replacements : {},
@@ -426,12 +441,14 @@ export function cleanPresenterState(raw: unknown): Partial<PresenterState> | nul
           rooms: Math.max(0, Math.min(9_999_999, Math.floor(Number(p.rooms) || 0))),
         };
         const group = cleanText(p.group, 20);
-        return group ? { ...person, group } : person;
+        const gender = typeof p.gender === "string" ? cleanText(p.gender, PERSON_GENDER_MAX) : "";
+        return { ...person, ...(group ? { group } : {}), ...(gender ? { gender } : {}) };
       })
       .filter((p) => p.name);
   }
   if (s.drawPolicy === "keep" || s.drawPolicy === "separate") out.drawPolicy = s.drawPolicy;
   if (isReward(s.drawMode)) out.drawMode = s.drawMode;
+  if (typeof s.drawGender === "boolean") out.drawGender = s.drawGender;
   if (s.drawResult === null) out.drawResult = null;
   else if (Array.isArray(s.drawResult) && s.drawResult.length <= DRAW_TEAM_MAX && s.drawResult.every((r) => Array.isArray(r) && r.every((i) => Number.isInteger(i) && i >= 0 && i < 300))) {
     out.drawResult = s.drawResult as number[][];
