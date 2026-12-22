@@ -1679,7 +1679,8 @@ export async function openReport(input: { id: string }): Promise<ReportOpen | { 
         title,
         date: sch.date,
         time: sch.time,
-        headcount: group.headcount,
+        // 실제 진행 인원 = 설문을 낸 사람 중 불참 처리하지 않은 사람(loadTeamPeople). 아무도 안 냈으면 예약 인원(2026-12-22 대표님).
+        headcount: people.length || group.headcount,
         icebreaking: toSettlementOptions(group.options).icebreaking,
         teams,
         people,

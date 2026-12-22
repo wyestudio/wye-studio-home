@@ -583,7 +583,6 @@ export default async function AdminSessionDetailPage(props: {
         {tab === "presenter" &&
           (presenter && !presenter.blocked ? (
             <PresenterTab
-              key={presenter.savedAt ?? "none"}
               kind="session"
               id={session.id}
               cancelled={presenter.cancelled}

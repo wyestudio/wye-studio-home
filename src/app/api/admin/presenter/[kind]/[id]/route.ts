@@ -2,8 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { revalidatePath } from "next/cache";
 import { currentAdminSession } from "@/lib/adminSession";
 import { writeAuditLog } from "@/lib/auditLog";
-import { PRESENTER_STATE_MAX_BYTES, cleanPresenterState, isPresenterKind, stopTotalsFrom, teamsFromDraw, type PresenterKind } from "@/lib/presenter";
-import { loadPresenterContext, loadPresenterTeamNames, loadRoundBoard, saveDrawTeams, savePresenterState, saveStopResult } from "@/lib/presenterServer";
+import { PRESENTER_STATE_MAX_BYTES, STALE_RUN_ERROR, cleanPresenterState, cleanResetParts, isPresenterKind, isStaleRun, resetLabel, stopTotalsFrom, teamsFromDraw, type PresenterKind } from "@/lib/presenter";
+import { loadPresenterContext, loadPresenterTeamNames, loadRoundBoard, loadRunStatus, resetPresenterResults, saveDrawTeams, savePresenterState, saveStopResult } from "@/lib/presenterServer";
 
 export const dynamic = "force-dynamic";
 
@@ -12,10 +12,14 @@ export const dynamic = "force-dynamic";
  *
  *   GET  ?part=names   팀 편성 탭의 팀명 → { names }        진행자 노트북이 15초마다(진행 중) · 「팀명 불러오기」 로 본다
  *   GET  ?part=rounds  목격! 기억! 라운드 점수 → { games }   사회자 칸의 「불러오기」 를 누를 때만(주기적으로 부르지 않는다, 단체만)
+ *   GET  ?part=reset   초기화 창의 「지금: …」 → { memory, stop }   창을 열 때 한 번
  *   GET                지금 상태 → { state, warnings }
  *   PUT  { state }     진행 화면의 상태를 저장(아는 모양만 — cleanPresenterState)
  *   POST ?action=draw  { teams: [[참가자 id…]…], names }   현장 추첨 결과를 팀 편성에 저장하고 BAR-O 를 「미리 배정」 으로(단체만)
  *   POST ?action=stop  { teams: [{ r1, r2 }…] }           STOP & GO 최종 결과(조 순서) → 진행 게임 기록의 순위 · 포인트 · 게임 점수(단체만)
+ *   POST ?action=reset { teams, memory, stop }            진행 초기화 — 고른 것만 지운다(관리자 탭의 「진행 결과 초기화」 와 같은 함수)
+ *
+ * 초기화 전에 열어 둔 진행 화면이 보낸 저장 · STOP & GO 결과는 409 로 거절한다(지운 것이 되살아나지 않게 — resetSeq).
  *
  * ⚠️ 상태에는 닉네임 · 방수 · 팀명 · 그림만 있다. 이름 · 연락처는 오가지 않는다(회차는 닉네임이 없으면 이름 — 명찰과 같은 결정).
  */
@@ -51,6 +55,7 @@ export async function GET(request: NextRequest, ctx: Params) {
       if (g.kind !== "group") return json({ games: [] });
       return json({ games: await loadRoundBoard(g.id) });
     }
+    if (request.nextUrl.searchParams.get("part") === "reset") return json(await loadRunStatus(g.kind, g.id));
     const c = await loadPresenterContext(g.kind, g.id);
     if (!c) return json({ error: "찾을 수 없습니다." }, 404);
     if (c.blocked) return json({ error: c.blocked }, 400);
@@ -78,6 +83,7 @@ export async function PUT(request: NextRequest, ctx: Params) {
     const c = await loadPresenterContext(g.kind, g.id);
     if (!c) return json({ error: "찾을 수 없습니다." }, 404);
     if (c.blocked) return json({ error: c.blocked }, 400);
+    if (isStaleRun(c.saved, state.resetSeq)) return json({ error: STALE_RUN_ERROR }, 409);
     const savedAt = await savePresenterState(g.kind, g.id, state);
     return json({ ok: true, savedAt });
   } catch (err) {
@@ -91,6 +97,7 @@ export async function POST(request: NextRequest, ctx: Params) {
   if (g instanceof NextResponse) return g;
   const action = request.nextUrl.searchParams.get("action");
   if (action === "stop") return postStop(request, g);
+  if (action === "reset") return postReset(request, g);
   if (action !== "draw") return json({ error: "없는 동작입니다." }, 400);
   if (g.kind !== "group") return json({ error: "회차의 추첨 결과는 진행 화면 안에만 저장됩니다(팀 편성 탭이 없습니다)." }, 400);
   let body: { teams?: unknown; names?: unknown } | null = null;
@@ -138,6 +145,7 @@ async function postStop(request: NextRequest, g: { kind: PresenterKind; id: stri
     const c = await loadPresenterContext(g.kind, g.id);
     if (!c) return json({ error: "찾을 수 없습니다." }, 404);
     if (c.cancelled) return json({ error: "취소된 단체입니다." }, 400);
+    if (isStaleRun(c.saved, (body as { seq?: unknown } | null)?.seq)) return json({ error: STALE_RUN_ERROR }, 409);
     const saved = await saveStopResult(g.id, res.totals);
     if (saved.changed) {
       await writeAuditLog({
@@ -153,5 +161,27 @@ async function postStop(request: NextRequest, g: { kind: PresenterKind; id: stri
   } catch (err) {
     console.error("[presenter] STOP & GO 결과 저장 실패", err);
     return json({ error: err instanceof Error ? err.message : "저장하지 못했습니다." }, 500);
+  }
+}
+
+/** 진행 화면의 「↺ 진행 초기화」. 지울 것을 고른 뒤 확인 창에서만 부른다. */
+async function postReset(request: NextRequest, g: { kind: PresenterKind; id: string }) {
+  if (Number(request.headers.get("content-length") ?? 0) > 4 * 1024) return json({ error: "요청이 너무 큽니다." }, 413);
+  let body: unknown = null;
+  try {
+    body = await request.json();
+  } catch {
+    return json({ error: "요청 모양이 다릅니다." }, 400);
+  }
+  const parts = cleanResetParts(g.kind, body);
+  if (!parts) return json({ error: "초기화할 것을 하나 이상 골라 주세요." }, 400);
+  try {
+    const blocked = await resetPresenterResults(g.kind, g.id, parts);
+    if (blocked) return json({ error: blocked.error }, blocked.status);
+    revalidatePath(g.kind === "group" ? `/admin/group-bookings/${g.id}` : `/admin/sessions/${g.id}`);
+    return json({ ok: true, message: `${resetLabel(parts)} 초기화했습니다.` });
+  } catch (err) {
+    console.error("[presenter] 초기화 실패", err);
+    return json({ error: "초기화하지 못했습니다." }, 500);
   }
 }

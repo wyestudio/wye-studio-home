@@ -41,7 +41,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     const html = renderPresenterShell({
       title: c.state.group || c.facts.title,
       state: c.state,
-      boot: { kind, id, api: `/api/admin/presenter/${kind}/${id}`, saveDraw: kind === "group" && !c.cancelled, saveStop: kind === "group" && !c.cancelled, rounds: kind === "group", warnings: c.warnings, epoch: c.state.gameEpoch, slideSync: slideSyncConfig(kind, id) },
+      boot: { kind, id, api: `/api/admin/presenter/${kind}/${id}`, saveDraw: kind === "group" && !c.cancelled, saveStop: kind === "group" && !c.cancelled, rounds: kind === "group", reset: !c.cancelled, warnings: c.warnings, epoch: c.state.gameEpoch, slideSync: slideSyncConfig(kind, id) },
       assets,
     });
     return new NextResponse(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex, nofollow" } });

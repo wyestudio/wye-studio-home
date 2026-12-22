@@ -15,6 +15,10 @@ import {
   stopTotalsFrom,
   type PresenterFacts,
   type PresenterPerson,
+  cleanResetParts,
+  isStaleRun,
+  resetLabel,
+  resetPresenterState,
 } from "@/lib/presenter";
 
 const uuid = (i: number) => `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`;
@@ -265,4 +269,28 @@ test("STOP & GO 최종 결과: 총점 = 1R + 2R, 모양이 틀리거나 모두 0
   assert.ok("error" in stopTotalsFrom({ teams: [{ r1: 1.5, r2: 0 }] }));
   assert.ok("error" in stopTotalsFrom({ teams: Array.from({ length: 8 }, () => ({ r1: 1, r2: 1 })) }));
   assert.ok("error" in stopTotalsFrom(null));
+});
+
+test("진행 초기화 — 고른 것만 지우고, 전에 열어 둔 화면의 저장은 낡은 것으로 본다", () => {
+  assert.equal(cleanResetParts("group", null), null);
+  assert.equal(cleanResetParts("group", { teams: "yes" }), null);
+  // 회차에는 목격! 기억! 점수표가 없다
+  assert.equal(cleanResetParts("session", { memory: true }), null);
+  assert.deepEqual(cleanResetParts("group", { memory: true, x: 1 }), { teams: false, memory: true, stop: false });
+  assert.equal(resetLabel({ teams: true, memory: false, stop: true }), "팀 배정 · STOP & GO 점수");
+
+  const prev = { drawResult: [[0, 1], [2]], gameEpoch: 2, resetSeq: 1, banner: "안녕", stopTeamNames: ["산타"] };
+  // 목격! 기억! 만이면 진행 화면 상태는 바꾸지 않는다
+  assert.equal(resetPresenterState(prev, { teams: false, memory: true, stop: false }), null);
+  assert.deepEqual(resetPresenterState(prev, { teams: false, memory: false, stop: true }), { ...prev, gameEpoch: 3, resetSeq: 2 });
+  const team = resetPresenterState(prev, { teams: true, memory: true, stop: false })!;
+  assert.deepEqual(team, { ...prev, drawResult: null, teamConfigured: false, resetSeq: 2 });
+
+  assert.equal(isStaleRun(team, 1), true);
+  assert.equal(isStaleRun(team, undefined), true);
+  assert.equal(isStaleRun(team, 2), false);
+  assert.equal(isStaleRun(null, undefined), false);
+  // 저장 · 열기를 거쳐도 횟수가 남는다
+  assert.equal(cleanPresenterState({ resetSeq: 2 })!.resetSeq, 2);
+  assert.equal(buildPresenterState(facts(), team).resetSeq, 2);
 });
