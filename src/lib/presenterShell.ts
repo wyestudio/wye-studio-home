@@ -117,7 +117,8 @@ export const DRAW_GENDER_PATCHES: readonly (readonly [string, string])[] = [
 /**
  * 6. 팀 표기 1~7 → A~G(2026-12-20 대표님). 원본은 팀 이름 칸 제목만 「A팀」 이고 빈칸 안내 · STOP & GO 기본 팀명 · 게임 설정 창이 「1팀」 이었다.
  *    [고칠 글자, 바꿀 글자, 원본에 있어야 하는 횟수] — STOP & GO 는 일반 · 크리스마스 두 판이 템플릿에 들어 있어 두 번이다.
- *    마지막 둘은 편집 창의 STOP & GO 화면에 「산타(A팀)」 으로 넘긴다(wyeStopLabels — 중계 창은 팀명 그대로, 손님 화면은 짧게).
+ *    names(…) 둘은 편집 창의 STOP & GO 화면에 「산타(A팀)」 으로 넘긴다(wyeStopLabels — 중계 창은 팀명 그대로, 손님 화면은 짧게).
+ *    중계 창을 띄우면 편집 창의 STOP & GO 조작판(renderRemoteGame)은 중계 창에서 되받은 팀명(그대로)을 쓰므로 거기서 한 번 더 붙인다(2026-12-22).
  *    횟수가 다르면(새 판에서 글자가 바뀌면) 그 줄만 건너뛴다 — 예전처럼 「1팀」 으로 돈다.
  */
 export const TEAM_LETTER_PATCHES: readonly (readonly [string, string, number])[] = [
@@ -127,6 +128,7 @@ export const TEAM_LETTER_PATCHES: readonly (readonly [string, string, number])[]
   ["label.append(el('span','',(i+1)+'팀'),input)", "label.append(el('span','',String.fromCharCode(65+i)+'팀'),input)", 2],
   ["gameFrame.contentWindow?.WYEStopControl?.names(state.stopTeamNames||[])", "gameFrame.contentWindow?.WYEStopControl?.names(wyeStopLabels(state.stopTeamNames||[]))", 1],
   ["gameFrame?.contentWindow?.WYEStopControl?.names(state.stopTeamNames);", "gameFrame?.contentWindow?.WYEStopControl?.names(wyeStopLabels(state.stopTeamNames));", 1],
+  ["title.textContent=t.name+' · '+t.status;", "title.textContent=wyeStopLabels(g.teams.map(x=>x.name))[i]+' · '+t.status;", 1],
 ];
 
 /**
