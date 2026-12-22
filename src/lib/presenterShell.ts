@@ -1,5 +1,5 @@
 import "server-only";
-import type { PresenterState } from "@/lib/presenter";
+import { RESET_TEXT, type PresenterState } from "@/lib/presenter";
 import type { PresenterAssets } from "@/lib/presenterServer";
 
 /**
@@ -24,6 +24,8 @@ export type PresenterBoot = {
   warnings: string[];
   /** 목격! 기억! 점수 사회자 칸을 둘지(단체만). */
   rounds: boolean;
+  /** 「↺ 진행 초기화」 단추를 둘지(취소된 단체 · 회차는 없음). */
+  reset: boolean;
   /** 진행 결과 초기화 횟수 — STOP & GO 저장 열쇠에 붙는다. */
   epoch: number;
   /** 대본 연동(슬라이드 대본 진행 모드) — Supabase Realtime 방송 주소 · 공개 키 · 채널 이름. 없으면 같은 기기 연동(BroadcastChannel)도 끈다. */
@@ -229,7 +231,7 @@ function scan(root){if(!root||!root.querySelectorAll)return;if(root.tagName==='I
 function mine(src){var l=document.querySelectorAll('iframe');for(var i=0;i<l.length;i++)if(l[i].contentWindow===src)return true;try{return typeof dualWindow!=='undefined'&&!!dualWindow&&src===dualWindow}catch(e){return false}}
 var last='',busy=false,queued=null;
 function post(d){var boot=window.WYE_BOOT||{};if(!boot.api||!boot.saveStop)return;
-var body=JSON.stringify({set:String(d.set||''),teams:d.teams.map(function(x){return {r1:Number(x&&x.r1)||0,r2:Number(x&&x.r2)||0}})});
+var body=JSON.stringify({set:String(d.set||''),teams:d.teams.map(function(x){return {r1:Number(x&&x.r1)||0,r2:Number(x&&x.r2)||0}}),seq:typeof state==='object'&&state?state.resetSeq||0:0});
 if(body===last)return;if(busy){queued=d;return}busy=true;
 fetch(boot.api+'?action=stop',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:body}).then(function(r){return r.json().catch(function(){return {}}).then(function(j){
 if(r.ok){last=body;if(j.changed&&typeof toast==='function')toast('STOP & GO 결과를 관리자 진행 게임 기록에 저장했습니다.')}
@@ -263,8 +265,65 @@ function tick(){try{if(!window.WYEPresenter||!sender())return;var st=WYEPresente
 var k=st.id+'|'+st.current+'|'+(deck?deck.length:0);if(k!==last){last=k;send(st)}else if(Date.now()-lastSent>HEART)send(st)}catch(e){}}
 setInterval(tick,300)})();`;
 
+/**
+ * 10. 진행 초기화(2026-12-22 대표님 시안 `진행화면_초기화_시안_2026-12-22.html`) — 편집 창에만(중계 창 = 손님 화면에는 없다).
+ *    「팀명 불러오기」 줄의 「↺ 진행 초기화」 → 확인 창에서 팀 배정 · 목격! 기억!(단체만) · STOP & GO 가운데 지울 것을 고른다.
+ *    순서: 진행 중인 저장이 끝나길 기다림 → 고친 내용(교체한 그림 등)을 저장 → POST ?action=reset → 중계 창 닫기 → 새로고침(서버가 새 상태로 다시 연다).
+ *    그동안 원본의 자동 저장 · 추첨 결과 보내기는 fetch 를 감싸 세워 둔다(실패하면 다시 흐르게) — 지운 결과를 다시 써 넣지 않게.
+ *    다른 창 · 관리자 탭에서 초기화하면 이 창의 저장은 서버가 409 로 거절한다(resetSeq) → 새로고침 안내. 같은 브라우저면 BroadcastChannel(wye-reset-<id>)로 바로 안다.
+ *    한 창으로 발표하는 동안은 손님 화면이라 안내 창을 띄우지 않고, 발표를 마친 뒤 띄운다.
+ */
+const RUN_RESET = String.raw`(function(){if(window.WYE_AUDIENCE||window.__wyeReset)return;window.__wyeReset=1;
+var boot=window.WYE_BOOT||{};if(!boot.api)return;var T=__TEXT__,DONE='wye-reset-done-'+boot.id;
+var leaving=false,gate=null,openGate=null,stale=false,busy=false,running=[],btn=null,dlg=null,of=window.fetch,ch=null;
+function el(t,c,x){var e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=String(x);return e}
+function say(m){if(typeof toast==='function')toast(m)}
+function presenting(){return typeof showing!=='undefined'&&!!showing}
+addEventListener('beforeunload',function(e){if(leaving)e.stopImmediatePropagation()},true);
+function never(){return new Promise(function(){})}
+function send(u,o){var p=of.call(window,u,o);running.push(p);function out(){running=running.filter(function(x){return x!==p})}p.then(out,out);return p}
+window.fetch=function(u,o){var m=o&&o.method;if(typeof u!=='string'||u.indexOf(boot.api)!==0||(m!=='PUT'&&m!=='POST'))return of.apply(window,arguments);
+function go(){return stale?never():send(u,o).then(function(r){if(r.status===409&&m==='PUT'){markStale();return never()}return r})}
+return gate?gate.then(go):go()};
+function modal(title){var d=el('dialog');d.className='wyeReset';d.setAttribute('aria-label',title);d.append(el('h3','',title));
+d.addEventListener('keydown',function(e){e.stopPropagation()});d.addEventListener('cancel',function(e){if(busy)e.preventDefault()});
+d.addEventListener('close',function(){d.remove();if(dlg===d)dlg=null});d.onclick=function(e){if(e.target===d&&!busy)d.close()};document.body.append(d);dlg=d;return d}
+function reload(){leaving=true;try{if(typeof dualWindow!=='undefined'&&dualWindow&&!dualWindow.closed)dualWindow.close()}catch(e){}location.reload()}
+function showStale(){if(dlg)dlg.close();var d=modal('진행이 초기화되었습니다');d.append(el('p','lead','다른 창이나 관리자에서 진행을 초기화했습니다. 새로고침해야 새로 시작하고 저장도 됩니다. 이 창에서 방금 고친 내용은 저장되지 않습니다.'));
+var ft=el('div','ft'),n=el('button','','나중에'),g=el('button','go','새로고침');n.type=g.type='button';n.onclick=function(){d.close()};g.onclick=reload;ft.append(n,g);d.append(ft);d.showModal();g.focus()}
+function markStale(){if(stale||leaving)return;stale=true;if(btn)btn.textContent='↻ 새로고침 필요';var s=document.getElementById('wyeSync');if(s){s.textContent='새로고침 필요';s.style.borderColor='#ff8a80';s.style.color='#ffb4ab'}
+var t=setInterval(function(){if(presenting())return;clearInterval(t);showStale()},500)}
+function row(key,desc,on,now){var l=el('label','row'),i=el('input');i.type='checkbox';i.checked=on;i.dataset.key=key;var b=el('div');b.append(el('strong','',T[key]),el('span','',desc));var n=el('span','now',now||'');n.hidden=!now;b.append(n);l.append(i,b);l.now=function(x){n.textContent=x;n.hidden=!x};return l}
+function open(){if(dlg)return;if(stale){showStale();return}
+var group=boot.kind==='group',drawn=!!state.drawResult,onsite=drawn||!!state.onsiteDraw,k=drawn?state.drawResult.length:teamCount();
+var d=modal('진행 초기화');d.append(el('p','lead',T.lead));
+var rows=[row('teams',!group?T.teamsDraw:onsite?T.teamsDrawGroup:T.teamsPreset,onsite,'지금: '+(drawn?k+'팀 추첨 완료':onsite?'아직 추첨 전':'미리 배정한 '+k+'팀'))];
+if(group)rows.push(row('memory',T.memoryDesc,true,'지금: 확인 중…'));
+rows.push(row('stop',group?T.stopDescGroup:T.stopDesc,true,group?'지금: 확인 중…':''));
+rows.forEach(function(r){d.append(r)});d.append(el('p','keep',T.keep));
+var err=el('p','err'),ft=el('div','ft'),no=el('button','','취소'),go=el('button','go','초기화');err.setAttribute('role','alert');no.type=go.type='button';ft.append(no,go);d.append(err,ft);
+function inputs(){return Array.prototype.slice.call(d.querySelectorAll('input'))}
+function check(){go.disabled=busy||!inputs().some(function(i){return i.checked})}
+inputs().forEach(function(i){i.onchange=check});check();no.onclick=function(){if(!busy)d.close()};
+go.onclick=function(){if(busy)return;var parts={};inputs().forEach(function(i){parts[i.dataset.key]=i.checked});
+busy=true;err.textContent='';go.textContent='초기화 중…';no.disabled=true;inputs().forEach(function(i){i.disabled=true});check();
+run(parts).then(function(m){try{sessionStorage.setItem(DONE,m)}catch(e){}if(ch&&(parts.teams||parts.stop)){try{ch.postMessage({type:'wye-reset'})}catch(e){}}reload()}).catch(function(e){busy=false;err.textContent=e&&e.wye?e.message:'서버에 연결하지 못했습니다. 인터넷 연결을 확인한 뒤 다시 눌러 주세요.';go.textContent='초기화';no.disabled=false;inputs().forEach(function(i){i.disabled=false});check();
+var o=openGate;gate=null;openGate=null;if(o)o();if(e&&e.stale){d.close();markStale()}})};
+d.showModal();no.focus();
+if(group)of.call(window,boot.api+'?part=reset',{credentials:'same-origin',cache:'no-store'}).then(function(r){return r.ok?r.json():{}}).catch(function(){return {}}).then(function(j){rows[1].now(j.memory?'지금: '+j.memory:'');rows[2].now(j.stop?'지금: '+j.stop:'')})}
+function fail(r,j,what){var e=new Error(r.status===401?'관리자 로그인이 만료되었습니다. 관리자 탭에서 다시 로그인한 뒤 눌러 주세요.':what+(j&&j.error||r.status));e.wye=1;e.stale=r.status===409;return e}
+function call(q,method,body,what){return of.call(window,boot.api+q,{method:method,credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify(body)}).then(function(r){return r.json().catch(function(){return null}).then(function(j){if(!r.ok)throw fail(r,j,what);return j})})}
+function snapshot(){var skip={library:1,readyFont:1,readyFontName:1,teamSnapshots:1,launch:1},o={};for(var k in state)if(Object.prototype.hasOwnProperty.call(state,k)&&!skip[k])o[k]=state[k];return o}
+function run(parts){gate=new Promise(function(r){openGate=r});
+return Promise.all(running.map(function(p){return p.then(function(){},function(){})})).then(function(){return call('','PUT',{state:snapshot()},'고친 내용을 저장하지 못해 초기화를 멈췄습니다 — ')}).then(function(){return call('?action=reset','POST',parts,'초기화하지 못했습니다 — ')}).then(function(j){return j&&j.message||'초기화했습니다.'})}
+function install(){if(btn)return;var css=el('style');css.textContent='#wyeResetOpen{border-color:#ff8a80;color:#ffb4ab;background:#2a1a22}dialog.wyeReset{margin:auto;width:min(540px,calc(100vw - 32px));max-height:calc(100vh - 32px);overflow:auto;box-sizing:border-box;padding:20px;border:1px solid #494454;border-radius:14px;background:#1c1828;color:#edeaf5;font:15px/1.6 system-ui,-apple-system,"Malgun Gothic",sans-serif}dialog.wyeReset::backdrop{background:#080612d9}.wyeReset h3{margin:0 0 4px;font-size:18px;color:#edeaf5}.wyeReset p{margin:0 0 14px;font-size:14px;color:#a89db6}.wyeReset .row{display:grid;grid-template-columns:22px 1fr;gap:10px;margin:0 0 8px;padding:12px;border:1px solid #3a3349;border-radius:10px;cursor:pointer}.wyeReset .row:has(input:checked){border-color:#ff8a80;background:#2a1a22}.wyeReset .row input{width:20px;height:20px;margin:2px 0 0;accent-color:#ff8a80}.wyeReset .row strong{display:block;font-size:15px;color:#edeaf5}.wyeReset .row span{display:block;font-size:13px;color:#a89db6}.wyeReset .row span[hidden]{display:none}.wyeReset .row .now{color:#ffd58a}.wyeReset .keep{margin:12px 0;font-size:13px}.wyeReset .err{color:#ffb4ab}.wyeReset .err:empty{display:none}.wyeReset .ft{display:flex;justify-content:flex-end;gap:8px}.wyeReset button{font:inherit;font-size:14px;cursor:pointer;border:1px solid #494454;background:#2c263a;color:#f8f4ff;border-radius:8px;padding:8px 14px}.wyeReset button.go{background:#ff8a80;border-color:#ff8a80;color:#2a0d0b;font-weight:700}.wyeReset button:disabled{opacity:.5;cursor:default}';document.head.append(css);
+var sync=document.getElementById('wyeSync');if(boot.reset&&sync&&sync.parentNode){btn=el('button','','↺ 진행 초기화');btn.type='button';btn.id='wyeResetOpen';btn.onclick=open;sync.parentNode.insertBefore(btn,sync)}
+try{ch=new BroadcastChannel('wye-reset-'+boot.id);ch.onmessage=function(e){if(e.data&&e.data.type==='wye-reset')markStale()}}catch(e){}
+var m=null;try{m=sessionStorage.getItem(DONE);sessionStorage.removeItem(DONE)}catch(e){}if(m)setTimeout(function(){say(m+' 새로 시작합니다.')},800+4500*(Array.isArray(boot.warnings)?boot.warnings.length:0))}
+if(document.readyState==='loading')addEventListener('DOMContentLoaded',install);else install()})();`;
+
 /** 문서 머리에 넣을 보정 — 스타일 + 팀 배정 맞춤 스크립트 + 목격! 기억! 답안 뒤 BGM + 성별 고루 섞기 체크박스 + STOP & GO 결과 보내기
- *  + STOP & GO 팀명(A팀) + 목격! 기억! 점수 사회자 칸 + 대본 연동. */
+ *  + STOP & GO 팀명(A팀) + 목격! 기억! 점수 사회자 칸 + 대본 연동 + 진행 초기화. */
 export const PRESENTER_FIX_HTML =
   "<style>html:has(body.wyeAudience),body.wyeAudience,html:has(.present.active),html:has(.present.active) body{overflow:hidden!important}</style>" +
   "<script>" + SCREEN_FIX.replace("__FIT__", () => JSON.stringify(DRAW_FIT).replace(/</g, "\\u003c")) + "<\/script>" +
@@ -273,7 +332,8 @@ export const PRESENTER_FIX_HTML =
   "<script>" + STOP_SEND.replace("__FINAL__", () => JSON.stringify(STOP_FINAL).replace(/</g, "\\u003c")) + "<\/script>" +
   "<script>" + STOP_LABELS + "<\/script>" +
   "<script>" + ROUND_BOARD + "<\/script>" +
-  "<script>" + SLIDE_SYNC.replace("__HEART__", String(SLIDE_HEARTBEAT_MS)) + "<\/script>";
+  "<script>" + SLIDE_SYNC.replace("__HEART__", String(SLIDE_HEARTBEAT_MS)) + "<\/script>" +
+  "<script>" + RUN_RESET.replace("__TEXT__", () => jsonForScript(RESET_TEXT)) + "<\/script>";
 
 const LOADER = String.raw`(function () {
   var CFG = __CFG__;

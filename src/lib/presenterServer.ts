@@ -1,5 +1,6 @@
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { writeAuditLog } from "@/lib/auditLog";
 import { loadGroup } from "@/lib/groupAdmin";
 import { scheduleOf } from "@/lib/groupStage";
 import { loadBaroSettings, loadNametagMode, loadSavedTeams, loadTeamPeople } from "@/lib/groupPeople";
@@ -14,10 +15,13 @@ import {
   gameOfActivity,
   kstDateTime,
   presenterWarnings,
+  resetLabel,
+  resetPresenterState,
   type PresenterFacts,
   type PresenterKind,
   type PresenterSettings,
   type PresenterState,
+  type ResetParts,
 } from "@/lib/presenter";
 
 /**
@@ -175,16 +179,82 @@ export async function mergePresenterSettings(kind: PresenterKind, id: string, se
   await savePresenterState(kind, id, { ...(saved.state ?? {}), ...settings });
 }
 
+type RunRow = { id: string; game: "memory" | "stop"; result: ActivityResult };
+
+/** 이 단체의 진행 게임 가운데 목격! 기억! · STOP & GO 칸. */
+async function loadRunRows(id: string): Promise<RunRow[]> {
+  const [catalog, { data, error }] = await Promise.all([
+    loadActivityCatalog(true),
+    createAdminClient().from("group_activities").select("id, catalog_id, result").eq("inquiry_id", id).eq("kind", "recreation").order("idx"),
+  ]);
+  if (error) throw new Error(error.message);
+  const gameOf = new Map(catalog.map((c) => [c.id, gameOfActivity(c.name)]));
+  return (data ?? []).flatMap((r) => {
+    const game = gameOf.get(r.catalog_id as string);
+    return game === "memory" || game === "stop" ? [{ id: r.id as string, game, result: (r.result ?? {}) as ActivityResult }] : [];
+  });
+}
+
+/** 초기화 창의 「지금: …」 — 저장된 점수가 있는지. 회차는 진행 게임 기록이 없어 둘 다 null. */
+export async function loadRunStatus(kind: PresenterKind, id: string): Promise<{ memory: string | null; stop: string | null }> {
+  if (kind !== "group") return { memory: null, stop: null };
+  const [rows, teams] = await Promise.all([loadRunRows(id), loadSavedTeams(id)]);
+  const labels = (teams ?? []).map((t, i) => teamLabel(t, i));
+  const line = (game: RunRow["game"]) => {
+    const r = rows.find((x) => x.game === game && Object.values(x.result).some((v) => (Array.isArray(v) ? v.length > 0 : v && Object.keys(v).length > 0)))?.result;
+    if (!r) return "저장된 점수 없음";
+    const first = r.ranking?.[0] ?? r.winners ?? [];
+    const names = first.map((t) => labels[t]).filter(Boolean);
+    return names.length ? `1위 ${names.join(" · ")}` : "점수 저장됨";
+  };
+  return { memory: line("memory"), stop: line("stop") };
+}
+
 /**
- * 진행 결과만 지운다 — 추첨 결과, 그리고 STOP & GO 가 브라우저에 남긴 진행 기록(열쇠의 epoch 를 올려 새 기록으로).
- * 페이지 교체 · 편집 · 설정 · 팀명은 그대로다(2026-12-10 대표님 — 페이지 변경은 유지).
- * 팀 편성 탭의 편성은 건드리지 않는다 — 현장 추첨을 다시 하려면 팀 편성 탭에서 BAR-O 팀 방식을 「현장 추첨」 으로 바꾼다.
+ * 진행 초기화 — 고른 것만 지운다(2026-12-22 대표님, 진행 화면 단추와 관리자 탭이 같이 쓴다).
+ *   팀 배정      추첨 결과. 단체는 BAR-O 팀 방식도 「현장 추첨」 으로 돌린다 ← 추첨하면 팀 편성 탭에 저장되고 「미리 배정」 이 되어 다시 열면 같은 팀이 나왔다.
+ *                팀 편성 탭의 조원 · 팀명은 지우지 않는다(다시 추첨하면 바뀐다 · 「미리 배정」 으로 돌리면 되살아난다).
+ *   목격! 기억!  진행 게임 기록의 결과(라운드 점수 · 우승). 단체만.
+ *   STOP & GO    브라우저에 남은 진행 기록(열쇠의 epoch 를 올려 새 기록으로) + 단체는 진행 게임 기록의 결과.
+ * 페이지 교체 · 편집 · 설정 · 명단은 그대로다(2026-12-10 대표님 — 페이지 변경은 유지). 막힌 이유가 있으면 글로 돌려준다.
  */
-export async function resetPresenterResults(kind: PresenterKind, id: string): Promise<void> {
-  const saved = await loadSaved(kind, id);
-  const prev = saved.state ?? {};
-  const epoch = Number.isInteger(prev.gameEpoch) && (prev.gameEpoch as number) >= 0 ? (prev.gameEpoch as number) : 0;
-  await savePresenterState(kind, id, { ...prev, drawResult: null, teamConfigured: false, gameEpoch: epoch + 1 });
+export async function resetPresenterResults(kind: PresenterKind, id: string, parts: ResetParts): Promise<{ error: string; status: number } | null> {
+  const supabase = createAdminClient();
+  if (kind === "group") {
+    const { data, error } = await supabase.from("group_booking_inquiries").select("cancelled_at").eq("id", id).maybeSingle();
+    if (error) throw new Error(error.message);
+    if (!data) return { error: "찾을 수 없습니다.", status: 404 };
+    if (data.cancelled_at) return { error: "취소된 단체입니다.", status: 400 };
+  } else {
+    const { data, error } = await supabase.from("sessions").select("status").eq("id", id).maybeSingle();
+    if (error) throw new Error(error.message);
+    if (!data) return { error: "찾을 수 없습니다.", status: 404 };
+    if (data.status === "cancelled") return { error: "취소된 회차입니다.", status: 400 };
+  }
+  // 진행 화면 상태를 먼저 지운다 — 이때부터 열어 둔 옛 화면의 저장 · STOP & GO 결과를 거절한다.
+  const next = resetPresenterState((await loadSaved(kind, id)).state, parts);
+  if (next) await savePresenterState(kind, id, next);
+  if (kind === "group") {
+    if (parts.teams) {
+      const { error } = await supabase.from("group_booking_inquiries").update({ baro_team_mode: "draw" }).eq("id", id);
+      if (error) throw new Error(error.message);
+    }
+    if (parts.memory || parts.stop) {
+      const ids = (await loadRunRows(id)).filter((r) => parts[r.game]).map((r) => r.id);
+      if (ids.length) {
+        const { error } = await supabase.from("group_activities").update({ result: {}, updated_at: new Date().toISOString() }).in("id", ids);
+        if (error) throw new Error(error.message);
+      }
+    }
+    await writeAuditLog({
+      action: "group_booking.updated",
+      targetType: "group_booking_inquiry",
+      targetId: id,
+      summary: `진행 초기화 — ${resetLabel(parts)}${parts.teams ? "(BAR-O 팀 방식을 현장 추첨으로 바꿈)" : ""}`,
+      detail: { ...parts, source: "presenter" },
+    });
+  }
+  return null;
 }
 
 export async function deletePresenter(kind: PresenterKind, id: string): Promise<void> {

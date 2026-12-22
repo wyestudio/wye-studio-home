@@ -2,7 +2,8 @@
 
 import { useState, useTransition } from "react";
 import { AdminBadge, AdminCard, AdminNotice, adminButtonClass, adminInputClass } from "@/components/admin/ui";
-import { resetPresenter, resetPresenterRun, savePresenterSettings } from "@/app/(site)/admin/presenterActions";
+import { PresenterResetButton } from "@/components/admin/PresenterResetButton";
+import { resetPresenter, savePresenterSettings } from "@/app/(site)/admin/presenterActions";
 import {
   BINGO_MINUTES,
   DRAW_PEOPLE_MAX,
@@ -58,9 +59,16 @@ const pick = (s: PresenterState): PresenterSettings => ({
   welcome: s.welcome,
 });
 
+type Note = { ok: boolean; text: string } | null;
+
+/** 저장하면 savedAt 이 바뀌어 안쪽 폼은 새 값으로 다시 시작한다. 결과 글(note)은 밖에 두어 그때 사라지지 않게 한다. */
 export function PresenterTab(p: PresenterTabProps) {
+  const [note, setNote] = useState<Note>(null);
+  return <PresenterTabBody key={p.savedAt ?? "none"} {...p} note={note} setNote={setNote} />;
+}
+
+function PresenterTabBody({ note, setNote, ...p }: PresenterTabProps & { note: Note; setNote: (n: Note) => void }) {
   const [pending, start] = useTransition();
-  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
   const initial = pick(p.state);
   const [form, setForm] = useState<PresenterSettings>(initial);
   const dirty = SETTING_KEYS.some((k) => form[k] !== initial[k]);
@@ -82,10 +90,6 @@ export function PresenterTab(p: PresenterTabProps) {
   const reset = () => {
     if (!window.confirm("진행 화면에서 고친 내용(교체한 그림 · 팀명 · 추첨 결과 포함)과 여기 설정을 모두 지우고 처음 상태로 돌립니다. 명단 · 팀 편성은 그대로입니다. 계속할까요?")) return;
     run(() => resetPresenter({ kind: p.kind, id: p.id }));
-  };
-  const resetRun = () => {
-    if (!window.confirm("추첨 결과와 STOP & GO 진행 기록(점수 · 라운드)을 지웁니다. 교체한 그림 · 설정 · 팀명 · 팀 편성 탭은 그대로입니다. 계속할까요?")) return;
-    run(() => resetPresenterRun({ kind: p.kind, id: p.id }));
   };
 
   const teamLine = !p.teams
@@ -233,9 +237,14 @@ export function PresenterTab(p: PresenterTabProps) {
             <button type="button" onClick={save} disabled={!dirty} className={adminButtonClass("primary")}>
               {pending ? "저장 중…" : "설정 저장"}
             </button>
-            <button type="button" onClick={resetRun} className={adminButtonClass("secondary")}>
-              진행 결과 초기화
-            </button>
+            <PresenterResetButton
+              kind={p.kind}
+              id={p.id}
+              onsite={p.state.onsiteDraw}
+              teamLine={p.state.drawResult ? `${p.state.drawResult.length}팀 추첨 완료` : p.state.onsiteDraw ? "아직 추첨 전" : `미리 배정한 ${p.state.teamCount}팀`}
+              disabled={pending || p.cancelled}
+              onDone={(text) => setNote({ ok: true, text })}
+            />
             <button type="button" onClick={reset} disabled={!p.savedAt} className={adminButtonClass("danger")}>
               처음 상태로
             </button>

@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { requireAdmin, toActionError, type ActionResult } from "@/lib/adminGuard";
-import { cleanPresenterSettings, isPresenterKind } from "@/lib/presenter";
+import { cleanPresenterSettings, cleanResetParts, isPresenterKind, resetLabel } from "@/lib/presenter";
 import { deletePresenter, loadPresenterContext, mergePresenterSettings, resetPresenterResults } from "@/lib/presenterServer";
 
 /** 진행 화면 탭(단체 · 파티모드 회차)의 서버 액션. 진행 화면 자체는 /api/admin/presenter 로 저장한다. */
@@ -31,14 +31,17 @@ export async function savePresenterSettings(input: { kind: string; id: string; s
   }
 }
 
-/** 진행 결과(추첨 결과 · STOP & GO 진행 기록)만 지운다. 페이지 교체 · 설정 · 팀명 · 팀 편성은 그대로다. */
-export async function resetPresenterRun(input: { kind: string; id: string }): Promise<ActionResult> {
+/** 진행 초기화 — 팀 배정 · 목격! 기억! 점수 · STOP & GO 점수 가운데 고른 것만. 진행 화면의 「↺ 진행 초기화」(POST ?action=reset)와 같은 함수다. */
+export async function resetPresenterRun(input: { kind: string; id: string; parts: unknown }): Promise<ActionResult> {
   try {
     await requireAdmin();
     if (!isPresenterKind(input.kind) || !UUID.test(input.id)) return { error: "없는 주소입니다." };
-    await resetPresenterResults(input.kind, input.id);
+    const parts = cleanResetParts(input.kind, input.parts);
+    if (!parts) return { error: "초기화할 것을 하나 이상 골라 주세요." };
+    const blocked = await resetPresenterResults(input.kind, input.id, parts);
+    if (blocked) return { error: blocked.error };
     refresh(input.kind, input.id);
-    return { success: true, message: "추첨 결과와 STOP & GO 진행 기록을 지웠습니다. 다음에 열면 새로 시작합니다(페이지 교체는 그대로)." };
+    return { success: true, message: `${resetLabel(parts)} 초기화했습니다. 열어 둔 진행 화면은 새로고침해 주세요.` };
   } catch (err) {
     return toActionError(err, "초기화하지 못했습니다.");
   }

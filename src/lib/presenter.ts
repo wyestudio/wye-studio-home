@@ -130,6 +130,11 @@ export type PresenterState = {
   excludedDefaults: number;
   /** 진행 결과 초기화 횟수 — STOP & GO 가 브라우저에 남기는 진행 기록의 열쇠에 들어간다. 올리면 게임이 새로 시작한다. */
   gameEpoch: number;
+  /**
+   * 팀 배정 · STOP & GO 를 초기화한 횟수(2026-12-22). 초기화 전에 열어 둔 진행 화면은 낮은 수를 들고 있어서,
+   * 그 화면의 자동 저장(PUT)이 지운 추첨 결과를 되살리지 못하게 서버가 거절한다(isStaleRun).
+   */
+  resetSeq: number;
 };
 
 /** HTML 의 defaults 와 같다(날짜 · 시간만 비움). stopSet · gameEpoch 는 관리자 쪽에서 더한 열쇠다(bingoBgmMinutes 는 V3.8 원본에도 있다). */
@@ -167,6 +172,7 @@ export const PRESENTER_DEFAULTS: PresenterState = {
   excluded: {},
   excludedDefaults: 0,
   gameEpoch: 0,
+  resetSeq: 0,
 };
 
 /**
@@ -287,6 +293,8 @@ export function validDrawResult(result: unknown, peopleCount: number, teamCount:
   return flat.length === peopleCount && new Set(flat).size === peopleCount;
 }
 
+const countOf = (v: unknown): number => (Number.isInteger(v) && (v as number) >= 0 ? (v as number) : 0);
+
 /**
  * 열 때 넣을 상태. `saved` 는 전에 저장해 둔 상태(관리자 탭 설정 + 진행 화면 편집). 없으면 null.
  */
@@ -378,7 +386,8 @@ export function buildPresenterState(facts: PresenterFacts, saved: Partial<Presen
       ...((Number(s.excludedDefaults) || 0) < EXCLUDED_DEFAULTS_VERSION ? DEFAULT_EXCLUDED : {}),
     },
     excludedDefaults: Math.max(EXCLUDED_DEFAULTS_VERSION, Number.isInteger(s.excludedDefaults) ? (s.excludedDefaults as number) : 0),
-    gameEpoch: Number.isInteger(s.gameEpoch) && (s.gameEpoch as number) >= 0 ? (s.gameEpoch as number) : 0,
+    gameEpoch: countOf(s.gameEpoch),
+    resetSeq: countOf(s.resetSeq),
   };
 }
 
@@ -444,6 +453,7 @@ export function cleanPresenterState(raw: unknown): Partial<PresenterState> | nul
   if (isStopSet(s.stopSet)) out.stopSet = s.stopSet;
   if (isBingoMinutes(s.bingoBgmMinutes)) out.bingoBgmMinutes = s.bingoBgmMinutes;
   if (Number.isInteger(s.gameEpoch) && (s.gameEpoch as number) >= 0 && (s.gameEpoch as number) <= 1_000_000) out.gameEpoch = s.gameEpoch as number;
+  if (Number.isInteger(s.resetSeq) && (s.resetSeq as number) >= 0 && (s.resetSeq as number) <= 1_000_000) out.resetSeq = s.resetSeq as number;
   if (isGame(s.game1)) out.game1 = s.game1;
   if (isGame(s.game2)) out.game2 = s.game2;
   if (typeof s.teamFirst === "boolean") out.teamFirst = s.teamFirst;
@@ -545,3 +555,49 @@ export function stopTotalsFrom(raw: unknown): { totals: number[] } | { error: st
   if (totals.every((n) => n === 0)) return { error: "아직 점수가 없습니다." };
   return { totals };
 }
+
+// ── 진행 초기화(2026-12-22 대표님) ───────────────────────────────
+// 진행 화면의 「↺ 진행 초기화」 와 관리자 탭의 「진행 결과 초기화」 가 같은 창 · 같은 기능이다. 시안: 진행화면_초기화_시안_2026-12-22.html
+
+export type ResetParts = { teams: boolean; memory: boolean; stop: boolean };
+export type ResetKey = keyof ResetParts;
+
+/** 확인 창 글 — 진행 화면(셸 스크립트)과 관리자 창이 같이 쓴다. */
+export const RESET_TEXT = {
+  lead: "지울 것을 고르세요. 지운 점수는 되돌릴 수 없습니다.",
+  keep: "그대로 두는 것: 참가자 명단 · 팀명 · 교체한 그림 · 스킨과 게임 설정",
+  teams: "팀 배정",
+  teamsDraw: "추첨 결과를 지우고 현장 추첨 전으로 돌립니다.",
+  teamsDrawGroup: "추첨 결과를 지우고 현장 추첨 전으로 돌립니다. 팀 편성 탭의 조원은 다시 추첨할 때 바뀝니다.",
+  teamsPreset: "미리 배정한 팀이라 기본으로 꺼 둡니다. 켜면 현장 추첨으로 바뀝니다.",
+  memory: "목격! 기억! 점수",
+  memoryDesc: "1R · 2R 점수와 우승 기록을 지웁니다.",
+  stop: "STOP & GO 점수",
+  stopDesc: "게임 점수와 라운드를 지웁니다.",
+  stopDescGroup: "게임 점수 · 라운드와 진행 게임 기록의 순위 · 포인트를 지웁니다.",
+} as const;
+
+/** 무엇을 지울지 — 아는 열쇠만, 하나도 없으면 null. 회차에는 목격! 기억! 점수표가 없다. */
+export function cleanResetParts(kind: PresenterKind, raw: unknown): ResetParts | null {
+  const o = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const parts = { teams: o.teams === true, memory: kind === "group" && o.memory === true, stop: o.stop === true };
+  return parts.teams || parts.memory || parts.stop ? parts : null;
+}
+
+export const resetLabel = (parts: ResetParts): string => (["teams", "memory", "stop"] as const).filter((k) => parts[k]).map((k) => RESET_TEXT[k]).join(" · ");
+
+/** 저장된 상태에서 지울 것만 지운다. 목격! 기억! 점수는 상태에 없다(진행 게임 기록) — 그것만 지우면 null(바꿀 것 없음). */
+export function resetPresenterState(prev: Partial<PresenterState> | null, parts: ResetParts): Partial<PresenterState> | null {
+  if (!parts.teams && !parts.stop) return null;
+  const s = prev ?? {};
+  return {
+    ...s,
+    ...(parts.teams ? { drawResult: null, teamConfigured: false } : {}),
+    ...(parts.stop ? { gameEpoch: countOf(s.gameEpoch) + 1 } : {}),
+    resetSeq: countOf(s.resetSeq) + 1,
+  };
+}
+
+/** 초기화 전에 열어 둔 진행 화면이 보낸 것인가. */
+export const isStaleRun = (saved: Partial<PresenterState> | null, sentSeq: unknown): boolean => countOf(sentSeq) < countOf(saved?.resetSeq);
+export const STALE_RUN_ERROR = "진행이 초기화되었습니다. 진행 화면을 새로고침해 주세요.";

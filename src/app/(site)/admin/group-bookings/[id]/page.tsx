@@ -498,7 +498,6 @@ export default async function AdminGroupBookingDetailPage({
         />
       ) : tab === "presenter" && presenter ? (
         <PresenterTab
-          key={presenter.savedAt ?? "none"}
           kind="group"
           id={id}
           cancelled={cancelled}
