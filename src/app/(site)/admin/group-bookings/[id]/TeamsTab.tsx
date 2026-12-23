@@ -18,6 +18,7 @@ import {
   type Team,
   type TeamPerson,
 } from "@/lib/groupTeams";
+import { DRAW_TEAM_MAX, DRAW_TEAM_MIN, DRAW_TEAM_SIZE } from "@/lib/presenter";
 import { saveTeams } from "../groupActions";
 
 /**
@@ -37,6 +38,7 @@ export function TeamsTab({
   people,
   saved,
   leaderRequest,
+  teamMode,
 }: {
   id: string;
   cancelled: boolean;
@@ -45,6 +47,8 @@ export function TeamsTab({
   saved: Team[] | null;
   /** 모임장 신청서의 팀 편성 요청('직접 구성해서 전달 · 덜 친한 사람끼리'). 신청서가 없으면 null. */
   leaderRequest: { text: string; custom: boolean } | null;
+  /** BAR-O 팀 방식. draw(현장 추첨)면 진행 화면이 팀원을 다시 뽑고, 저장된 편성의 팀별 인원만 따른다(presenter.ts drawSizesOf). */
+  teamMode: "preset" | "draw";
 }) {
   const router = useRouter();
   // 화면의 편성. null 이면 추천을 그때그때 계산해 보여준다.
@@ -117,6 +121,14 @@ export function TeamsTab({
   }
 
   const pickedPerson = picked ? byId.get(picked) : null;
+  // 현장 추첨이 이 편성의 팀별 인원을 따르는가 — presenter.ts drawSizesOf 와 같은 조건(팀 수는 진행 화면 조 수 3~7).
+  const sizesText = list.map((t, i) => `${teamLetter(i)} ${t.members.length}명`).join(" · ");
+  const sizesFit =
+    isSaved &&
+    free.length === 0 &&
+    list.length >= DRAW_TEAM_MIN &&
+    list.length <= DRAW_TEAM_MAX &&
+    list.every((t) => t.members.length >= 1 && t.members.length <= DRAW_TEAM_SIZE);
 
   return (
     <div className="flex flex-col gap-4">
@@ -161,6 +173,16 @@ export function TeamsTab({
           팀원을 끌어서 다른 팀에 놓거나, 팀원을 누른 뒤 옮길 팀의 「여기로」 를 누르세요. 팀 수를 바꾸면 추천대로 다시 나눕니다(최대 {TEAM_MAX}팀 · 팀당 {TEAM_SIZE}
           명 권장).
         </p>
+        {teamMode === "draw" && (
+          <p className="mt-2 rounded-lg bg-fill p-2 text-body-sm text-foreground">
+            <strong className="font-semibold">현장 추첨</strong> — 팀원은 진행 화면에서 다시 뽑습니다.{" "}
+            {sizesFit
+              ? `팀별 인원은 이 편성대로(${sizesText}) 뽑습니다. 3명으로 할 팀을 바꾸려면 그 팀의 한 명을 다른 팀으로 옮기세요.`
+              : isSaved
+                ? `지금 편성(${sizesText}${free.length ? ` · 미배정 ${free.length}명` : ""})은 팀별 인원으로 쓸 수 없어 고르게 나눕니다. 미배정 없이 ${DRAW_TEAM_MIN}~${DRAW_TEAM_MAX}팀, 팀마다 1~${DRAW_TEAM_SIZE}명으로 맞추면 그 인원대로 뽑습니다.`
+                : "고치지 않으면 고르게 나눕니다. 팀별 인원을 정하려면 팀원을 옮겨 인원을 맞추세요(옮기면 저장되고, 그 인원대로 뽑습니다)."}
+          </p>
+        )}
         <p className="mt-1 min-h-6 text-body-sm" role="status" aria-live="polite">
           {status && <span className={status.ok ? "text-confirm" : "font-semibold text-danger"}>{status.text}</span>}
         </p>

@@ -117,6 +117,22 @@ export const DRAW_GENDER_PATCHES: readonly (readonly [string, string])[] = [
 ];
 
 /**
+ * 4-2. 현장 추첨 팀별 인원(2026-12-23 대표님 — 4·4·4·3·3 이면 어느 팀을 3명으로 할지 팀 편성 탭에서 정한다).
+ *    원본은 인원을 고르게 나눈 뒤 많은 팀을 B → A → C … 순으로 둔다(seatSizes). 셸이 열 때 템플릿 글자를 고친다(4 의 뒤에 건다):
+ *      1) 추첨 iframe 설정에 state.drawSizes(presenter.ts drawSizesOf)를 싣고
+ *      2) seatSizes 가 그 값이 조 수 · 명단 수에 맞으면 그것을 돌려준다 — 뽑기 전 안내(「4 · 3 · 4명으로 나눕니다」)와 실제 추첨(drawTeams)이 같은 함수를 쓴다.
+ *    편집 화면에서 조 수나 명단을 바꾸면 맞지 않으므로 원래대로 고르게 나눈다. 글자가 원본에 꼭 한 번 있을 때만 고친다(새 판에서 바뀌면 원래대로).
+ *    ⚠️ 2) 는 JSON 문자열(wyeDrawTemplate) 안에 들어가므로 따옴표 · 줄바꿈 · 「<」 를 쓰지 않는다.
+ */
+export const DRAW_SIZE_PATCHES: readonly (readonly [string, string])[] = [
+  ["genderBalance:state.drawGender!==false}", "genderBalance:state.drawGender!==false,sizes:state.drawSizes||null}"],
+  [
+    "function seatSizes(n, k, biggestAt = 1) {",
+    "function seatSizes(n, k, biggestAt = 1) { const wyeS = CONFIG.sizes; if (Array.isArray(wyeS) && wyeS.length === k && wyeS.every((x) => Number.isInteger(x) && x >= 1 && MAX_TEAM_SIZE >= x) && wyeS.reduce((a, b) => a + b, 0) === n) return wyeS.slice();",
+  ],
+];
+
+/**
  * 6. 팀 표기 1~7 → A~G(2026-12-20 대표님). 원본은 팀 이름 칸 제목만 「A팀」 이고 빈칸 안내 · STOP & GO 기본 팀명 · 게임 설정 창이 「1팀」 이었다.
  *    [고칠 글자, 바꿀 글자, 원본에 있어야 하는 횟수] — STOP & GO 는 일반 · 크리스마스 두 판이 템플릿에 들어 있어 두 번이다.
  *    names(…) 둘은 편집 창의 STOP & GO 화면에 「산타(A팀)」 으로 넘긴다(wyeStopLabels — 중계 창은 팀명 그대로, 손님 화면은 짧게).
@@ -398,7 +414,7 @@ export function renderPresenterShell(input: { title: string; state: PresenterSta
     sessionJson: jsonForScript(input.state),
     bootJson: jsonForScript(input.boot),
     fixHtml: PRESENTER_FIX_HTML,
-    patches: [...DRAW_GENDER_PATCHES, ...TEAM_LETTER_PATCHES, ...TEAM_SETUP_PATCHES],
+    patches: [...DRAW_GENDER_PATCHES, ...DRAW_SIZE_PATCHES, ...TEAM_LETTER_PATCHES, ...TEAM_SETUP_PATCHES],
   };
   const title = input.title.replace(/[<&>]/g, (c) => ({ "<": "&lt;", "&": "&amp;", ">": "&gt;" })[c] as string);
   return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>WYE · 진행 화면 · ${title}</title>

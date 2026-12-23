@@ -115,6 +115,12 @@ export type PresenterState = {
    * 셸 보정(presenterShell.ts DRAW_GENDER)이 이 값으로 켠다. 켜면 팀마다 성비를 먼저 맞추고, 그 안에서 방수를 고르게 나눈다.
    */
   drawGender: boolean;
+  /**
+   * 현장 추첨 때 팀마다 몇 명을 넣을지(A팀부터, 2026-12-23 대표님 — 4·4·4·3·3 중 어느 팀을 3명으로 할지 정한다). 관리자 쪽에서 더한 열쇠다.
+   * 팀 편성 탭에 저장된 팀별 인원을 그대로 쓴다(drawSizesOf). 저장하지 않는 값이라 열 때마다 새로 정한다.
+   * 원본 추첨(seatSizes)은 셸 보정(presenterShell.ts DRAW_SIZE_PATCHES)으로 이 값을 받는다 — 조 수 · 인원이 안 맞으면(편집 화면에서 바꿈) 원래대로 고르게 나눈다.
+   */
+  drawSizes: number[] | null;
   /** 추첨 결과 — 조마다 drawPeople 의 번호. */
   drawResult: number[][] | null;
   showTeams: boolean;
@@ -164,6 +170,7 @@ export const PRESENTER_DEFAULTS: PresenterState = {
   drawPolicy: "separate",
   drawMode: "experienced",
   drawGender: true,
+  drawSizes: null,
   drawResult: null,
   showTeams: true,
   replacements: {},
@@ -293,6 +300,17 @@ export function validDrawResult(result: unknown, peopleCount: number, teamCount:
   return flat.length === peopleCount && new Set(flat).size === peopleCount;
 }
 
+/**
+ * 팀 편성 탭에 저장된 팀별 인원 → 현장 추첨 인원(A팀부터). 팀 수가 추첨 조 수와 같고, 인원을 다 더하면 명단과 같고,
+ * 팀마다 1~4명일 때만 쓴다. 아니면 null — 추첨이 원래대로 고르게(4·4·3 …) 나눈다.
+ */
+export function drawSizesOf(teams: readonly PresenterTeam[] | null, peopleCount: number, teamCount: number): number[] | null {
+  if (!teams || teams.length !== teamCount || peopleCount < 1) return null;
+  const sizes = teams.map((t) => t.members.length);
+  if (sizes.some((n) => n < 1 || n > DRAW_TEAM_SIZE)) return null;
+  return sizes.reduce((a, b) => a + b, 0) === peopleCount ? sizes : null;
+}
+
 const countOf = (v: unknown): number => (Number.isInteger(v) && (v as number) >= 0 ? (v as number) : 0);
 
 /**
@@ -314,6 +332,7 @@ export function buildPresenterState(facts: PresenterFacts, saved: Partial<Presen
   let teamsText = "";
   let teamCount: number;
   let drawResult: number[][] | null = null;
+  let drawSizes: number[] | null = null;
   if (preset) {
     const rows = facts.teams!.map((t) => t.members.map((id) => names.get(id)).filter((n): n is string => !!n));
     teamsText = rows.map((r) => r.join(", ")).join("\n");
@@ -332,7 +351,10 @@ export function buildPresenterState(facts: PresenterFacts, saved: Partial<Presen
     // 전 추첨 결과는 명단(순서 · 사람)이 그대로일 때만 되살린다.
     const sameRoster =
       Array.isArray(s.drawPeople) && s.drawPeople.length === people.length && s.drawPeople.every((p, i) => p && p.id === people[i].id);
-    if (sameRoster && validDrawResult(s.drawResult, people.length, teamCount)) drawResult = s.drawResult;
+    drawSizes = drawSizesOf(facts.teams, people.length, teamCount);
+    // 전 추첨 결과가 지금 정한 팀별 인원과 다르면(그사이 팀 편성에서 인원을 바꿈) 버리고 다시 추첨하게 한다.
+    const fitsSizes = (r: number[][]) => !drawSizes || r.every((row, i) => row.length === drawSizes![i]);
+    if (sameRoster && validDrawResult(s.drawResult, people.length, teamCount) && fitsSizes(s.drawResult)) drawResult = s.drawResult;
   }
 
   // 팀명: 팀 편성 탭에 적힌 이름이 우선, 비어 있으면 진행 화면에서 적어 둔 이름.
@@ -376,6 +398,7 @@ export function buildPresenterState(facts: PresenterFacts, saved: Partial<Presen
     drawPolicy: s.drawPolicy === "keep" ? "keep" : "separate",
     drawMode: isReward(s.drawMode) ? s.drawMode : rewardMode,
     drawGender: typeof s.drawGender === "boolean" ? s.drawGender : true,
+    drawSizes,
     drawResult,
     showTeams: typeof s.showTeams === "boolean" ? s.showTeams : true,
     replacements: s.replacements && typeof s.replacements === "object" ? s.replacements : {},
@@ -406,6 +429,13 @@ export function presenterWarnings(facts: PresenterFacts, state: PresenterState):
   }
   if (facts.teams && facts.teams.length > 0 && facts.teams.length < DRAW_TEAM_MIN) {
     out.push(`팀 편성이 ${facts.teams.length}팀 — 진행 화면의 팀 배정 페이지는 ${DRAW_TEAM_MIN}~${DRAW_TEAM_MAX}조 그림만 있어 ${DRAW_TEAM_MIN}조 그림에 넣습니다.`);
+  }
+  if (state.onsiteDraw && !state.drawSizes && facts.teams && facts.teams.length === state.teamCount && n > 0) {
+    const sizes = facts.teams.map((t) => t.members.length);
+    const sum = sizes.reduce((a, b) => a + b, 0);
+    out.push(
+      `팀 편성의 팀별 인원(${sizes.join(" · ")}명)${sum !== n ? `을 더하면 ${sum}명이라 명단 ${n}명과 달라` : `에 0명이거나 ${DRAW_TEAM_SIZE}명 넘는 팀이 있어`} 현장 추첨은 고르게 나눕니다. 팀별 인원대로 뽑으려면 팀 편성 탭에서 미배정 없이 팀마다 1~${DRAW_TEAM_SIZE}명으로 맞춰 주세요.`
+    );
   }
   if (!state.onsiteDraw && facts.teams) {
     const over = facts.teams.filter((t) => t.members.length > DRAW_TEAM_SIZE).length;

@@ -12,6 +12,7 @@ import {
   presenterWarnings,
   teamsFromDraw,
   validDrawResult,
+  drawSizesOf,
   stopTotalsFrom,
   type PresenterFacts,
   type PresenterPerson,
@@ -213,6 +214,36 @@ test("현장 추첨이어도 팀 편성 탭에 팀이 있으면 그 팀 수로 �
   // 팀 편성이 없으면 전처럼 저장값 → 인원 ÷ 4
   assert.equal(buildPresenterState(facts({ people: people(21) }), { teamCount: 5 }).teamCount, 5);
   assert.equal(buildPresenterState(facts({ people: people(21) }), null).teamCount, 6);
+});
+
+test("현장 추첨 팀별 인원: 팀 편성의 인원이 맞으면 그대로, 아니면 고르게(null)", () => {
+  // 18명 5팀 — 4·4·4·3·3 을 A 3명 · E 4명으로 바꾼 편성
+  const sizes = [3, 4, 4, 3, 4];
+  let k = 0;
+  const teams = sizes.map((n) => ({ name: "", members: Array.from({ length: n }, () => uuid(k++)) }));
+  const f = facts({ people: people(18), teamMode: "draw", teams });
+  const st = buildPresenterState(f, null);
+  assert.equal(st.onsiteDraw, true);
+  assert.deepEqual(st.drawSizes, sizes);
+  assert.ok(!presenterWarnings(f, st).some((w) => w.includes("고르게")));
+  // 전 추첨 결과가 지금 인원과 다르면 버린다
+  const even = [[0, 1, 2, 3], [4, 5, 6, 7], [8, 9, 10, 11], [12, 13, 14], [15, 16, 17]];
+  assert.equal(buildPresenterState(f, { drawPeople: st.drawPeople, drawResult: even }).drawResult, null);
+  const fit = [[0, 1, 2], [3, 4, 5, 6], [7, 8, 9, 10], [11, 12, 13], [14, 15, 16, 17]];
+  assert.deepEqual(buildPresenterState(f, { drawPeople: st.drawPeople, drawResult: fit }).drawResult, fit);
+  // 미배정이 있으면(합이 명단과 다름) · 5명 팀 · 빈 팀 · 조 수가 다르면 쓰지 않는다
+  assert.equal(drawSizesOf(teams, 19, 5), null);
+  assert.equal(drawSizesOf([{ name: "", members: Array.from({ length: 5 }, (_, i) => uuid(i)) }, ...teams.slice(1)], 19, 5), null);
+  assert.equal(drawSizesOf([...teams.slice(0, 4), { name: "", members: [] }], 14, 5), null);
+  assert.equal(drawSizesOf(teams, 18, 4), null);
+  const short = facts({ people: people(19), teamMode: "draw", teams });
+  const sst = buildPresenterState(short, null);
+  assert.equal(sst.drawSizes, null);
+  assert.ok(presenterWarnings(short, sst).some((w) => w.includes("고르게") && w.includes("18명")));
+  // 미리 배정이면 쓰지 않는다
+  assert.equal(buildPresenterState(facts({ people: people(18), teamMode: "preset", teams }), null).drawSizes, null);
+  // 저장하는 값이 아니다
+  assert.equal("drawSizes" in cleanPresenterState({ drawSizes: [4, 4] })!, false);
 });
 
 test("STOP & GO 주제: 크리스마스 · 일반 모두 5개(일반은 원본 V3.7 부터)", () => {
