@@ -461,6 +461,7 @@ export default async function AdminGroupBookingDetailPage({
             cancelled={cancelled}
             people={teamsData[0]}
             saved={teamsData[1]}
+            teamMode={teamsData[3].teamMode}
             leaderRequest={
               teamsData[2]?.answers.team
                 ? {
