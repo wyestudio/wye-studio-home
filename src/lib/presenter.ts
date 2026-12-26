@@ -117,7 +117,8 @@ export type PresenterState = {
   drawGender: boolean;
   /**
    * 현장 추첨 때 팀마다 몇 명을 넣을지(A팀부터, 2026-12-23 대표님 — 4·4·4·3·3 중 어느 팀을 3명으로 할지 정한다). 관리자 쪽에서 더한 열쇠다.
-   * 팀 편성 탭에 저장된 팀별 인원을 그대로 쓴다(drawSizesOf). 저장하지 않는 값이라 열 때마다 새로 정한다.
+   * 단체는 팀 편성 탭에 저장된 팀별 인원을 그대로 쓴다(drawSizesOf — 열 때마다 새로 정한다).
+   * 회차는 팀 편성 탭이 없어 진행 상태에 저장된 값을 쓴다(fitDrawSizes — 조 수 · 명단과 안 맞으면 버린다).
    * 원본 추첨(seatSizes)은 셸 보정(presenterShell.ts DRAW_SIZE_PATCHES)으로 이 값을 받는다 — 조 수 · 인원이 안 맞으면(편집 화면에서 바꿈) 원래대로 고르게 나눈다.
    */
   drawSizes: number[] | null;
@@ -305,10 +306,15 @@ export function validDrawResult(result: unknown, peopleCount: number, teamCount:
  * 팀마다 1~4명일 때만 쓴다. 아니면 null — 추첨이 원래대로 고르게(4·4·3 …) 나눈다.
  */
 export function drawSizesOf(teams: readonly PresenterTeam[] | null, peopleCount: number, teamCount: number): number[] | null {
-  if (!teams || teams.length !== teamCount || peopleCount < 1) return null;
-  const sizes = teams.map((t) => t.members.length);
-  if (sizes.some((n) => n < 1 || n > DRAW_TEAM_SIZE)) return null;
-  return sizes.reduce((a, b) => a + b, 0) === peopleCount ? sizes : null;
+  if (!teams) return null;
+  return fitDrawSizes(teams.map((t) => t.members.length), peopleCount, teamCount);
+}
+
+/** 팀별 인원이 조 수 · 명단과 맞으면(팀마다 1~4명, 합 = 명단) 그 값, 아니면 null(고르게 나눈다). */
+export function fitDrawSizes(sizes: unknown, peopleCount: number, teamCount: number): number[] | null {
+  if (!Array.isArray(sizes) || sizes.length !== teamCount || peopleCount < 1) return null;
+  if (!sizes.every((n) => Number.isInteger(n) && n >= 1 && n <= DRAW_TEAM_SIZE)) return null;
+  return (sizes as number[]).reduce((a, b) => a + b, 0) === peopleCount ? (sizes as number[]).slice() : null;
 }
 
 const countOf = (v: unknown): number => (Number.isInteger(v) && (v as number) >= 0 ? (v as number) : 0);
@@ -351,7 +357,8 @@ export function buildPresenterState(facts: PresenterFacts, saved: Partial<Presen
     // 전 추첨 결과는 명단(순서 · 사람)이 그대로일 때만 되살린다.
     const sameRoster =
       Array.isArray(s.drawPeople) && s.drawPeople.length === people.length && s.drawPeople.every((p, i) => p && p.id === people[i].id);
-    drawSizes = drawSizesOf(facts.teams, people.length, teamCount);
+    // 단체는 팀 편성 탭의 팀별 인원, 회차(팀 편성 탭이 없다)는 진행 상태에 저장해 둔 팀별 인원 — 둘 다 맞을 때만 쓴다(2026-12-26 대표님).
+    drawSizes = facts.kind === "session" ? fitDrawSizes(s.drawSizes, people.length, teamCount) : drawSizesOf(facts.teams, people.length, teamCount);
     // 전 추첨 결과가 지금 정한 팀별 인원과 다르면(그사이 팀 편성에서 인원을 바꿈) 버리고 다시 추첨하게 한다.
     const fitsSizes = (r: number[][]) => !drawSizes || r.every((row, i) => row.length === drawSizes![i]);
     if (sameRoster && validDrawResult(s.drawResult, people.length, teamCount) && fitsSizes(s.drawResult)) drawResult = s.drawResult;
@@ -491,6 +498,10 @@ export function cleanPresenterState(raw: unknown): Partial<PresenterState> | nul
   if (Number.isFinite(Number(s.teamCount))) out.teamCount = Math.max(0, Math.min(DRAW_TEAM_MAX, Math.round(Number(s.teamCount))));
   if (typeof s.teamConfigured === "boolean") out.teamConfigured = s.teamConfigured;
   if (typeof s.onsiteDraw === "boolean") out.onsiteDraw = s.onsiteDraw;
+  // 회차의 팀별 인원(팀 편성 탭이 없다). 단체는 열 때 팀 편성 탭 값으로 다시 정하므로 저장값을 읽지 않는다(buildPresenterState).
+  if (Array.isArray(s.drawSizes) && s.drawSizes.length <= DRAW_TEAM_MAX && s.drawSizes.every((n) => Number.isInteger(n) && n >= 1 && n <= DRAW_TEAM_SIZE)) {
+    out.drawSizes = s.drawSizes.slice() as number[];
+  }
   if (Array.isArray(s.drawPeople)) {
     out.drawPeople = s.drawPeople
       .slice(0, 300)

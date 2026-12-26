@@ -242,8 +242,26 @@ test("현장 추첨 팀별 인원: 팀 편성의 인원이 맞으면 그대로, 
   assert.ok(presenterWarnings(short, sst).some((w) => w.includes("고르게") && w.includes("18명")));
   // 미리 배정이면 쓰지 않는다
   assert.equal(buildPresenterState(facts({ people: people(18), teamMode: "preset", teams }), null).drawSizes, null);
-  // 저장하는 값이 아니다
-  assert.equal("drawSizes" in cleanPresenterState({ drawSizes: [4, 4] })!, false);
+  // 단체는 저장값을 읽지 않는다(팀 편성 탭 기준)
+  assert.equal(buildPresenterState(facts({ people: people(11), teamMode: "draw" }), { drawSizes: [4, 3, 4] }).drawSizes, null);
+});
+
+test("회차 팀별 인원: 진행 상태에 저장한 값이 조 수 · 명단과 맞을 때만 쓴다", () => {
+  const f = facts({ kind: "session", people: people(11), teams: null, teamMode: "draw" });
+  const st = buildPresenterState(f, { drawSizes: [4, 3, 4] });
+  assert.equal(st.teamCount, 3);
+  assert.deepEqual(st.drawSizes, [4, 3, 4]);
+  assert.equal(buildPresenterState(f, null).drawSizes, null);
+  // 합이 다르거나(10명) · 조 수가 다르거나 · 5명 팀이면 고르게
+  assert.equal(buildPresenterState(facts({ kind: "session", people: people(10), teams: null }), { drawSizes: [4, 3, 4] }).drawSizes, null);
+  assert.equal(buildPresenterState(f, { drawSizes: [4, 3, 4], teamCount: 4 }).drawSizes, null);
+  assert.equal(buildPresenterState(f, { drawSizes: [5, 3, 3] }).drawSizes, null);
+  // 인원이 다른 옛 추첨 결과는 버린다
+  const even = [[0, 1, 2, 3], [4, 5, 6, 7], [8, 9, 10]];
+  assert.equal(buildPresenterState(f, { drawSizes: [4, 3, 4], drawPeople: st.drawPeople, drawResult: even }).drawResult, null);
+  // 저장값으로 남는다(진행 화면이 상태를 통째로 저장해도 지워지지 않게)
+  assert.deepEqual(cleanPresenterState({ drawSizes: [4, 3, 4] })!.drawSizes, [4, 3, 4]);
+  assert.equal("drawSizes" in cleanPresenterState({ drawSizes: [4, 0] })!, false);
 });
 
 test("STOP & GO 주제: 크리스마스 · 일반 모두 5개(일반은 원본 V3.7 부터)", () => {
