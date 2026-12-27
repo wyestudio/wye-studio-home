@@ -127,7 +127,7 @@ export function SitePopup({ popup }: { popup: Popup }) {
             width={960}
             height={1200}
             className="h-auto w-full object-contain"
-            sizes="(min-width: 640px) 420px, 100vw"
+            sizes="(min-width: 1024px) 576px, (min-width: 640px) 420px, 100vw"
             priority
           />
         </div>
@@ -170,8 +170,12 @@ export function SitePopup({ popup }: { popup: Popup }) {
            아래 조작 줄뿐인데, 거기 어두운 띠가 깔리면 그림에 받침대를 댄 꼴이 된다.
            반대로 문구만 있는 팝업을 투명하게 두면 글자가 배경 위에 떠서 안 읽힌다.
       */}
+      {/*
+        PC(lg)에서는 폭을 576px 로 넓힌다(2026-12-27 대표님 — 글자가 많은 이미지가 PC 에서 작아 읽기 힘들다).
+        더 넓히지 않는 이유: 정사각형 이미지가 1280×720 화면의 90% 높이(648px) 안에 아래 조작 줄과 함께 들어가는 폭이다.
+      */}
       <div
-        className={`animate-scale-in relative z-10 flex max-h-[90dvh] w-full max-w-[26rem] flex-col
+        className={`animate-scale-in relative z-10 flex max-h-[90dvh] w-full max-w-[26rem] flex-col lg:max-w-xl
                     overflow-hidden rounded-xl shadow-2xl ${
                       hasImage ? "" : "border border-line bg-background"
                     }`}
