@@ -264,10 +264,13 @@ test("회차 팀별 인원: 진행 상태에 저장한 값이 조 수 · 명단�
   assert.equal("drawSizes" in cleanPresenterState({ drawSizes: [4, 0] })!, false);
 });
 
-test("STOP & GO 주제: 크리스마스 · 일반 모두 5개(일반은 원본 V3.7 부터)", () => {
+test("STOP & GO 주제: 크리스마스 · 일반 모두 6개(파티형 보드게임은 원본 V3.9 부터)", () => {
   assert.equal(buildPresenterState(facts(), { skin: "christmas", stopSet: "rooms" }).stopSet, "rooms");
   assert.equal(buildPresenterState(facts(), { skin: "normal", stopSet: "rooms" }).stopSet, "rooms");
-  assert.equal(stopSetsFor("normal").length, 5);
+  assert.equal(stopSetsFor("normal").length, 6);
+  assert.equal(buildPresenterState(facts(), { skin: "christmas", stopSet: "boardgames" }).stopSet, "boardgames");
+  assert.equal(buildPresenterState(facts(), { skin: "normal", stopSet: "boardgames" }).stopSet, "boardgames");
+  assert.equal(cleanPresenterState({ stopSet: "boardgames" })!.stopSet, "boardgames");
   assert.equal(buildPresenterState(facts(), { skin: "normal", stopSet: "nope" as unknown as "ice" }).stopSet, "ice");
   assert.equal(buildPresenterState(facts(), { skin: "normal", stopSet: "escape" }).stopSet, "escape");
   assert.equal(cleanPresenterState({ stopSet: "jobs" })!.stopSet, "jobs");

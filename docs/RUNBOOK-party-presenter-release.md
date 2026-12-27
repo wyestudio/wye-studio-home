@@ -1,6 +1,6 @@
 # RUNBOOK — 파티모드 진행 화면(WYE Studio HTML) 운영 반영 · 자산 올리기
 
-대표님이 만든 단일 HTML 진행 화면을 관리자에 붙인 것(2026-12-10). 지금 원본은 `WYE_Studio_V3.8_Bingo_BGM.html`(306MB, 사업 폴더 `202612 2주차/`) — V3.7(V3.6 Clean Timer + 대표님 업데이터로 일반 STOP & GO 주제 교체)에 같은 폴더의 `WYE_V3.8_Bingo_BGM_patch.mjs` 로 첫인상 빙고 BGM 을 더한 것(음악 원본: `빙고_드라이브_BGM_20분.m4a` — 받은 mp3 앞 20분 5초를 96kbps AAC 로).
+대표님이 만든 단일 HTML 진행 화면을 관리자에 붙인 것(2026-12-10). 지금 원본은 `WYE_Studio_V3.9_Party_Boardgames.html`(303MB, 사업 폴더 `202612 2주차/`) — V3.8 에 같은 폴더의 `WYE_V3.9_Party_Boardgames_patch.mjs`(슬라이드: `WYE_V3.9_파티형보드게임_슬라이드/`)로 STOP & GO 2라운드 주제 「파티형 보드게임」 을 더한 것(2026-12-27). V3.8 은 V3.7(V3.6 Clean Timer + 대표님 업데이터로 일반 STOP & GO 주제 교체)에 같은 폴더의 `WYE_V3.8_Bingo_BGM_patch.mjs` 로 첫인상 빙고 BGM 을 더한 것(음악 원본: `빙고_드라이브_BGM_20분.m4a` — 받은 mp3 앞 20분 5초를 96kbps AAC 로).
 단체 상세 · 파티모드 회차 상세의 「진행 화면」 탭에서 열고, 날짜 · 명단 · 팀 편성 · 팀명은 DB 에서 자동으로 들어간다.
 
 ## 구조 한눈에 (개발자용)
@@ -66,9 +66,9 @@ template.html(258KB, 자산 자리에 __WYE_ASSET_n__ 표식) + a/<n>.<확장자
    Supabase 커넥터 `apply_migration` 으로 넣었으면 `schema_migrations.version` 을 파일 이름의 `20261210080000` 으로 고친다(wye-db-release).
 2. **자산 분리**(맥에서 · 저장소 폴더에서 `npm install` 한 뒤 · afconvert 로 큰 오디오를 aac 로 줄인다 — 60분 BGM 은 64kbps, 나머지 96kbps · sharp 로 150KB 넘는 PNG/JPEG 를 WebP 로):
    ```bash
-   node --max-old-space-size=6144 scripts/admin-tools/split-presenter.mjs "/Users/wouldyouescape/workspace/wouldyouescape 사업/202612 2주차/WYE_Studio_V3.8_Bingo_BGM.html" /tmp/presenter-out
+   node --max-old-space-size=6144 scripts/admin-tools/split-presenter.mjs "/Users/wouldyouescape/workspace/wouldyouescape 사업/202612 2주차/WYE_Studio_V3.9_Party_Boardgames.html" /tmp/presenter-out
    ```
-   끝에 `그림 WebP 변환: …` · `템플릿 … · 자산 239개 112.1MB · version <판>` 이 찍힌다(V3.8 기준). 이미 96kbps 이하인 AAC 는 다시 인코딩하지 않는다. 50MB 넘는 파일이 있으면 멈춘다(free 플랜 한도).
+   끝에 `그림 WebP 변환: …` · `템플릿 … · 자산 256개 113.6MB · version <판>` 이 찍힌다(V3.9 기준). 이미 96kbps 이하인 AAC 는 다시 인코딩하지 않는다. 50MB 넘는 파일이 있으면 멈춘다(free 플랜 한도).
 3. **운영 버킷에 올리기** — 서비스 키는 환경변수로만 넘긴다(운영 값은 Vercel 환경변수 · 대표님 보관):
    ```bash
    SUPABASE_URL=https://jilghhbbtjyybzbgwdhq.supabase.co SUPABASE_SERVICE_ROLE_KEY=… node scripts/admin-tools/upload-presenter.mjs /tmp/presenter-out
@@ -94,7 +94,7 @@ template.html(258KB, 자산 자리에 __WYE_ASSET_n__ 표식) + a/<n>.<확장자
 - 노말모드 회차는 탭이 없다.
 - 팀명 자동 불러오기(15초)는 발표 · 중계 중이고 탭이 보일 때만 돈다(숨긴 탭은 건너뜀).
 - 조 수: 미리 배정이면 팀 편성 그대로. 현장 추첨이어도 팀 편성 탭에 팀이 저장돼 있으면 그 팀 수(3~7조) → 없으면 진행 화면 저장값 → 인원 ÷ 4.
-- STOP & GO 2라운드 주제는 탭에서 미리 고른다 — 일반 · 크리스마스 판 모두 5개(아이스크림 · 서울 방탈출 매장명 + 구기종목 · 「사」로 끝나는 직업 · 「방」으로 끝나는 장소, 게임 안 `Object.assign(SETS, …)` · 일반은 V3.7 부터). 원본에 주제가 늘면 `src/lib/presenter.ts` STOP_SETS 에 같은 열쇠로 더한다 — 게임 창이 열릴 때 첫 페이지면 그 세트를 고른다(진행 중이면 건드리지 않는다).
+- STOP & GO 2라운드 주제는 탭에서 미리 고른다 — 일반 · 크리스마스 판 모두 6개(아이스크림 · 서울 방탈출 매장명 + 구기종목 · 「사」로 끝나는 직업 · 「방」으로 끝나는 장소, 게임 안 `Object.assign(SETS, …)` · 일반은 V3.7 부터 · 「파티형 보드게임」 boardgames 는 둘 다 V3.9 부터). 원본에 주제가 늘면 `src/lib/presenter.ts` STOP_SETS 에 같은 열쇠로 더한다 — 게임 창이 열릴 때 첫 페이지면 그 세트를 고른다(진행 중이면 건드리지 않는다).
 - STOP & GO 는 점수 · 라운드를 브라우저(localStorage)에 남긴다. 분리 스크립트가 그 열쇠에 단체(회차) id 와 초기화 횟수(epoch)를 붙이므로 단체끼리 섞이지 않는다.
   진행 화면 안에도 「추첨 결과 초기화」 와 게임의 「전체 초기화」 가 있다.
 - 진행 초기화(2026-12-22): 진행 화면 위쪽 「↺ 진행 초기화」(셸 `RUN_RESET`, 중계 창에는 없음)와 관리자 탭의 「진행 결과 초기화」 가 같은 창 · 같은 함수(`resetPresenterResults`)다.

@@ -35,16 +35,17 @@ export const PRESENTER_GAMES: { code: PresenterGame; label: string }[] = [
 export type RewardMode = "beginner" | "experienced";
 /**
  * STOP & GO 2라운드 주제(게임 안 「세트 선택」). 열 때 게임이 시작 전이면 미리 고른다(2026-12-10 대표님).
- * 크리스마스 판은 원본 V3.4, 일반 판은 V3.7 부터 sports · jobs · rooms 가 더 붙어 둘 다 다섯 개다
+ * 크리스마스 판은 원본 V3.4, 일반 판은 V3.7 부터 sports · jobs · rooms 가 더 붙었고, 둘 다 V3.9 부터 boardgames 까지 여섯 개다
  * (게임 안 `Object.assign(SETS, …)` — 열쇠 이름이 게임과 같아야 한다). 한쪽 판에만 있는 주제가 생기면 christmasOnly 처럼 표시한다.
  */
-export type StopSet = "ice" | "escape" | "sports" | "jobs" | "rooms";
+export type StopSet = "ice" | "escape" | "sports" | "jobs" | "rooms" | "boardgames";
 export const STOP_SETS: { code: StopSet; label: string; christmasOnly?: true }[] = [
   { code: "ice", label: "아이스크림" },
   { code: "escape", label: "서울 방탈출 매장명" },
   { code: "sports", label: "구기종목" },
   { code: "jobs", label: "「사」로 끝나는 3글자 직업" },
   { code: "rooms", label: "「방」으로 끝나는 장소(3글자)" },
+  { code: "boardgames", label: "파티형 보드게임" },
 ];
 /** 그 스킨의 게임에 있는 주제만. */
 export const stopSetsFor = (skin: PresenterSkin) => STOP_SETS.filter((o) => skin === "christmas" || !o.christmasOnly);
