@@ -1,6 +1,7 @@
 import "server-only";
 import { unstable_cache } from "next/cache";
 import { createPublicClient } from "@/lib/supabase/public";
+import { bookingEndIso } from "@/lib/bookingEnd";
 import type {
   Theme,
   ThemePriceTier,
@@ -200,13 +201,16 @@ async function _getPublicSessionsForTheme(themeId: string): Promise<SessionView[
   const supabase = createPublicClient();
   const now = new Date().toISOString();
 
-  const { data, error } = await supabase
+  let query = supabase
     .from("session_view")
     .select("*")
     .eq("theme_id", themeId)
     .neq("status", "cancelled")
-    .lte("opens_at", now)
-    .order("start_at", { ascending: true });
+    .lte("opens_at", now);
+  // 운영을 끝내는 날 뒤의 회차는 손님에게 보이지 않는다(bookingEnd.ts).
+  const end = bookingEndIso();
+  if (end) query = query.lt("start_at", end);
+  const { data, error } = await query.order("start_at", { ascending: true });
 
   if (error) throw error;
   return (data ?? []) as SessionView[];

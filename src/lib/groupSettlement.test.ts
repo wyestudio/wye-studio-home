@@ -143,8 +143,10 @@ test("학생증 미확인 1인 차액 = 일반가 − 학생가 (평일 4,000 ·
   assert.equal(studentGap("2026-12-05", 30), null);
 });
 
-test("고객 견적 화면은 그대로 — 2027-01-31 까지만 열리고, 그 뒤 날짜는 자동 견적에 금액이 안 나온다", () => {
-  assert.equal(QUOTE_LAST_DATE, "2027-01-31");
+test("고객 견적 화면은 운영 마지막 날(2026-12-31)까지만 열리고, 2027-02 뒤 날짜는 자동 견적에 금액이 안 나온다", () => {
+  assert.equal(QUOTE_LAST_DATE, "2026-12-31");
+  // 1월 요금은 관리자 정산용으로 남아 있다
+  assert.notEqual(unitPrice("2027-01-09", 10), null);
   assert.equal(unitPrice("2027-02-06", 10), null);
   assert.equal(calcQuote({ headcount: 10, date: "2027-02-06", time: "15:30", options: PLAIN }).total, null);
   // 같은 날짜 · 인원이면 견적과 정산의 일반가가 같다(요금표가 한 벌이다).

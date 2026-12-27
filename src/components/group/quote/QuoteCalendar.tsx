@@ -29,7 +29,7 @@ export function QuoteCalendar({
   /** 견적 카드 안에 넣을 때 — 테두리·배경 없이 그린다(카드 안에 카드가 또 생기지 않게). */
   bare?: boolean;
 }) {
-  const [month, setMonth] = useState(() => openingMonth(value, first)); // 'YYYY-MM'
+  const [month, setMonth] = useState(() => openingMonth(value, first, last)); // 'YYYY-MM'
 
   const [y, m] = month.split("-").map(Number);
   const firstDow = new Date(Date.UTC(y, m - 1, 1)).getUTCDay();
@@ -113,10 +113,12 @@ export function QuoteCalendar({
  * 이번 달에 고를 날이 일주일도 안 남았으면 다음 달부터 보여 준다 — 회색 칸만 가득한
  * 달을 먼저 보여 주면 '고를 날이 없나' 로 읽힌다.
  */
-function openingMonth(value: string | null, first: string): string {
+function openingMonth(value: string | null, first: string, last: string): string {
   if (value) return value.slice(0, 7);
   const [y, m, d] = first.split("-").map(Number);
   const daysInMonth = new Date(Date.UTC(y, m, 0)).getUTCDate();
   if (daysInMonth - d + 1 >= 7) return first.slice(0, 7);
-  return new Date(Date.UTC(y, m, 1)).toISOString().slice(0, 7);
+  const next = new Date(Date.UTC(y, m, 1)).toISOString().slice(0, 7);
+  // 다음 달이 고를 수 있는 마지막 달을 넘으면(운영 종료 — bookingEnd.ts) 이번 달을 연다.
+  return next > last.slice(0, 7) ? first.slice(0, 7) : next;
 }
