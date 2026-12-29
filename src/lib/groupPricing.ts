@@ -1,3 +1,4 @@
+import { BOOKING_LAST_DAY } from "@/lib/bookingEnd";
 /**
  * 단체 견적 계산 — 요금표 · 옵션 · 회차 규칙.
  *
@@ -72,8 +73,9 @@ export const SEASON_PERIODS: readonly { until: string | null; season: RateSeason
   { until: null, season: "regular", label: "상시" },
 ];
 
-/** 고를 수 있는 마지막 날. 요금표가 끝나는 날과 같다. */
-export const QUOTE_LAST_DATE = RATE_PERIODS[RATE_PERIODS.length - 1].until;
+/** 고를 수 있는 마지막 날. 요금표가 끝나는 날과 운영을 끝내는 날(bookingEnd.ts) 중 이른 날이다. */
+const RATE_LAST_DATE = RATE_PERIODS[RATE_PERIODS.length - 1].until;
+export const QUOTE_LAST_DATE = BOOKING_LAST_DAY && BOOKING_LAST_DAY < RATE_LAST_DATE ? BOOKING_LAST_DAY : RATE_LAST_DATE;
 
 /** 주말 **요금** = 금·토·일. */
 const WEEKEND_DAYS = [5, 6, 0];

@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { Chevron } from "@/components/ui/Chevron";
 import { Pumpkin } from "@/components/ui/Pumpkin";
+import { BOOKING_LAST_DAY } from "@/lib/bookingEnd";
 
 /**
  * 예약 달력.
@@ -149,7 +150,10 @@ export function BookingCalendar({
     빈 달은 날짜가 전부 눌리지 않는 상태로 보이므로 그 자체가 답이 된다.
   */
   const canPrev = month > addMonths(firstMonth, -1);
-  const canNext = month < addMonths(lastMonth, 1);
+  // 운영을 끝내는 달 뒤로는 넘기지 않는다(bookingEnd.ts — 바-ㅇ탈출은 12월까지).
+  const capMonth = BOOKING_LAST_DAY ? monthStart(BOOKING_LAST_DAY) : null;
+  const nextLimit = capMonth && capMonth < addMonths(lastMonth, 1) ? capMonth : addMonths(lastMonth, 1);
+  const canNext = month < nextLimit;
 
   const [y, m] = month.split("-");
 
