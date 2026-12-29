@@ -130,6 +130,16 @@ export const DRAW_SIZE_PATCHES: readonly (readonly [string, string])[] = [
     "function seatSizes(n, k, biggestAt = 1) {",
     "function seatSizes(n, k, biggestAt = 1) { const wyeS = CONFIG.sizes; if (Array.isArray(wyeS) && wyeS.length === k && wyeS.every((x) => Number.isInteger(x) && x >= 1 && MAX_TEAM_SIZE >= x) && wyeS.reduce((a, b) => a + b, 0) === n) return wyeS.slice();",
   ],
+  /*
+   * 3) 방수 균형(2026-12-29 대표님 — 3명 팀에 20방이 가야 한다). 원본은 팀 방수 합을 「평균 × 인원」에 맞춰 4명 팀이 더 받는 쪽을 고른다.
+   *    팀마다 방수 합을 **같게** 맞추고(인원이 적은 팀일수록 1인당 경험이 많아진다), 합이 같은 배정끼리는 인원이 적은 팀이 더 가진 쪽을 고른다.
+   *    d² ÷ 인원(원본 다음 줄)이 (합 × 팀 수 − 전체)² 가 되도록 √인원 을 곱한다. 고르는 기준(1 보다 작은 덧셈)은 본 점수 차(12 이상)를 넘지 않는다.
+   *    팀 인원이 모두 같으면 원본과 같은 배정을 고른다.
+   */
+  [
+    "const d = sums[t] * n - total * sizes[t];",
+    "const d = (sums[t] * sizes.length - total) * Math.sqrt(sizes[t]); s += (sizes[t] * sums[t]) / (4 * total * sizes.length + 1);",
+  ],
 ];
 
 /**
