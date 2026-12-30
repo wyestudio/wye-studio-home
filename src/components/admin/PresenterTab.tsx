@@ -12,12 +12,15 @@ import {
   PRESENTER_SKINS,
   REWARD_MODES,
   SETTING_KEYS,
+  STOP_ROUNDS,
+  stopRoundsFor,
   stopSetFor,
   stopSetsFor,
   type BingoMinutes,
   type PresenterKind,
   type PresenterSettings,
   type PresenterState,
+  type StopRounds,
 } from "@/lib/presenter";
 import type { ActionResult } from "@/lib/adminGuard";
 
@@ -50,6 +53,7 @@ const pick = (s: PresenterState): PresenterSettings => ({
   game1: s.game1,
   game2: s.game2,
   stopSet: s.stopSet,
+  stopRounds: s.stopRounds,
   bingoBgmMinutes: s.bingoBgmMinutes,
   teamFirst: s.teamFirst,
   showTeams: s.showTeams,
@@ -159,7 +163,7 @@ function PresenterTabBody({ note, setNote, ...p }: PresenterTabProps & { note: N
             name="skin"
             value={form.skin}
             options={PRESENTER_SKINS}
-            onChange={(v) => setForm((f) => ({ ...f, skin: v, stopSet: stopSetFor(v, f.stopSet) }))}
+            onChange={(v) => setForm((f) => ({ ...f, skin: v, stopSet: stopSetFor(v, f.stopSet), stopRounds: stopRoundsFor(v, f.stopRounds) }))}
             hint="12월 행사는 크리스마스가 기본입니다."
           />
           <Radios label="진행 순서" name="order" value={form.orderVariant} options={PRESENTER_ORDERS} onChange={(v) => set("orderVariant", v)} />
@@ -187,14 +191,26 @@ function PresenterTabBody({ note, setNote, ...p }: PresenterTabProps & { note: N
               </select>
             </label>
           </div>
-          <Radios
-            label="STOP & GO 2라운드 주제"
-            name="stopset"
-            value={stopSetFor(form.skin, form.stopSet)}
-            options={stopSetsFor(form.skin)}
-            onChange={(v) => set("stopSet", v)}
-            hint="게임이 시작 전일 때 열면 이 주제가 미리 골라집니다."
-          />
+          {form.skin === "christmas" && (
+            <Radios
+              label="STOP & GO 라운드 수"
+              name="stoprounds"
+              value={String(form.stopRounds) as `${StopRounds}`}
+              options={STOP_ROUNDS}
+              onChange={(v) => set("stopRounds", Number(v) as StopRounds)}
+              hint="3라운드 배점: 2R 2 · 5 · 10 · 15 · 20점, 3R 3 · 8 · 15 · 30 · 100점. 열어 둔 진행 화면은 다시 열어야 바뀝니다."
+            />
+          )}
+          {form.stopRounds === 2 && (
+            <Radios
+              label="STOP & GO 2라운드 주제"
+              name="stopset"
+              value={stopSetFor(form.skin, form.stopSet)}
+              options={stopSetsFor(form.skin)}
+              onChange={(v) => set("stopSet", v)}
+              hint="게임이 시작 전일 때 열면 이 주제가 미리 골라집니다."
+            />
+          )}
           <Radios
             label="첫인상 빙고 BGM 시간"
             name="bingominutes"

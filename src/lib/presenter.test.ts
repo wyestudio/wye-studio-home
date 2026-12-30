@@ -321,6 +321,10 @@ test("STOP & GO 최종 결과: 총점 = 1R + 2R, 모양이 틀리거나 모두 0
   assert.ok("error" in stopTotalsFrom({ teams: [{ r1: 1.5, r2: 0 }] }));
   assert.ok("error" in stopTotalsFrom({ teams: Array.from({ length: 8 }, () => ({ r1: 1, r2: 1 })) }));
   assert.ok("error" in stopTotalsFrom(null));
+  // 3라운드 판(2026-12-30): r3 가 있으면 더하고, 모양이 틀리면 거절한다.
+  assert.deepEqual(stopTotalsFrom({ teams: [{ r1: 18, r2: 52, r3: 156 }, { r1: 18, r2: 17, r3: 0 }] }), { totals: [226, 35] });
+  assert.ok("error" in stopTotalsFrom({ teams: [{ r1: 1, r2: 1, r3: -3 }] }));
+  assert.ok("error" in stopTotalsFrom({ teams: [{ r1: 1, r2: 1, r3: "x" }] }));
 });
 
 test("진행 초기화 — 고른 것만 지우고, 전에 열어 둔 화면의 저장은 낡은 것으로 본다", () => {
@@ -345,4 +349,13 @@ test("진행 초기화 — 고른 것만 지우고, 전에 열어 둔 화면의 
   // 저장 · 열기를 거쳐도 횟수가 남는다
   assert.equal(cleanPresenterState({ resetSeq: 2 })!.resetSeq, 2);
   assert.equal(buildPresenterState(facts(), team).resetSeq, 2);
+});
+
+test("STOP & GO 라운드 수: 기본 2, 3 은 크리스마스 스킨에서만", () => {
+  assert.equal(buildPresenterState(facts(), null).stopRounds, 2);
+  assert.equal(buildPresenterState(facts(), { stopRounds: 3 }).stopRounds, 3);
+  assert.equal(buildPresenterState(facts(), { skin: "normal", stopRounds: 3 }).stopRounds, 2);
+  assert.equal(buildPresenterState(facts(), { stopRounds: 4 as unknown as 3 }).stopRounds, 2);
+  assert.equal(cleanPresenterSettings({ stopRounds: 3 }).stopRounds, 3);
+  assert.equal("stopRounds" in cleanPresenterSettings({ stopRounds: "3" }), false);
 });

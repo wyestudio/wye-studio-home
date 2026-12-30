@@ -47,6 +47,18 @@ export const STOP_SETS: { code: StopSet; label: string; christmasOnly?: true }[]
   { code: "rooms", label: "「방」으로 끝나는 장소(3글자)" },
   { code: "boardgames", label: "파티형 보드게임" },
 ];
+/**
+ * STOP & GO 라운드 수(2026-12-30 대표님). 3 이면 2라운드 「방」으로 끝나는 장소(2 · 5 · 10 · 15 · 20점) →
+ * 3라운드 서울 방탈출 매장명(3 · 8 · 15 · 30 · 100점)으로 고정이다 — 그 배점이 박힌 슬라이드가 크리스마스 판에만 있다.
+ * 게임 쪽은 자산 판 V3.9 + scripts/admin-tools/patch-presenter-stop3.mjs(바깥 화면이 __WYE_STOP_ROUNDS__ 를 이 값으로 바꾼다).
+ */
+export type StopRounds = 2 | 3;
+export const STOP_ROUNDS: { code: `${StopRounds}`; label: string }[] = [
+  { code: "2", label: "2라운드(기본)" },
+  { code: "3", label: "3라운드 — 2R 「방」으로 끝나는 장소 · 3R 서울 방탈출 매장명" },
+];
+/** 3라운드는 크리스마스 판에만 있다. 다른 스킨이면 2. */
+export const stopRoundsFor = (skin: PresenterSkin, v: unknown): StopRounds => (skin === "christmas" && v === 3 ? 3 : 2);
 /** 그 스킨의 게임에 있는 주제만. */
 export const stopSetsFor = (skin: PresenterSkin) => STOP_SETS.filter((o) => skin === "christmas" || !o.christmasOnly);
 /** 그 스킨에 없는 주제면 첫 주제(아이스크림)로. */
@@ -98,6 +110,8 @@ export type PresenterState = {
   rewardMode: RewardMode;
   stopTeamNames: string[];
   stopSet: StopSet;
+  /** STOP & GO 라운드 수 — 3 은 크리스마스 판만(stopRoundsFor). */
+  stopRounds: StopRounds;
   /** 첫인상 빙고 BGM 시간(분). */
   bingoBgmMinutes: BingoMinutes;
   game1: PresenterGame;
@@ -160,6 +174,7 @@ export const PRESENTER_DEFAULTS: PresenterState = {
   rewardMode: "experienced",
   stopTeamNames: [],
   stopSet: "ice",
+  stopRounds: 2,
   bingoBgmMinutes: 10,
   game1: "memory",
   game2: "stop",
@@ -196,7 +211,7 @@ export const DEFAULT_EXCLUDED: Record<string, boolean> = Object.fromEntries(
 );
 
 /** 관리자 탭에서 고르는 칸. 나머지는 진행 화면에서 고친다. */
-export const SETTING_KEYS = ["skin", "orderVariant", "rewardMode", "game1", "game2", "stopSet", "bingoBgmMinutes", "teamFirst", "showTeams", "drawGender", "extraWelcome", "banner", "welcome"] as const;
+export const SETTING_KEYS = ["skin", "orderVariant", "rewardMode", "game1", "game2", "stopSet", "stopRounds", "bingoBgmMinutes", "teamFirst", "showTeams", "drawGender", "extraWelcome", "banner", "welcome"] as const;
 export type PresenterSettings = Pick<PresenterState, (typeof SETTING_KEYS)[number]>;
 
 const isSkin = (v: unknown): v is PresenterSkin => v === "normal" || v === "christmas";
@@ -394,6 +409,7 @@ export function buildPresenterState(facts: PresenterFacts, saved: Partial<Presen
     rewardMode,
     stopTeamNames,
     stopSet: stopSetFor(skin, s.stopSet),
+    stopRounds: stopRoundsFor(skin, s.stopRounds),
     bingoBgmMinutes: isBingoMinutes(s.bingoBgmMinutes) ? s.bingoBgmMinutes : 10,
     game1,
     game2,
@@ -489,6 +505,7 @@ export function cleanPresenterState(raw: unknown): Partial<PresenterState> | nul
   if (isReward(s.rewardMode)) out.rewardMode = s.rewardMode;
   if (Array.isArray(s.stopTeamNames)) out.stopTeamNames = s.stopTeamNames.slice(0, DRAW_TEAM_MAX).map((n) => cleanText(n, STOP_NAME_MAX));
   if (isStopSet(s.stopSet)) out.stopSet = s.stopSet;
+  if (s.stopRounds === 2 || s.stopRounds === 3) out.stopRounds = s.stopRounds;
   if (isBingoMinutes(s.bingoBgmMinutes)) out.bingoBgmMinutes = s.bingoBgmMinutes;
   if (Number.isInteger(s.gameEpoch) && (s.gameEpoch as number) >= 0 && (s.gameEpoch as number) <= 1_000_000) out.gameEpoch = s.gameEpoch as number;
   if (Number.isInteger(s.resetSeq) && (s.resetSeq as number) >= 0 && (s.resetSeq as number) <= 1_000_000) out.resetSeq = s.resetSeq as number;
@@ -578,7 +595,7 @@ export function teamsFromDraw(raw: unknown, people: readonly PresenterPerson[]):
 }
 
 /**
- * STOP & GO 최종 결과(진행 화면이 최종 순위 화면에서 보낸 것) → 팀 순서대로의 총점(1R + 2R).
+ * STOP & GO 최종 결과(진행 화면이 최종 순위 화면에서 보낸 것) → 팀 순서대로의 총점(1R + 2R, 3라운드 판이면 + 3R).
  * 팀 순서는 진행 화면의 조 순서 = 팀 편성 탭 순서다. 모양이 틀리거나 모두 0점(진행 전)이면 이유를 돌려준다.
  * 순위 · 포인트는 홈페이지가 다시 센다(rankingFromScores — 같은 점수는 같은 순위, 10 · 7 · 5 · 3 · 1 — 게임 화면과 같은 규칙).
  */
@@ -591,8 +608,9 @@ export function stopTotalsFrom(raw: unknown): { totals: number[] } | { error: st
     const o = (t && typeof t === "object" ? t : {}) as Record<string, unknown>;
     const r1 = Number(o.r1);
     const r2 = Number(o.r2);
-    if (![r1, r2].every((n) => Number.isInteger(n) && n >= 0 && n <= STOP_SCORE_MAX)) return { error: "점수 모양이 다릅니다." };
-    totals.push(r1 + r2);
+    const r3 = o.r3 === undefined ? 0 : Number(o.r3);
+    if (![r1, r2, r3].every((n) => Number.isInteger(n) && n >= 0 && n <= STOP_SCORE_MAX)) return { error: "점수 모양이 다릅니다." };
+    totals.push(r1 + r2 + r3);
   }
   if (totals.every((n) => n === 0)) return { error: "아직 점수가 없습니다." };
   return { totals };
