@@ -236,7 +236,8 @@ if(document.readyState==='loading')addEventListener('DOMContentLoaded',install);
 /**
  * 5. STOP & GO 최종 결과 → 관리자 진행 게임 기록(2026-12-20 대표님 — 점수 · 포인트 · 순위 반영, 단체만).
  *    게임 iframe(embeddedGames, WYEStopControl 이 있는 문서)에 STOP_FINAL 을 넣는다: 게임이 저장(save)할 때마다 지금이
- *    최종 순위 쪽(FINAL_PAGE — 일반 25 · 크리스마스 24)이면 0.8초 뒤 팀별 1R · 2R 점수를 부모 창에 알린다.
+ *    최종 순위 쪽(FINAL_PAGE — 일반 25 · 크리스마스 24, 3라운드 판 35)이면 0.8초 뒤 팀별 1R · 2R(· 3R) 점수를 부모 창에 알린다.
+ *    3라운드 판(patch-presenter-stop3.mjs 의 WYE3 · X2 · X3)이면 2R 은 X2 칸, 3R 은 X3 칸이다.
  *    원본 전역(game · save · total · SETS · FINAL_PAGE)을 쓴다 — 없으면(새 판에서 이름이 바뀌면) 조용히 아무것도 안 한다.
  *    받는 쪽(STOP_SEND, 문서 머리): 중계 창(WYE_AUDIENCE)이면 편집 창(opener)으로 넘기고, 편집 창이 같은 결과는 한 번만 POST ?action=stop.
  *    순위 · 포인트는 서버가 다시 센다(같은 점수 같은 순위, 10 · 7 · 5 · 3 · 1 — 게임 화면과 같은 규칙). 팀 순서 = 조 순서 = 팀 편성 탭 순서.
@@ -244,8 +245,8 @@ if(document.readyState==='loading')addEventListener('DOMContentLoaded',install);
 const STOP_FINAL = String.raw`(function(){if(window.__wyeStopFinal)return;window.__wyeStopFinal=1;
 try{if(typeof save!=='function'||typeof game!=='object'||!game||typeof total!=='function'||typeof SETS!=='object'||typeof FINAL_PAGE!=='number')return}catch(e){return}
 var os=save,t=0;
-function send(){t=0;try{if(game.page!==FINAL_PAGE)return;var k=SETS[game.set]&&SETS[game.set].slot;if(typeof k!=='number')return;
-parent.postMessage({type:'wye-stop-final',set:game.set,teams:game.teams.map(function(x){return {name:x.name,r1:x.scores[0],r2:x.scores[k]}})},'*')}catch(e){}}
+function send(){t=0;try{if(game.page!==FINAL_PAGE)return;var three=typeof WYE3!=='undefined'&&WYE3===true&&typeof X2==='object'&&typeof X3==='object';var k=three?X2.slot:SETS[game.set]&&SETS[game.set].slot;if(typeof k!=='number')return;
+parent.postMessage({type:'wye-stop-final',set:three?'rounds3':game.set,teams:game.teams.map(function(x){var o={name:x.name,r1:x.scores[0],r2:x.scores[k]};if(three)o.r3=x.scores[X3.slot];return o})},'*')}catch(e){}}
 save=function(){var r=os.apply(this,arguments);if(!t)t=setTimeout(send,800);return r};
 if(game.page===FINAL_PAGE)t=setTimeout(send,800)})();`;
 
@@ -257,7 +258,7 @@ function scan(root){if(!root||!root.querySelectorAll)return;if(root.tagName==='I
 function mine(src){var l=document.querySelectorAll('iframe');for(var i=0;i<l.length;i++)if(l[i].contentWindow===src)return true;try{return typeof dualWindow!=='undefined'&&!!dualWindow&&src===dualWindow}catch(e){return false}}
 var last='',busy=false,queued=null;
 function post(d){var boot=window.WYE_BOOT||{};if(!boot.api||!boot.saveStop)return;
-var body=JSON.stringify({set:String(d.set||''),teams:d.teams.map(function(x){return {r1:Number(x&&x.r1)||0,r2:Number(x&&x.r2)||0}}),seq:typeof state==='object'&&state?state.resetSeq||0:0});
+var body=JSON.stringify({set:String(d.set||''),teams:d.teams.map(function(x){var o={r1:Number(x&&x.r1)||0,r2:Number(x&&x.r2)||0};if(x&&x.r3!==undefined)o.r3=Number(x.r3)||0;return o}),seq:typeof state==='object'&&state?state.resetSeq||0:0});
 if(body===last)return;if(busy){queued=d;return}busy=true;
 fetch(boot.api+'?action=stop',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:body}).then(function(r){return r.json().catch(function(){return {}}).then(function(j){
 if(r.ok){last=body;if(j.changed&&typeof toast==='function')toast('STOP & GO 결과를 관리자 진행 게임 기록에 저장했습니다.')}

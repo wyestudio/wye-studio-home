@@ -77,6 +77,24 @@ template.html(258KB, 자산 자리에 __WYE_ASSET_n__ 표식) + a/<n>.<확장자
    파일 → 템플릿 → 목록 순으로 올리므로 중간에 끊겨도 관리자는 옛 판을 그대로 쓴다. 끝나면 다른 판 폴더는 지운다.
 4. 코드 배포(develop → main). 관리자 단체 상세 › 진행 화면 탭 › 「진행 화면 열기」 로 확인.
 
+## STOP & GO 3라운드(크리스마스 판, 2026-12-30)
+
+지금 운영 판은 V3.9 분리본에 `scripts/admin-tools/patch-presenter-stop3.mjs` 로 3라운드를 더한 것이다(원본 HTML 은 그대로).
+관리자 탭 「STOP & GO 라운드 수」(`state.stopRounds`, 크리스마스 스킨만)가 3 이면 2R 「방」으로 끝나는 장소(2 · 5 · 10 · 15 · 20점) → 3R 서울 방탈출 매장명(3 · 8 · 15 · 30 · 100점), 최종 순위는 36쪽.
+2 면 원래 게임과 같다. 3라운드 진행 기록은 브라우저 저장 열쇠에 `:r3` 이 붙어 2라운드 기록과 섞이지 않는다. 최종 결과는 `r3` 까지 보내 총점에 더한다(`stopTotalsFrom`).
+슬라이드 원본은 대표님 사업 폴더의 「스탑앤고_방으로 끝나는 세글자 장소」 · 「스탑앤고_방탈출 매장명」(PNG 11장씩).
+
+```bash
+# 1) 지금 판의 template.html · manifest.json 을 한 폴더에 받는다(버킷 presenter/manifest.json · presenter/<판>/template.html)
+node scripts/admin-tools/patch-presenter-stop3.mjs <받은 폴더> "<방 슬라이드 폴더>" "<방탈출 슬라이드 폴더>" /tmp/stop3-out
+# 2) 새 그림 22장(2.2MB)만 올리고 나머지는 버킷 안에서 복사한다 — 지금 판은 지우지 않는다(되돌릴 곳)
+SUPABASE_URL=… SUPABASE_SERVICE_ROLE_KEY=… node scripts/admin-tools/upload-presenter.mjs /tmp/stop3-out --copy-from <지금 판>
+```
+
+- 판이 바뀌므로 기기마다 처음 열 때 자산 전체(약 116MB)를 다시 받는다.
+- 원본에서 다시 분리(split-presenter.mjs)했으면 그 출력으로 1 · 2 를 다시 돌린다. 고칠 글자가 없으면 스크립트가 멈춘다.
+- 되돌리기: `presenter/manifest.json` 을 옛 판 내용으로 다시 올린다(옛 판 폴더가 남아 있다). 확인이 끝나면 옛 판 폴더를 지운다(저장소 1GB).
+
 ## 원본 HTML 이 새 판으로 바뀌었을 때
 
 2 · 3 만 다시 한다. 판(version)이 바뀌어 브라우저 보관함(Cache API)도 새로 받는다. 분리 스크립트는 원본의 구조 표식
